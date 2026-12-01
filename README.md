@@ -1,61 +1,162 @@
-# Organizador de archivos
+<div align="center">
 
-Programa de consola (`ordenar`) que ordena los archivos de las carpetas que indiques,
-moviéndolos a subcarpetas por categoría (Imágenes, Documentos, PDF, Videos, Música, etc.).
-Solo usa la librería estándar de Python 3.9 o superior y funciona en Windows, Mac y Linux.
+# 🗂️ Organizador de archivos
 
-Mueve archivos reales, así que **por defecto solo muestra una vista previa**: no toca nada
-hasta que agregues `--aplicar`. Nunca sobrescribe ni borra archivos y todo se puede deshacer.
+**Ordena tus carpetas en segundos: cada archivo a su lugar, sin perder nada.**
+
+[![Tests](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Dependencias](https://img.shields.io/badge/dependencias-ninguna-brightgreen)
+![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-yellow.svg)](LICENSE)
+
+</div>
+
+`ordenar` es un programa de consola que toma las carpetas que le indiques
+(Descargas, Escritorio, la que sea) y mueve cada archivo a una subcarpeta según
+lo que es: Imágenes, Documentos, PDF, Videos, Música y más.
+
+Como mueve archivos reales, está pensado para que no puedas arrepentirte:
+
+- **Primero te muestra, después mueve.** Sin `--aplicar` solo hay vista previa.
+- **Nunca sobrescribe ni borra** un archivo.
+- **Todo se puede deshacer** con un comando.
+
+## Así se ve
+
+```console
+$ ordenar ~/Descargas
+Carpeta: /home/ana/Descargas
+  Imágenes (1 archivo)
+    foto.JPG  ->  Imágenes/foto.JPG
+  Documentos (1 archivo)
+    notas.docx  ->  Documentos/notas.docx
+  PDF (1 archivo)
+    informe.pdf  ->  PDF/informe (1).pdf
+  Videos (1 archivo)
+    peli.mkv  ->  Videos/peli.mkv
+  Música (1 archivo)
+    cancion.mp3  ->  Música/cancion.mp3
+  Total: 5 archivos para mover.
+
+Esto fue solo una vista previa: no se movió ningún archivo.
+Usá --aplicar para ejecutar los movimientos.
+
+$ ordenar ~/Descargas --aplicar
+Carpeta: /home/ana/Descargas
+  Se movieron 5 archivos.
+  ID de la operación: 20261201-212040-325  (para revertir: ordenar deshacer 20261201-212040-325)
+
+$ ordenar deshacer
+Operación 20261201-212040-325: se restauraron 5 archivos.
+```
 
 ## Instalación
 
+Necesitás Python 3.9 o superior. No tiene dependencias externas.
+
 ```bash
-pip install .          # instala el comando `ordenar`
-# o, sin instalar:
+pip install git+https://github.com/Albeiro999/organizador-archivos.git
+```
+
+O, sin instalar nada, cloná el repositorio y ejecutalo como módulo:
+
+```bash
+git clone https://github.com/Albeiro999/organizador-archivos.git
+cd organizador-archivos
 python -m organizador --help
 ```
 
 ## Uso
 
-```bash
-ordenar ~/Descargas                       # vista previa, no mueve nada
-ordenar ~/Descargas --aplicar             # ordena por tipo: Descargas/Imágenes/foto.jpg
-ordenar ~/Descargas --por fecha --aplicar # Descargas/2024/03-Marzo/archivo.txt
-ordenar ~/Descargas --por tipo-fecha --aplicar   # Descargas/PDF/2024/informe.pdf
-ordenar ~/Fotos ~/Descargas --aplicar     # varias carpetas a la vez
-ordenar ~/Descargas --recursivo --aplicar # incluye subcarpetas (borra las que queden vacías)
-ordenar ~/Descargas --excluir "*.tmp" --excluir "backup*" --aplicar
-ordenar ~/Descargas --incluir-ocultos --aplicar
+| Quiero... | Comando |
+|---|---|
+| Ver qué haría, sin mover nada | `ordenar ~/Descargas` |
+| Ordenar por tipo de archivo | `ordenar ~/Descargas --aplicar` |
+| Ordenar varias carpetas a la vez | `ordenar ~/Descargas ~/Escritorio --aplicar` |
+| Ordenar por fecha (`2024/03-Marzo/`) | `ordenar ~/Fotos --por fecha --aplicar` |
+| Ordenar por tipo y año (`PDF/2024/`) | `ordenar ~/Descargas --por tipo-fecha --aplicar` |
+| Incluir también las subcarpetas | `ordenar ~/Descargas --recursivo --aplicar` |
+| Dejar afuera algunos archivos | `ordenar ~/Descargas --excluir "*.tmp" --aplicar` |
+| Incluir archivos ocultos | `ordenar ~/Descargas --incluir-ocultos --aplicar` |
+| Ver las operaciones hechas | `ordenar historial` |
+| Revertir la última operación | `ordenar deshacer` |
+| Revertir una operación puntual | `ordenar deshacer 20261201-212040-325` |
 
-ordenar historial                         # lista las operaciones aplicadas
-ordenar deshacer                          # revierte la última operación
-ordenar deshacer 20261201-211500-123      # revierte una operación por ID (alcanza un prefijo único)
-```
+Sin `--recursivo` solo se ordenan los archivos sueltos de la carpeta; las
+subcarpetas no se tocan.
 
-Opciones: `--aplicar`, `--por {tipo,fecha,tipo-fecha}`, `--recursivo`, `--incluir-ocultos`,
-`--excluir PATRON` (repetible, estilo `fnmatch` sobre el nombre).
+## Categorías
+
+| Carpeta | Ejemplos |
+|---|---|
+| Imágenes | `.jpg` `.png` `.gif` `.webp` `.svg` `.heic` |
+| Documentos | `.docx` `.odt` `.txt` `.rtf` `.md` |
+| Hojas de cálculo | `.xlsx` `.ods` `.csv` |
+| Presentaciones | `.pptx` `.odp` `.key` |
+| PDF | `.pdf` |
+| Videos | `.mp4` `.mkv` `.mov` `.avi` |
+| Música | `.mp3` `.flac` `.wav` `.ogg` |
+| Comprimidos | `.zip` `.rar` `.7z` `.tar.gz` |
+| Programas e instaladores | `.exe` `.msi` `.dmg` `.deb` `.iso` |
+| Código | `.py` `.js` `.ts` `.html` `.json` |
+| Fuentes | `.ttf` `.otf` `.woff2` |
+| Libros electrónicos | `.epub` `.mobi` |
+| Diseño | `.psd` `.ai` `.fig` |
+| Otros | todo lo que no encaja en las anteriores |
+
+La lista completa está en [`organizador/categorias.py`](organizador/categorias.py).
 
 ## Garantías de seguridad
 
-- Nunca pisa archivos: si el destino existe usa `nombre (1).ext`, `nombre (2).ext`...
-- Ignora los enlaces simbólicos y los archivos/carpetas ocultos (salvo `--incluir-ocultos`).
-- Es idempotente: ejecutarlo dos veces no cambia nada la segunda vez.
-- Rechaza carpetas inexistentes, la raíz del sistema, tu carpeta personal (directamente) y carpetas del sistema.
-  Con `--recursivo` no entra a carpetas que contengan `.git` o `node_modules` (y avisa).
-- Si un movimiento falla, sigue con el resto y los muestra al final; solo se registra lo movido.
-- `deshacer` devuelve cada archivo a su ruta original; si esa ruta fue ocupada mientras tanto, lo salta y avisa.
+- **No pisa archivos.** Si el destino ya existe, guarda el archivo como
+  `nombre (1).ext`, `nombre (2).ext`...
+- **No borra archivos.** Solo los mueve.
+- **Es idempotente.** Ejecutarlo dos veces no cambia nada la segunda vez.
+- **Protege el sistema.** Se niega a ordenar la raíz del disco, las carpetas
+  del sistema y tu carpeta personal entera: hay que indicarle una subcarpeta.
+- **Respeta tus proyectos.** Con `--recursivo` no entra en carpetas que
+  contengan `.git` o `node_modules`, y avisa que las salteó.
+- **Ignora enlaces simbólicos y archivos ocultos** (estos últimos, salvo que
+  uses `--incluir-ocultos`).
+- **Tolera fallos.** Si un archivo no se puede mover, sigue con el resto, lo
+  informa al final y registra solo lo que realmente movió.
+- **Deshacer es exacto.** Cada archivo vuelve a su ruta original; si esa ruta
+  fue ocupada mientras tanto, no la pisa: la saltea y avisa.
 
-## Códigos de salida
+## Limitaciones conocidas
 
-`0` correcto, `1` error de uso o carpeta inválida, `2` terminó pero algunos archivos no se pudieron mover.
+- Con `--recursivo`, una carpeta tuya que se llame igual que una categoría
+  (por ejemplo `Documentos`) se considera ya ordenada y no se revisa por dentro.
+- La vista previa lista todos los archivos uno por uno; en carpetas con miles
+  de archivos la salida es larga.
+- Si tu carpeta se llama `deshacer` o `historial`, escribila como `./deshacer`.
 
-## Historial
+## Detalles técnicos
 
-Se guarda en `~/.organizador/historial/` (un JSON por operación). Se puede cambiar con la variable
-de entorno `ORGANIZADOR_HOME` (el historial queda en `$ORGANIZADOR_HOME/historial/`).
+**Historial.** Cada operación aplicada se guarda como un JSON en
+`~/.organizador/historial/`. Podés cambiar la ubicación con la variable de
+entorno `ORGANIZADOR_HOME`.
 
-## Tests
+**Códigos de salida.**
+
+| Código | Significado |
+|---|---|
+| `0` | Todo correcto |
+| `1` | Error de uso o carpeta inválida |
+| `2` | Terminó, pero algunos archivos no se pudieron mover |
+
+## Desarrollo
 
 ```bash
+git clone https://github.com/Albeiro999/organizador-archivos.git
+cd organizador-archivos
+pip install -e . pytest
 python -m pytest -q
 ```
+
+Las contribuciones son bienvenidas: mirá [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licencia
+
+[MIT](LICENSE)

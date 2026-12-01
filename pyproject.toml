@@ -8,7 +8,22 @@ version = "0.1.0"
 description = "Ordena archivos de carpetas moviéndolos a subcarpetas por categoría (con vista previa y deshacer)."
 readme = "README.md"
 requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["archivos", "organizador", "cli", "file-organizer"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: Spanish",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Filesystems",
+    "Topic :: Utilities",
+]
 dependencies = []
+
+[project.urls]
+Repositorio = "https://github.com/Albeiro999/organizador-archivos"
+Problemas = "https://github.com/Albeiro999/organizador-archivos/issues"
 
 [project.scripts]
 ordenar = "organizador.cli:main"
