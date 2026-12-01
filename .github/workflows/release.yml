@@ -1,8 +1,11 @@
 name: Publicar versión
 
+# Se publica una versión cuando cambia el número en organizador/__init__.py.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: ["organizador/__init__.py", ".github/workflows/release.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -31,6 +34,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/ordenar.exe \
-            --title "Organizador de archivos $GITHUB_REF_NAME" \
+          version="v$(python -c 'import organizador; print(organizador.__version__)')"
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "La versión $version ya está publicada."
+            exit 0
+          fi
+          gh release create "$version" dist/ordenar.exe \
+            --target "$GITHUB_SHA" \
+            --title "Organizador de archivos $version" \
             --notes-file empaquetado/notas_version.md
