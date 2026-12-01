@@ -29,7 +29,9 @@ def test_guardar_cargar_ultimo_prefijo():
     assert ia != ib
     assert historial.ultimo()["id"] == ib
     assert historial.cargar(ia)["id"] == ia
-    assert historial.cargar(ib[:-1])["id"] == ib  # prefijo único
+    # Prefijo más corto de ib que ia no comparte (los IDs pueden nacer en el mismo instante).
+    prefijo = next(ib[:n] for n in range(1, len(ib) + 1) if not ia.startswith(ib[:n]))
+    assert historial.cargar(prefijo)["id"] == ib  # prefijo único
     assert historial.cargar(ia)["fecha"] == a["fecha"]
     with pytest.raises(historial.HistorialError):
         historial.cargar("inexistente")
