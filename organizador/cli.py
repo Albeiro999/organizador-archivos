@@ -53,6 +53,7 @@ EPILOGO = """\
 otros comandos:
   ordenar deshacer [--ultimo | ID]   revierte la última operación (o la indicada)
   ordenar historial                  lista las operaciones aplicadas
+  ordenar gui                        abre la interfaz con ventanas
 
 ejemplos:
   ordenar ~/Descargas                      vista previa (no mueve nada)
@@ -60,7 +61,7 @@ ejemplos:
   ordenar ~/Descargas --por fecha --aplicar
   ordenar ~/Descargas --recursivo --excluir "*.tmp" --aplicar
 
-Si tu carpeta se llama 'deshacer' o 'historial', escribila como ./deshacer.
+Si tu carpeta se llama 'deshacer', 'historial' o 'gui', escribila como ./NOMBRE.
 """
 
 
@@ -99,6 +100,16 @@ def _parser_deshacer() -> _Parser:
 
 def _parser_historial() -> _Parser:
     return _Parser(prog="ordenar historial", description="Lista las operaciones aplicadas.")
+
+
+def _cmd_gui() -> int:
+    try:
+        from . import gui
+    except ImportError:
+        _err("Error: esta instalación de Python no incluye tkinter, así que no se puede "
+             "abrir la interfaz con ventanas. Usá la versión de terminal (ordenar --help).")
+        return 1
+    return gui.main()
 
 
 def _configurar_salida() -> None:
@@ -282,6 +293,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if argv and argv[0] == "deshacer":
             return _cmd_deshacer(argv[1:])
+        if argv and argv[0] == "gui" and len(argv) == 1:
+            return _cmd_gui()
         if argv and argv[0] == "historial":
             return _cmd_historial(argv[1:])
         return _cmd_ordenar(_parser_ordenar().parse_args(argv))

@@ -22,6 +22,8 @@ jobs:
       - run: python -m pytest -q
       - name: Generar ordenar.exe
         run: pyinstaller --onefile --console --name ordenar --paths . empaquetado/ordenar_exe.py
+      - name: Generar Organizador.exe (ventanas)
+        run: pyinstaller --onefile --windowed --name Organizador --paths . empaquetado/organizador_gui_exe.py
       - name: Probar el ejecutable
         shell: bash
         run: |
@@ -39,7 +41,7 @@ jobs:
             echo "La versión $version ya está publicada."
             exit 0
           fi
-          gh release create "$version" dist/ordenar.exe \
+          gh release create "$version" dist/Organizador.exe dist/ordenar.exe \
             --target "$GITHUB_SHA" \
             --title "Organizador de archivos $version" \
             --notes-file empaquetado/notas_version.md

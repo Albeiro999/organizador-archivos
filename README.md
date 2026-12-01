@@ -55,10 +55,13 @@ Operación 20261201-212040-325: se restauraron 5 archivos.
 
 ### Windows: descargar el `.exe`
 
-Bajá **`ordenar.exe`** desde la
+Bajá **`Organizador.exe`** desde la
 [última versión](https://github.com/Albeiro999/organizador-archivos/releases/latest)
-y hacé doble clic. No hace falta instalar nada ni tener Python: el programa te
-pide la carpeta, te muestra la vista previa y pregunta antes de mover.
+y hacé doble clic. No hace falta instalar nada ni tener Python: se abre una
+ventana donde agregás las carpetas, mirás la vista previa y confirmás antes de
+mover. También podés deshacer la última operación o abrir el historial.
+
+Si preferís la terminal, bajá **`ordenar.exe`** (el programa de consola).
 
 Windows puede mostrar "Windows protegió su PC" porque el ejecutable no está
 firmado. Elegí **Más información → Ejecutar de todas formas**.
@@ -79,6 +82,20 @@ cd organizador-archivos
 python -m organizador --help
 ```
 
+## Interfaz con ventanas
+
+Con Python instalado (necesita tkinter, que viene incluido en Windows y macOS),
+abrila con:
+
+```bash
+ordenar gui          # o: python -m organizador gui
+```
+
+Elegís las carpetas, el criterio y las opciones, tocás **Vista previa** y, si
+te gusta, **Ordenar ahora**. **Deshacer último** e **Historial…** revierten
+operaciones anteriores. Es la misma lógica y las mismas garantías que la
+terminal.
+
 ## Uso
 
 | Quiero... | Comando |
@@ -92,6 +109,7 @@ python -m organizador --help
 | Dejar afuera algunos archivos | `ordenar ~/Descargas --excluir "*.tmp" --aplicar` |
 | Incluir archivos ocultos | `ordenar ~/Descargas --incluir-ocultos --aplicar` |
 | Ver las operaciones hechas | `ordenar historial` |
+| Abrir la interfaz con ventanas | `ordenar gui` |
 | Revertir la última operación | `ordenar deshacer` |
 | Revertir una operación puntual | `ordenar deshacer 20261201-212040-325` |
 
@@ -142,7 +160,7 @@ La lista completa está en [`organizador/categorias.py`](organizador/categorias.
   (por ejemplo `Documentos`) se considera ya ordenada y no se revisa por dentro.
 - La vista previa lista todos los archivos uno por uno; en carpetas con miles
   de archivos la salida es larga.
-- Si tu carpeta se llama `deshacer` o `historial`, escribila como `./deshacer`.
+- Si tu carpeta se llama `deshacer`, `historial` o `gui`, escribila como `./NOMBRE`.
 
 ## Detalles técnicos
 
