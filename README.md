@@ -53,6 +53,18 @@ Operación 20261201-212040-325: se restauraron 5 archivos.
 
 ## Instalación
 
+### Windows: descargar el `.exe`
+
+Bajá **`ordenar.exe`** desde la
+[última versión](https://github.com/Albeiro999/organizador-archivos/releases/latest)
+y hacé doble clic. No hace falta instalar nada ni tener Python: el programa te
+pide la carpeta, te muestra la vista previa y pregunta antes de mover.
+
+Windows puede mostrar "Windows protegió su PC" porque el ejecutable no está
+firmado. Elegí **Más información → Ejecutar de todas formas**.
+
+### Con Python (Windows, macOS y Linux)
+
 Necesitás Python 3.9 o superior. No tiene dependencias externas.
 
 ```bash

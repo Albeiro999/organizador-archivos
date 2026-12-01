@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "organizador-archivos"
-version = "0.1.0"
+version = "0.2.0"
 description = "Ordena archivos de carpetas moviéndolos a subcarpetas por categoría (con vista previa y deshacer)."
 readme = "README.md"
 requires-python = ">=3.9"

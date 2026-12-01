@@ -168,3 +168,30 @@ def test_python_m_organizador_help():
     import sys
     r = subprocess.run([sys.executable, "-m", "organizador", "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "ordenar" in r.stdout
+
+
+def _interactivo(monkeypatch, respuestas):
+    import sys
+
+    from organizador import cli
+
+    entradas = iter(respuestas)
+    monkeypatch.setattr(sys, "argv", ["ordenar"])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda _="": next(entradas))
+    return cli.main()
+
+
+def test_interactivo_confirma_mueve_y_deshace(carpeta, mk, monkeypatch):
+    mk(carpeta / "a.jpg")
+    assert _interactivo(monkeypatch, [f'"{carpeta}"', "s", ""]) == 0
+    assert (carpeta / "Imágenes" / "a.jpg").exists()
+    assert _interactivo(monkeypatch, ["deshacer", ""]) == 0
+    assert (carpeta / "a.jpg").exists()
+
+
+def test_interactivo_sin_confirmar_no_mueve(carpeta, mk, monkeypatch):
+    mk(carpeta / "a.jpg")
+    assert _interactivo(monkeypatch, [str(carpeta), "n", ""]) == 0
+    assert (carpeta / "a.jpg").exists()
+    assert not (carpeta / "Imágenes").exists()

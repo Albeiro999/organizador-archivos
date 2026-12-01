@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections import OrderedDict
 from pathlib import Path
@@ -242,10 +243,42 @@ def _cmd_historial(argv: List[str]) -> int:
     return 0
 
 
+def _modo_interactivo() -> int:
+    """Asistente paso a paso: se usa al abrir el programa sin argumentos (doble clic)."""
+    print("Organizador de archivos")
+    print("Ordena una carpeta moviendo cada archivo a una subcarpeta según su tipo.")
+    print("Primero vas a ver una vista previa; no se mueve nada sin tu confirmación.\n")
+    codigo = 0
+    try:
+        while True:
+            texto = input("Carpeta a ordenar (podés arrastrarla acá; Enter para salir): ")
+            texto = texto.strip().strip('"').strip("'")
+            if not texto:
+                break
+            if texto.lower() == "deshacer":
+                codigo = main(["deshacer"])
+                print()
+                continue
+            carpeta = os.path.expanduser(texto)
+            codigo = main([carpeta])
+            if codigo == 0:
+                plan = nucleo.planificar(Path(carpeta), "tipo")
+                if len(plan) and input("\n¿Mover estos archivos? (s/n): ").strip().lower() in ("s", "si", "sí"):
+                    codigo = main([carpeta, "--aplicar"])
+                    print("Si te arrepentís, escribí 'deshacer' como carpeta.")
+            print()
+    except (EOFError, KeyboardInterrupt):
+        print()
+    return codigo
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Punto de entrada. Códigos: 0 ok, 1 error de uso/carpeta inválida, 2 fallos al mover."""
+    interactivo = argv is None and len(sys.argv) <= 1 and sys.stdin is not None and sys.stdin.isatty()
     argv = list(sys.argv[1:] if argv is None else argv)
     _configurar_salida()
+    if interactivo:
+        return _modo_interactivo()
     try:
         if argv and argv[0] == "deshacer":
             return _cmd_deshacer(argv[1:])

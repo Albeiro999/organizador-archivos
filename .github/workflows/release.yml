@@ -1,0 +1,36 @@
+name: Publicar versión
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  exe-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install pytest pyinstaller
+      - run: python -m pytest -q
+      - name: Generar ordenar.exe
+        run: pyinstaller --onefile --console --name ordenar --paths . empaquetado/ordenar_exe.py
+      - name: Probar el ejecutable
+        shell: bash
+        run: |
+          ./dist/ordenar.exe --version
+          mkdir prueba && touch prueba/foto.jpg prueba/informe.pdf
+          ORGANIZADOR_HOME="$PWD/h" ./dist/ordenar.exe prueba --aplicar
+          test -f "prueba/Imágenes/foto.jpg" && test -f prueba/PDF/informe.pdf
+      - name: Crear la versión en GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/ordenar.exe \
+            --title "Organizador de archivos $GITHUB_REF_NAME" \
+            --notes-file empaquetado/notas_version.md
