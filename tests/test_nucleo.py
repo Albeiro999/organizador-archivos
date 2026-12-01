@@ -12,7 +12,7 @@ necesita_symlink = pytest.mark.skipif(not hasattr(os, "symlink"), reason="sin sy
 
 
 def archivos(carpeta):
-    return sorted(str(p.relative_to(carpeta)) for p in carpeta.rglob("*") if p.is_file())
+    return sorted(p.relative_to(carpeta).as_posix() for p in carpeta.rglob("*") if p.is_file())
 
 
 # ------------------------------------------------------------------ básico
