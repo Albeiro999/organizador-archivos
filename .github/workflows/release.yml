@@ -1,10 +1,10 @@
 name: Publicar versión
 
-# Se publica una versión cuando cambia el número en organizador/__init__.py.
+# Se publica una versión cuando cambia el número de versión en Cargo.toml.
 on:
   push:
     branches: [main]
-    paths: ["organizador/__init__.py", ".github/workflows/release.yml"]
+    paths: ["Cargo.toml", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -15,32 +15,31 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: python -m pip install pytest pyinstaller
-      - run: python -m pytest -q
-      - name: Generar ordenar.exe
-        run: pyinstaller --onefile --console --name ordenar --paths . empaquetado/ordenar_exe.py
-      - name: Generar Organizador.exe (ventanas)
-        run: pyinstaller --onefile --windowed --name Organizador --paths . empaquetado/organizador_gui_exe.py
-      - name: Probar el ejecutable
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - name: Compilar los ejecutables
+        run: cargo build --release -p ordenar -p organizador-gui
+      - name: Probar ordenar.exe
         shell: bash
         run: |
-          ./dist/ordenar.exe --version
+          ./target/release/ordenar.exe --version
           mkdir prueba && touch prueba/foto.jpg prueba/informe.pdf
-          ORGANIZADOR_HOME="$PWD/h" ./dist/ordenar.exe prueba --aplicar
+          ORGANIZADOR_HOME="$PWD/h" ./target/release/ordenar.exe prueba --aplicar
           test -f "prueba/Imágenes/foto.jpg" && test -f prueba/PDF/informe.pdf
       - name: Crear la versión en GitHub
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="v$(python -c 'import organizador; print(organizador.__version__)')"
+          version="v$(cargo metadata --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="ordenar"))')"
           if gh release view "$version" >/dev/null 2>&1; then
             echo "La versión $version ya está publicada."
             exit 0
           fi
+          mkdir dist
+          cp target/release/organizador.exe dist/Organizador.exe
+          cp target/release/ordenar.exe dist/ordenar.exe
           gh release create "$version" dist/Organizador.exe dist/ordenar.exe \
             --target "$GITHUB_SHA" \
             --title "Organizador de archivos $version" \
