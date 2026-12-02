@@ -84,7 +84,10 @@ pub fn crear(ruta: &Path, contenido: &str, mtime: Option<i64>) -> PathBuf {
     fs::write(ruta, contenido).expect("escribir");
     if let Some(t) = mtime {
         let momento = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t as u64);
-        let archivo = std::fs::File::options().write(true).open(ruta).expect("abrir");
+        let archivo = std::fs::File::options()
+            .write(true)
+            .open(ruta)
+            .expect("abrir");
         archivo.set_modified(momento).expect("mtime");
     }
     ruta.to_path_buf()

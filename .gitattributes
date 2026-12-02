@@ -1,0 +1,4 @@
+# Los textos se comparan byte a byte en los tests: siempre con saltos de línea LF.
+* text=auto eol=lf
+*.png binary
+*.ico binary
