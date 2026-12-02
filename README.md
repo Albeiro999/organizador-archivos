@@ -5,114 +5,53 @@
 **Ordena tus carpetas en segundos: cada archivo a su lugar, sin perder nada.**
 
 [![Tests](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
-![Python](https://img.shields.io/badge/python-3.9%2B-blue)
-![Dependencias](https://img.shields.io/badge/dependencias-ninguna-brightgreen)
+![Rust](https://img.shields.io/badge/hecho%20en-Rust-orange)
 ![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-yellow.svg)](LICENSE)
 
+<img src="docs/captura-claro.png" alt="Ventana principal en tema claro" width="49%">
+<img src="docs/captura-oscuro.png" alt="Ventana principal en tema oscuro" width="49%">
+
 </div>
 
-`ordenar` es un programa de consola que toma las carpetas que le indiques
-(Descargas, Escritorio, la que sea) y mueve cada archivo a una subcarpeta según
-lo que es: Imágenes, Documentos, PDF, Videos, Música y más.
+Elegís una carpeta (Descargas, Escritorio, la que sea) y el programa mueve cada
+archivo a una subcarpeta según lo que es: Imágenes, Documentos, PDF, Videos,
+Música y más.
 
 Como mueve archivos reales, está pensado para que no puedas arrepentirte:
 
-- **Primero te muestra, después mueve.** Sin `--aplicar` solo hay vista previa.
+- **Primero te muestra, después mueve.** La vista previa se actualiza sola y
+  nada se mueve hasta que confirmás.
 - **Nunca sobrescribe ni borra** un archivo.
-- **Todo se puede deshacer** con un comando.
+- **Todo se puede deshacer**, incluso días después, desde el historial.
 
-## Así se ve
-
-```console
-$ ordenar ~/Descargas
-Carpeta: /home/ana/Descargas
-  Imágenes (1 archivo)
-    foto.JPG  ->  Imágenes/foto.JPG
-  Documentos (1 archivo)
-    notas.docx  ->  Documentos/notas.docx
-  PDF (1 archivo)
-    informe.pdf  ->  PDF/informe (1).pdf
-  Videos (1 archivo)
-    peli.mkv  ->  Videos/peli.mkv
-  Música (1 archivo)
-    cancion.mp3  ->  Música/cancion.mp3
-  Total: 5 archivos para mover.
-
-Esto fue solo una vista previa: no se movió ningún archivo.
-Usá --aplicar para ejecutar los movimientos.
-
-$ ordenar ~/Descargas --aplicar
-Carpeta: /home/ana/Descargas
-  Se movieron 5 archivos.
-  ID de la operación: 20261201-212040-325  (para revertir: ordenar deshacer 20261201-212040-325)
-
-$ ordenar deshacer
-Operación 20261201-212040-325: se restauraron 5 archivos.
-```
-
-## Instalación
-
-### Windows: descargar el `.exe`
+## Descargar (Windows)
 
 Bajá **`Organizador.exe`** desde la
 [última versión](https://github.com/Albeiro999/organizador-archivos/releases/latest)
-y hacé doble clic. No hace falta instalar nada ni tener Python: se abre una
-ventana donde agregás las carpetas, mirás la vista previa y confirmás antes de
-mover. También podés deshacer la última operación o abrir el historial.
-
-Si preferís la terminal, bajá **`ordenar.exe`** (el programa de consola).
+y hacé doble clic. Es un solo archivo: no hay que instalar nada.
 
 Windows puede mostrar "Windows protegió su PC" porque el ejecutable no está
 firmado. Elegí **Más información → Ejecutar de todas formas**.
 
-### Con Python (Windows, macOS y Linux)
+Para tenerlo a mano, guardalo en una carpeta fija (no en Descargas) y hacé clic
+derecho → **Anclar a Inicio**.
 
-Necesitás Python 3.9 o superior. No tiene dependencias externas.
+## Cómo se usa
 
-```bash
-pip install git+https://github.com/Albeiro999/organizador-archivos.git
-```
+1. **Agregá carpetas**: arrastralas a la ventana, usá el botón "Elegir" o los
+   accesos rápidos a Descargas, Escritorio, Documentos e Imágenes. También
+   podés soltar una carpeta sobre el ícono de `Organizador.exe`.
+2. **Elegí cómo ordenar**: por tipo, por fecha o por tipo y año. Opcionalmente
+   incluí subcarpetas, archivos ocultos o excluí patrones como `*.tmp`.
+3. **Revisá la vista previa**: cuántos archivos se mueven, a qué categorías y a
+   dónde va cada uno. Hay buscador y filtro por categoría.
+4. **Ordená**: el botón pide confirmación y muestra el progreso.
+5. **Si te arrepentís**: "Deshacer" en el aviso de éxito, "Deshacer último" o
+   cualquier operación del historial.
 
-O, sin instalar nada, cloná el repositorio y ejecutalo como módulo:
-
-```bash
-git clone https://github.com/Albeiro999/organizador-archivos.git
-cd organizador-archivos
-python -m organizador --help
-```
-
-## Interfaz con ventanas
-
-Con Python instalado (necesita tkinter, que viene incluido en Windows y macOS),
-abrila con:
-
-```bash
-```
-
-Elegís las carpetas, el criterio y las opciones, tocás **Vista previa** y, si
-te gusta, **Ordenar ahora**. **Deshacer último** e **Historial…** revierten
-operaciones anteriores. Es la misma lógica y las mismas garantías que la
-terminal.
-
-## Uso
-
-| Quiero... | Comando |
-|---|---|
-| Ver qué haría, sin mover nada | `ordenar ~/Descargas` |
-| Ordenar por tipo de archivo | `ordenar ~/Descargas --aplicar` |
-| Ordenar varias carpetas a la vez | `ordenar ~/Descargas ~/Escritorio --aplicar` |
-| Ordenar por fecha (`2024/03-Marzo/`) | `ordenar ~/Fotos --por fecha --aplicar` |
-| Ordenar por tipo y año (`PDF/2024/`) | `ordenar ~/Descargas --por tipo-fecha --aplicar` |
-| Incluir también las subcarpetas | `ordenar ~/Descargas --recursivo --aplicar` |
-| Dejar afuera algunos archivos | `ordenar ~/Descargas --excluir "*.tmp" --aplicar` |
-| Incluir archivos ocultos | `ordenar ~/Descargas --incluir-ocultos --aplicar` |
-| Ver las operaciones hechas | `ordenar historial` |
-| Revertir la última operación | `ordenar deshacer` |
-| Revertir una operación puntual | `ordenar deshacer 20261201-212040-325` |
-
-Sin `--recursivo` solo se ordenan los archivos sueltos de la carpeta; las
-subcarpetas no se tocan.
+El programa recuerda tus carpetas, opciones y tema para la próxima vez. No
+ordena solo ni corre en segundo plano: ordena cuando vos lo abrís y confirmás.
 
 ## Categorías
 
@@ -133,55 +72,87 @@ subcarpetas no se tocan.
 | Diseño | `.psd` `.ai` `.fig` |
 | Otros | todo lo que no encaja en las anteriores |
 
-La lista completa está en [`organizador/categorias.py`](organizador/categorias.py).
+La lista completa está en
+[`crates/organizador-core/src/categorias.rs`](crates/organizador-core/src/categorias.rs).
 
 ## Garantías de seguridad
 
 - **No pisa archivos.** Si el destino ya existe, guarda el archivo como
   `nombre (1).ext`, `nombre (2).ext`...
 - **No borra archivos.** Solo los mueve.
-- **Es idempotente.** Ejecutarlo dos veces no cambia nada la segunda vez.
+- **Es idempotente.** Ordenar dos veces no cambia nada la segunda vez: solo se
+  mueven los archivos nuevos que estén sueltos.
 - **Protege el sistema.** Se niega a ordenar la raíz del disco, las carpetas
   del sistema y tu carpeta personal entera: hay que indicarle una subcarpeta.
-- **Respeta tus proyectos.** Con `--recursivo` no entra en carpetas que
+- **Respeta tus proyectos.** Al incluir subcarpetas no entra en las que
   contengan `.git` o `node_modules`, y avisa que las salteó.
 - **Ignora enlaces simbólicos y archivos ocultos** (estos últimos, salvo que
-  uses `--incluir-ocultos`).
+  lo actives).
 - **Tolera fallos.** Si un archivo no se puede mover, sigue con el resto, lo
   informa al final y registra solo lo que realmente movió.
 - **Deshacer es exacto.** Cada archivo vuelve a su ruta original; si esa ruta
   fue ocupada mientras tanto, no la pisa: la saltea y avisa.
 
+## Desde la terminal
+
+La misma lógica está disponible como comando, `ordenar` (`ordenar.exe` en la
+página de descargas):
+
+| Quiero... | Comando |
+|---|---|
+| Ver qué haría, sin mover nada | `ordenar ~/Descargas` |
+| Ordenar por tipo de archivo | `ordenar ~/Descargas --aplicar` |
+| Ordenar varias carpetas a la vez | `ordenar ~/Descargas ~/Escritorio --aplicar` |
+| Ordenar por fecha (`2024/03-Marzo/`) | `ordenar ~/Fotos --por fecha --aplicar` |
+| Ordenar por tipo y año (`PDF/2024/`) | `ordenar ~/Descargas --por tipo-fecha --aplicar` |
+| Incluir también las subcarpetas | `ordenar ~/Descargas --recursivo --aplicar` |
+| Dejar afuera algunos archivos | `ordenar ~/Descargas --excluir "*.tmp" --aplicar` |
+| Incluir archivos ocultos | `ordenar ~/Descargas --incluir-ocultos --aplicar` |
+| Ver las operaciones hechas | `ordenar historial` |
+| Revertir la última operación | `ordenar deshacer` |
+
+Códigos de salida: `0` todo correcto, `1` error de uso o carpeta inválida,
+`2` terminó pero algunos archivos no se pudieron mover.
+
+El historial y la configuración se guardan en `~/.organizador/`. La ubicación
+se cambia con la variable de entorno `ORGANIZADOR_HOME`.
+
 ## Limitaciones conocidas
 
-- Con `--recursivo`, una carpeta tuya que se llame igual que una categoría
+- Al incluir subcarpetas, una carpeta tuya que se llame igual que una categoría
   (por ejemplo `Documentos`) se considera ya ordenada y no se revisa por dentro.
-- La vista previa lista todos los archivos uno por uno; en carpetas con miles
-  de archivos la salida es larga.
-- Si tu carpeta se llama `deshacer`, `historial` o `gui`, escribila como `./NOMBRE`.
+- Una operación sobre varias carpetas se guarda como una entrada del historial
+  por carpeta; "Deshacer último" revierte solo la más reciente.
+- Los ejecutables de Windows no están firmados digitalmente.
 
-## Detalles técnicos
+## Compilar desde el código
 
-**Historial.** Cada operación aplicada se guarda como un JSON en
-`~/.organizador/historial/`. Podés cambiar la ubicación con la variable de
-entorno `ORGANIZADOR_HOME`.
-
-**Códigos de salida.**
-
-| Código | Significado |
-|---|---|
-| `0` | Todo correcto |
-| `1` | Error de uso o carpeta inválida |
-| `2` | Terminó, pero algunos archivos no se pudieron mover |
-
-## Desarrollo
+Hace falta [Rust](https://rustup.rs) estable.
 
 ```bash
 git clone https://github.com/Albeiro999/organizador-archivos.git
 cd organizador-archivos
-pip install -e . pytest
-python -m pytest -q
+cargo build --release
 ```
+
+Los ejecutables quedan en `target/release/`: `organizador` (ventanas) y
+`ordenar` (terminal).
+
+## Cómo está hecho
+
+| Carpeta | Contenido |
+|---|---|
+| `crates/organizador-core` | La lógica: categorías, planificación, movimiento, historial y deshacer |
+| `crates/organizador-gui` | La aplicación de ventanas (egui) |
+| `crates/ordenar` | El comando de terminal |
+| `rust/app-cases` | Casos grabados del programa original, que los tests comparan byte a byte |
+| `referencia-python` | La versión original en Python, solo como referencia |
+
+El programa nació en Python y se portó a Rust con
+[rust-anything](https://github.com/erkamyaman/rust-anything): el comportamiento
+del original se grabó en 32 casos (salida, código de salida y archivos
+resultantes) y la versión en Rust los reproduce todos. Las decisiones del port
+están en [`rust/DECISIONS.md`](rust/DECISIONS.md).
 
 Las contribuciones son bienvenidas: mirá [CONTRIBUTING.md](CONTRIBUTING.md).
 
