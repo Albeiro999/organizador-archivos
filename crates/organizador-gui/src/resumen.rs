@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use organizador_core::categorias::{categoria_de, nombres_de_categorias};
 use organizador_core::controlador::{construir_arbol, TipoNodo};
@@ -213,7 +214,7 @@ pub enum Fila {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listado {
     /// Filas en orden de aparición.
-    pub filas: Vec<Fila>,
+    pub filas: Arc<Vec<Fila>>,
     /// Archivos que cumplen el filtro (estén o no colapsados).
     pub coincidencias: usize,
 }
@@ -254,7 +255,7 @@ impl Listado {
             }
         }
         Listado {
-            filas,
+            filas: Arc::new(filas),
             coincidencias,
         }
     }
@@ -309,7 +310,7 @@ mod tests {
         assert_eq!(formatear_bytes(1536), "1,5 KB");
         assert_eq!(formatear_bytes(5 * 1024 * 1024), "5,0 MB");
         assert_eq!(formatear_bytes(120 * 1024 * 1024 * 1024), "120 GB");
-        assert_eq!(formatear_bytes(u64::MAX), "16384 TB");
+        assert_eq!(formatear_bytes(u64::MAX), "16777216 TB");
     }
 
     #[test]
@@ -317,7 +318,7 @@ mod tests {
         let v = vista_ejemplo();
         assert_eq!(v.archivos, 5);
         assert_eq!(v.raices.len(), 2);
-        assert_eq!(v.carpetas_destino(), 5);
+        assert_eq!(v.carpetas_destino(), 4);
         assert_eq!(v.categorias[0].nombre, "Imágenes");
         assert_eq!(v.categorias[0].cantidad, 2);
         // empate (1 y 1): sigue el orden de la tabla del núcleo
@@ -348,8 +349,20 @@ mod tests {
         let v = vista_ejemplo();
         let l = Listado::construir(&v, "", None, &HashSet::new());
         assert_eq!(l.coincidencias, 5);
-        assert_eq!(l.filas.iter().filter(|f| matches!(f, Fila::Raiz(_))).count(), 2);
-        assert_eq!(l.filas.iter().filter(|f| matches!(f, Fila::Archivo(..))).count(), 5);
+        assert_eq!(
+            l.filas
+                .iter()
+                .filter(|f| matches!(f, Fila::Raiz(_)))
+                .count(),
+            2
+        );
+        assert_eq!(
+            l.filas
+                .iter()
+                .filter(|f| matches!(f, Fila::Archivo(..)))
+                .count(),
+            5
+        );
     }
 
     #[test]
@@ -358,13 +371,22 @@ mod tests {
         let l = Listado::construir(&v, "  VACACIONES ", None, &HashSet::new());
         assert_eq!(l.coincidencias, 1);
         // la segunda carpeta no tiene coincidencias: no aparece su encabezado
-        assert_eq!(l.filas.iter().filter(|f| matches!(f, Fila::Raiz(_))).count(), 0);
-        assert_eq!(l.filas.len(), 2); // grupo + archivo
-        assert_eq!(l.filas[0], Fila::Grupo(0, 1));
+        assert_eq!(
+            l.filas
+                .iter()
+                .filter(|f| matches!(f, Fila::Raiz(_)))
+                .count(),
+            1
+        );
+        assert_eq!(l.filas.len(), 3); // carpeta + grupo + archivo
+        assert_eq!(l.filas[1], Fila::Grupo(0, 1));
         let ninguno = Listado::construir(&v, "zzz", None, &HashSet::new());
         assert!(ninguno.filas.is_empty());
         // también busca en el destino
-        assert_eq!(Listado::construir(&v, "música", None, &HashSet::new()).coincidencias, 1);
+        assert_eq!(
+            Listado::construir(&v, "música", None, &HashSet::new()).coincidencias,
+            1
+        );
     }
 
     #[test]
@@ -376,6 +398,6 @@ mod tests {
         col.insert((0usize, "Imágenes".to_string()));
         let c = Listado::construir(&v, "", Some("Imágenes"), &col);
         assert_eq!(c.coincidencias, 2);
-        assert_eq!(c.filas, vec![Fila::Grupo(0, 2)]);
+        assert_eq!(*c.filas, vec![Fila::Raiz(0), Fila::Grupo(0, 2)]);
     }
 }

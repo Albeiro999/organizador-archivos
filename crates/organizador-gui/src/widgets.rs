@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, text::LayoutJob, Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, InnerResponse,
-    Margin, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextFormat, Ui, Vec2,
+    self, text::LayoutJob, Align2, Color32, CornerRadius, CursorIcon, FontId, Galley,
+    InnerResponse, Margin, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    TextFormat, Ui, Vec2,
 };
 
 use crate::iconos::{self, Icono};
@@ -14,12 +15,6 @@ use crate::tema::{self, Paleta, ALTO_BOTON, MARGEN_TARJETA, RADIO_BOTON, RADIO_T
 /// Paleta del tema activo en este `Ui`.
 pub fn paleta(ui: &Ui) -> &'static Paleta {
     tema::paleta(ui.visuals().dark_mode)
-}
-
-/// Tipografía del cuerpo.
-pub fn fuente(ui: &Ui, tam: f32) -> FontId {
-    let _ = ui;
-    FontId::proportional(tam)
 }
 
 /// Ancho de un texto en una sola línea.
@@ -70,15 +65,37 @@ pub fn texto_envuelto(
     job.wrap = egui::text::TextWrapping {
         max_width: max_ancho.max(1.0),
         max_rows: max_filas,
-        break_anywhere: true,
+        break_anywhere: false,
         overflow_character: Some('…'),
     };
     painter.layout_job(job)
 }
 
-/// Dibuja un galley con su esquina superior izquierda en `pos`.
-pub fn poner(painter: &Painter, pos: Pos2, galley: Arc<Galley>, color: Color32) {
-    painter.galley(pos, galley, color);
+/// Como [`texto_envuelto`] pero con las líneas centradas respecto de `centro_x`.
+pub fn texto_centrado(
+    painter: &Painter,
+    texto: &str,
+    fuente: FontId,
+    color: Color32,
+    max_ancho: f32,
+    max_filas: usize,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(
+        texto.to_string(),
+        TextFormat {
+            font_id: fuente,
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: max_ancho.max(1.0),
+        max_rows: max_filas,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    job.halign = egui::Align::Center;
+    painter.layout_job(job)
 }
 
 /// Texto centrado verticalmente a partir de `x`, dentro de una fila.
@@ -124,10 +141,21 @@ fn cursor(r: Response, activo: bool) -> Response {
 pub fn boton_primario(ui: &mut Ui, texto: &str, activo: bool, ancho: Option<f32>) -> Response {
     let p = paleta(ui);
     let f = FontId::proportional(16.5);
-    let color = if activo { p.sobre_acento } else { p.texto_deshabilitado };
+    let color = if activo {
+        p.sobre_acento
+    } else {
+        p.texto_deshabilitado
+    };
     let g = ui.painter().layout_no_wrap(texto.to_string(), f, color);
     let tam = Vec2::new(ancho.unwrap_or(g.size().x + 44.0), ALTO_BOTON + 8.0);
-    let (rect, r) = ui.allocate_exact_size(tam, if activo { Sense::click() } else { Sense::hover() });
+    let (rect, r) = ui.allocate_exact_size(
+        tam,
+        if activo {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let r = cursor(r, activo);
     let fondo = if !activo {
         p.deshabilitado
@@ -138,7 +166,8 @@ pub fn boton_primario(ui: &mut Ui, texto: &str, activo: bool, ancho: Option<f32>
     } else {
         p.acento
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(RADIO_BOTON + 2), fondo);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(RADIO_BOTON + 2), fondo);
     let pos = rect.center() - g.size() / 2.0;
     ui.painter().galley(pos, g, color);
     r
@@ -148,16 +177,25 @@ pub fn boton_primario(ui: &mut Ui, texto: &str, activo: bool, ancho: Option<f32>
 pub fn boton(ui: &mut Ui, icono: Option<Icono>, texto: &str, activo: bool) -> Response {
     let p = paleta(ui);
     let f = FontId::proportional(15.0);
-    let color = if activo { p.texto } else { p.texto_deshabilitado };
+    let color = if activo {
+        p.texto
+    } else {
+        p.texto_deshabilitado
+    };
     let g = ui.painter().layout_no_wrap(texto.to_string(), f, color);
     let ico = if icono.is_some() { 24.0 } else { 0.0 };
     let tam = Vec2::new(g.size().x + 28.0 + ico, ALTO_BOTON);
-    let (rect, r) = ui.allocate_exact_size(tam, if activo { Sense::click() } else { Sense::hover() });
+    let (rect, r) = ui.allocate_exact_size(
+        tam,
+        if activo {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let r = cursor(r, activo);
     let (fondo, borde, fg) = if !activo {
         (Color32::TRANSPARENT, p.borde, p.texto_deshabilitado)
-    } else if r.is_pointer_button_down_on() {
-        (p.acento_suave, p.acento, p.acento_texto)
     } else if r.hovered() {
         (p.acento_suave, p.acento, p.acento_texto)
     } else {
@@ -170,13 +208,22 @@ pub fn boton(ui: &mut Ui, icono: Option<Icono>, texto: &str, activo: bool) -> Re
         Stroke::new(1.0, borde),
         StrokeKind::Inside,
     );
-    let g = ui.painter().layout_no_wrap(texto.to_string(), FontId::proportional(15.0), fg);
+    let g = ui
+        .painter()
+        .layout_no_wrap(texto.to_string(), FontId::proportional(15.0), fg);
     let mut x = rect.center().x - (g.size().x + ico) / 2.0;
     if let Some(i) = icono {
-        iconos::dibujar(ui.painter(), i, Pos2::new(x + 8.0, rect.center().y), 17.0, fg);
+        iconos::dibujar(
+            ui.painter(),
+            i,
+            Pos2::new(x + 8.0, rect.center().y),
+            17.0,
+            fg,
+        );
         x += ico;
     }
-    ui.painter().galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, fg);
+    ui.painter()
+        .galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, fg);
     r
 }
 
@@ -200,9 +247,11 @@ pub fn pintar_interruptor(ui: &Ui, rect: Rect, id: egui::Id, valor: bool) {
     let p = paleta(ui);
     let t = ui.ctx().animate_bool_responsive(id, valor);
     let fondo = p.deshabilitado.lerp_to_gamma(p.acento, t);
-    ui.painter().rect_filled(rect, CornerRadius::same(12), fondo);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(12), fondo);
     let x = egui::lerp(rect.left() + 12.0..=rect.right() - 12.0, t);
-    ui.painter().circle_filled(Pos2::new(x, rect.center().y), 9.0, Color32::WHITE);
+    ui.painter()
+        .circle_filled(Pos2::new(x, rect.center().y), 9.0, Color32::WHITE);
 }
 
 /// Control segmentado. Devuelve `true` si cambió la selección.
@@ -212,7 +261,8 @@ pub fn segmentado(ui: &mut Ui, etiquetas: &[&str], actual: &mut usize) -> bool {
     let ancho_total = ui.available_width();
     let altos = 38.0;
     let anchos: Vec<f32> = etiquetas.iter().map(|e| ancho_texto(ui, e, &f)).collect();
-    let extra = ((ancho_total - 8.0 - anchos.iter().sum::<f32>()) / etiquetas.len() as f32).max(8.0);
+    let extra =
+        ((ancho_total - 8.0 - anchos.iter().sum::<f32>()) / etiquetas.len() as f32).max(8.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ancho_total, altos), Sense::hover());
     ui.painter().rect(
         rect,
@@ -226,7 +276,7 @@ pub fn segmentado(ui: &mut Ui, etiquetas: &[&str], actual: &mut usize) -> bool {
     for (i, e) in etiquetas.iter().enumerate() {
         let w = anchos[i] + extra;
         let celda = Rect::from_min_size(Pos2::new(x, rect.top() + 4.0), Vec2::new(w, altos - 8.0));
-        let r = ui.interact(celda, ui.id().with(("seg", i)), Sense::click());
+        let r = ui.interact(celda, ui.scope_id().with(("seg", i)), Sense::click());
         let r = cursor(r, true);
         let elegido = *actual == i;
         if elegido {
@@ -238,10 +288,16 @@ pub fn segmentado(ui: &mut Ui, etiquetas: &[&str], actual: &mut usize) -> bool {
                 StrokeKind::Inside,
             );
         } else if r.hovered() {
-            ui.painter().rect_filled(celda, CornerRadius::same(RADIO_BOTON - 2), p.tarjeta_suave);
+            ui.painter()
+                .rect_filled(celda, CornerRadius::same(RADIO_BOTON - 2), p.tarjeta_suave);
         }
-        let color = if elegido { p.acento_texto } else { p.texto_suave };
-        ui.painter().text(celda.center(), Align2::CENTER_CENTER, *e, f.clone(), color);
+        let color = if elegido {
+            p.acento_texto
+        } else {
+            p.texto_suave
+        };
+        ui.painter()
+            .text(celda.center(), Align2::CENTER_CENTER, *e, f.clone(), color);
         if r.clicked() && !elegido {
             *actual = i;
             cambio = true;
@@ -252,13 +308,26 @@ pub fn segmentado(ui: &mut Ui, etiquetas: &[&str], actual: &mut usize) -> bool {
 }
 
 /// Chip redondeado (con puntito de color opcional). Sirve de leyenda y de filtro.
-pub fn chip(ui: &mut Ui, color: Option<Color32>, texto: &str, elegido: bool, activo: bool) -> Response {
+pub fn chip(
+    ui: &mut Ui,
+    color: Option<Color32>,
+    texto: &str,
+    elegido: bool,
+    activo: bool,
+) -> Response {
     let p = paleta(ui);
     let f = FontId::proportional(13.5);
     let g = ui.painter().layout_no_wrap(texto.to_string(), f, p.texto);
     let punto = if color.is_some() { 16.0 } else { 0.0 };
     let tam = Vec2::new(g.size().x + 24.0 + punto, 30.0);
-    let (rect, r) = ui.allocate_exact_size(tam, if activo { Sense::click() } else { Sense::hover() });
+    let (rect, r) = ui.allocate_exact_size(
+        tam,
+        if activo {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let r = cursor(r, activo);
     let (fondo, borde, fg) = if elegido {
         (p.acento_suave, p.acento, p.acento_texto)
@@ -269,28 +338,49 @@ pub fn chip(ui: &mut Ui, color: Option<Color32>, texto: &str, elegido: bool, act
     } else {
         (Color32::TRANSPARENT, p.borde, p.texto_deshabilitado)
     };
-    ui.painter().rect(rect, CornerRadius::same(15), fondo, Stroke::new(1.0, borde), StrokeKind::Inside);
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(15),
+        fondo,
+        Stroke::new(1.0, borde),
+        StrokeKind::Inside,
+    );
     let mut x = rect.left() + 12.0;
     if let Some(c) = color {
-        ui.painter().circle_filled(Pos2::new(x + 4.0, rect.center().y), 4.5, c);
+        ui.painter()
+            .circle_filled(Pos2::new(x + 4.0, rect.center().y), 4.5, c);
         x += punto;
     }
-    let g = ui.painter().layout_no_wrap(texto.to_string(), FontId::proportional(13.5), fg);
-    ui.painter().galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, fg);
+    let g = ui
+        .painter()
+        .layout_no_wrap(texto.to_string(), FontId::proportional(13.5), fg);
+    ui.painter()
+        .galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, fg);
     r
 }
 
 /// Ancho que ocupa una insignia con ese texto.
 pub fn ancho_insignia(painter: &Painter, texto: &str) -> f32 {
     painter
-        .layout_no_wrap(texto.to_string(), FontId::proportional(13.0), Color32::WHITE)
+        .layout_no_wrap(
+            texto.to_string(),
+            FontId::proportional(13.0),
+            Color32::WHITE,
+        )
         .size()
         .x
         + 20.0
 }
 
 /// Insignia chica de estado (texto sobre fondo suave) con su borde izquierdo en `izq`.
-pub fn insignia(painter: &Painter, izq: f32, cy: f32, texto: &str, fg: Color32, bg: Color32) -> f32 {
+pub fn insignia(
+    painter: &Painter,
+    izq: f32,
+    cy: f32,
+    texto: &str,
+    fg: Color32,
+    bg: Color32,
+) -> f32 {
     let g = painter.layout_no_wrap(texto.to_string(), FontId::proportional(13.0), fg);
     let w = g.size().x + 20.0;
     let rect = Rect::from_min_size(Pos2::new(izq, cy - 11.0), Vec2::new(w, 22.0));
@@ -303,10 +393,19 @@ pub fn insignia(painter: &Painter, izq: f32, cy: f32, texto: &str, fg: Color32, 
 pub fn contorno_redondeado(rect: Rect, radio: f32) -> Vec<Pos2> {
     let mut pts = Vec::new();
     let esquinas = [
-        (Pos2::new(rect.right() - radio, rect.top() + radio), -std::f32::consts::FRAC_PI_2),
+        (
+            Pos2::new(rect.right() - radio, rect.top() + radio),
+            -std::f32::consts::FRAC_PI_2,
+        ),
         (Pos2::new(rect.right() - radio, rect.bottom() - radio), 0.0),
-        (Pos2::new(rect.left() + radio, rect.bottom() - radio), std::f32::consts::FRAC_PI_2),
-        (Pos2::new(rect.left() + radio, rect.top() + radio), std::f32::consts::PI),
+        (
+            Pos2::new(rect.left() + radio, rect.bottom() - radio),
+            std::f32::consts::FRAC_PI_2,
+        ),
+        (
+            Pos2::new(rect.left() + radio, rect.top() + radio),
+            std::f32::consts::PI,
+        ),
     ];
     for (c, a0) in esquinas {
         for i in 0..=8 {
@@ -324,4 +423,10 @@ pub fn contorno_redondeado(rect: Rect, radio: f32) -> Vec<Pos2> {
 pub fn borde_punteado(painter: &Painter, rect: Rect, radio: f32, trazo: Stroke) {
     let pts = contorno_redondeado(rect, radio);
     painter.extend(Shape::dashed_line(&pts, trazo, 7.0, 5.0));
+}
+
+/// Dibuja `f` dentro de `rect` sin tocar el cursor del `Ui` padre (posición absoluta).
+pub fn en_rect<R>(ui: &mut Ui, rect: Rect, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    f(&mut hijo)
 }

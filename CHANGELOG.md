@@ -1,24 +1,27 @@
 # Cambios
 
+## 1.0.0
+
+Reescritura completa en Rust.
+
+- Interfaz nueva: vista previa en vivo, arrastrar carpetas a la ventana,
+  resumen por categoría con colores, buscador, tema claro y oscuro.
+- Recuerda carpetas, opciones y tema entre usos.
+- Accesos rápidos a Descargas, Escritorio, Documentos e Imágenes.
+- Barra de progreso real al ordenar y botón Deshacer en el aviso de éxito.
+- Ejecutables mucho más chicos y sin intérprete de Python incluido.
+- El comando `ordenar` se comporta igual que antes y el historial anterior
+  sigue sirviendo.
+
 ## 0.3.0
 
-- Interfaz con ventanas: `Organizador.exe` en Windows, o `ordenar gui` /
-  `python -m organizador gui` en cualquier sistema con tkinter. Permite elegir
-  varias carpetas, ver la vista previa en un árbol, ordenar, deshacer y
-  consultar el historial.
-- `ordenar.exe` sigue disponible para usar desde la terminal.
+- Interfaz gráfica con ventanas (tkinter) y `Organizador.exe`.
 
 ## 0.2.0
 
-- Ejecutable `ordenar.exe` para Windows, sin necesidad de instalar Python.
-- Modo interactivo al abrir el programa sin argumentos (doble clic): pide la
-  carpeta, muestra la vista previa y pregunta antes de mover.
+- Ejecutable `ordenar.exe` para Windows y modo interactivo.
 
 ## 0.1.0
 
-Primera versión.
-
-- Ordena carpetas por tipo, por fecha o por tipo y año.
-- Vista previa por defecto; `--aplicar` para mover.
-- `historial` y `deshacer`.
-- Modo `--recursivo`, `--excluir` e `--incluir-ocultos`.
+- Primera versión: ordenar por tipo, fecha o tipo y año; vista previa,
+  historial y deshacer.

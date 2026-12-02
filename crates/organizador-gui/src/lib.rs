@@ -5,8 +5,8 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
-pub mod historial;
 pub mod config;
+pub mod historial;
 pub mod iconos;
 pub mod modelo;
 pub mod ordenar;

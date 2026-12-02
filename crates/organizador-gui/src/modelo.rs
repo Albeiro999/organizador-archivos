@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use organizador_core::controlador::{
-    aplicar_planes_con_progreso, deshacer_por_id, deshacer_ultimo, filas_historial, plural,
-    planificar_carpetas, FilaHistorial, ResumenAplicacion,
+    aplicar_planes_con_progreso, deshacer_por_id, deshacer_ultimo, filas_historial,
+    planificar_carpetas, plural, FilaHistorial, ResumenAplicacion,
 };
 use organizador_core::nucleo::{norm, Modo, Opciones};
 
@@ -135,11 +135,14 @@ impl ResumenDeshacer {
     }
 }
 
+/// Resultado de planificar cada carpeta: archivos a mover o motivo del rechazo.
+type PorCarpeta = Vec<(PathBuf, Result<usize, String>)>;
+
 enum Mensaje {
     Vista {
         version: u64,
         vista: Vista,
-        por_carpeta: Vec<(PathBuf, Result<usize, String>)>,
+        por_carpeta: PorCarpeta,
     },
     Progreso(usize, usize),
     Aplicado {
@@ -633,11 +636,7 @@ impl Modelo {
 
 /// Planifica cada carpeta por separado (así cada tarjeta muestra su propio
 /// motivo si se rechaza) y arma la vista con el tamaño de cada archivo.
-fn calcular_vista(
-    rutas: &[PathBuf],
-    modo: Modo,
-    opciones: &Opciones,
-) -> (Vista, Vec<(PathBuf, Result<usize, String>)>) {
+fn calcular_vista(rutas: &[PathBuf], modo: Modo, opciones: &Opciones) -> (Vista, PorCarpeta) {
     let mut planes = Vec::new();
     let mut por_carpeta = Vec::new();
     let mut vistas: HashSet<String> = HashSet::new();

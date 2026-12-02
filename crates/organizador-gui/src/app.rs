@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Order, Pos2, Rect,
-    Sense, Stroke, Theme, ThemePreference, UiBuilder, Vec2,
+    Sense, Stroke, Theme, ThemePreference, Vec2,
 };
 
 use crate::config::{Config, PrefTema};
@@ -77,6 +77,7 @@ pub struct App {
     pub(crate) dialogo: Option<Dialogo>,
     pub(crate) accesos: Vec<(&'static str, PathBuf)>,
     pub(crate) arrastrando: bool,
+    pub(crate) chips_abiertos: bool,
     tema_aplicado: Option<(PrefTema, Option<Theme>)>,
     tema_demo: Option<Theme>,
     demo_ordenar: bool,
@@ -141,6 +142,7 @@ impl App {
             dialogo: None,
             accesos,
             arrastrando: false,
+            chips_abiertos: false,
             tema_aplicado: None,
             tema_demo: None,
             demo_ordenar: false,
@@ -219,7 +221,7 @@ impl App {
                 i.raw
                     .dropped_files
                     .iter()
-                    .filter_map(|f| f.path.clone())
+                    .map(|f| f.path().to_path_buf())
                     .collect::<Vec<_>>(),
             )
         });
@@ -290,7 +292,11 @@ impl eframe::App for App {
             )
             .show(ui, |ui| self.barra_lateral(ui, compacta));
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(p.fondo).inner_margin(Margin::same(24)))
+            .frame(
+                egui::Frame::new()
+                    .fill(p.fondo)
+                    .inner_margin(Margin::same(24)),
+            )
             .show(ui, |ui| match self.pantalla {
                 Pantalla::Ordenar => self.pantalla_ordenar(ui),
                 Pantalla::Historial => self.pantalla_historial(ui),
@@ -311,17 +317,24 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(11), p.acento);
-            iconos::dibujar(ui.painter(), Icono::CarpetaLlena, rect.center(), 22.0, p.sobre_acento);
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(11), p.acento);
+            iconos::dibujar(
+                ui.painter(),
+                Icono::CarpetaLlena,
+                rect.center(),
+                22.0,
+                p.sobre_acento,
+            );
             if !compacta {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(egui::RichText::new("Organizador").size(17.0).color(p.texto));
                     ui.label(
-                        egui::RichText::new("Organizador")
-                            .size(17.0)
-                            .color(p.texto),
+                        egui::RichText::new("de archivos")
+                            .size(13.0)
+                            .color(p.texto_suave),
                     );
-                    ui.label(egui::RichText::new("de archivos").size(13.0).color(p.texto_suave));
                 });
             }
         });
@@ -350,9 +363,14 @@ impl App {
         ];
         if compacta {
             // un solo botón que va rotando
-            let actual = opciones.iter().position(|o| o.0 == self.m.tema).unwrap_or(0);
+            let actual = opciones
+                .iter()
+                .position(|o| o.0 == self.m.tema)
+                .unwrap_or(0);
             let (icono, ayuda) = (opciones[actual].1, opciones[actual].2);
-            if widgets::boton_icono(ui, icono, 44.0, &format!("{ayuda} (tocá para cambiar)")).clicked() {
+            if widgets::boton_icono(ui, icono, 44.0, &format!("{ayuda} (tocá para cambiar)"))
+                .clicked()
+            {
                 self.m.set_tema(opciones[(actual + 1) % 3].0);
             }
             return;
@@ -373,7 +391,7 @@ impl App {
                 Vec2::new(w, 30.0),
             );
             let r = ui
-                .interact(celda, ui.id().with(("tema", i)), Sense::click())
+                .interact(celda, ui.scope_id().with(("tema", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(ayuda);
             let elegido = self.m.tema == valor;
@@ -386,10 +404,17 @@ impl App {
                     egui::StrokeKind::Inside,
                 );
             } else if r.hovered() {
-                ui.painter()
-                    .rect_filled(celda, CornerRadius::same(tema::RADIO_BOTON - 3), p.tarjeta_suave);
+                ui.painter().rect_filled(
+                    celda,
+                    CornerRadius::same(tema::RADIO_BOTON - 3),
+                    p.tarjeta_suave,
+                );
             }
-            let color = if elegido { p.acento_texto } else { p.texto_suave };
+            let color = if elegido {
+                p.acento_texto
+            } else {
+                p.texto_suave
+            };
             iconos::dibujar(ui.painter(), icono, celda.center(), 17.0, color);
             if r.clicked() {
                 self.m.set_tema(valor);
@@ -399,21 +424,41 @@ impl App {
     }
 }
 
-fn item_nav(ui: &mut egui::Ui, icono: Icono, texto: &str, elegido: bool, compacta: bool) -> egui::Response {
+fn item_nav(
+    ui: &mut egui::Ui,
+    icono: Icono,
+    texto: &str,
+    elegido: bool,
+    compacta: bool,
+) -> egui::Response {
     let p = paleta(ui);
     let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
     let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
     if elegido {
-        ui.painter().rect_filled(rect, CornerRadius::same(11), p.acento_suave);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(11), p.acento_suave);
     } else if r.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(11), p.tarjeta_suave);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(11), p.tarjeta_suave);
     }
-    let color = if elegido { p.acento_texto } else if r.hovered() { p.texto } else { p.texto_suave };
+    let color = if elegido {
+        p.acento_texto
+    } else if r.hovered() {
+        p.texto
+    } else {
+        p.texto_suave
+    };
     if compacta {
         iconos::dibujar(ui.painter(), icono, rect.center(), 22.0, color);
         return r.on_hover_text(texto);
     }
-    iconos::dibujar(ui.painter(), icono, Pos2::new(rect.left() + 24.0, rect.center().y), 21.0, color);
+    iconos::dibujar(
+        ui.painter(),
+        icono,
+        Pos2::new(rect.left() + 24.0, rect.center().y),
+        21.0,
+        color,
+    );
     ui.painter().text(
         Pos2::new(rect.left() + 46.0, rect.center().y),
         Align2::LEFT_CENTER,
@@ -438,16 +483,25 @@ impl App {
             .corner_radius(CornerRadius::same(18))
             .inner_margin(Margin::same(26))
             .shadow(ctx.global_style().visuals.window_shadow);
-        let respuesta = egui::Modal::new(Id::new("dialogo"))
+        let respuesta = egui::Modal::new(Id::unique("dialogo"))
             .frame(marco)
-            .backdrop_color(Color32::from_black_alpha(if p.fondo == tema::OSCURO.fondo { 170 } else { 90 }))
+            .backdrop_color(Color32::from_black_alpha(
+                if p.fondo == tema::OSCURO.fondo {
+                    170
+                } else {
+                    90
+                },
+            ))
             .show(ctx, |ui| {
                 ui.set_width(440.0);
                 match &dialogo {
                     Dialogo::Ordenar => self.contenido_confirmar_ordenar(ui),
-                    Dialogo::Deshacer { carpeta, cantidad, fecha, id } => {
-                        self.contenido_confirmar_deshacer(ui, id, carpeta, *cantidad, fecha)
-                    }
+                    Dialogo::Deshacer {
+                        carpeta,
+                        cantidad,
+                        fecha,
+                        id,
+                    } => self.contenido_confirmar_deshacer(ui, id, carpeta, *cantidad, fecha),
                 }
             });
         let (cerrar, confirmar) = respuesta.inner;
@@ -496,27 +550,68 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    for r in v.raices.iter().take(5) {
+                    for r in v.raices.iter().filter(|r| r.archivos > 0).take(5) {
                         let nombre = r
                             .ruta
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_else(|| r.ruta.display().to_string());
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
-                        iconos::dibujar(ui.painter(), Icono::CarpetaLlena, Pos2::new(rect.left() + 9.0, rect.center().y), 17.0, p.acento_texto);
-                        let cant = format!("{} {}", r.archivos, if r.archivos == 1 { "archivo" } else { "archivos" });
+                        let (rect, resp) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 24.0),
+                            Sense::hover(),
+                        );
+                        iconos::dibujar(
+                            ui.painter(),
+                            Icono::CarpetaLlena,
+                            Pos2::new(rect.left() + 9.0, rect.center().y),
+                            17.0,
+                            p.acento_texto,
+                        );
+                        let cant = format!(
+                            "{} {}",
+                            r.archivos,
+                            if r.archivos == 1 {
+                                "archivo"
+                            } else {
+                                "archivos"
+                            }
+                        );
                         let wc = widgets::ancho_texto(ui, &cant, &FontId::proportional(14.0));
-                        ui.painter().text(Pos2::new(rect.right(), rect.center().y), Align2::RIGHT_CENTER, &cant, FontId::proportional(14.0), p.texto_suave);
-                        widgets::texto_en_fila(ui.painter(), rect.left() + 26.0, rect.center().y, &nombre, FontId::proportional(15.0), p.texto, rect.width() - wc - 40.0);
+                        ui.painter().text(
+                            Pos2::new(rect.right(), rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            &cant,
+                            FontId::proportional(14.0),
+                            p.texto_suave,
+                        );
+                        widgets::texto_en_fila(
+                            ui.painter(),
+                            rect.left() + 26.0,
+                            rect.center().y,
+                            &nombre,
+                            FontId::proportional(15.0),
+                            p.texto,
+                            rect.width() - wc - 40.0,
+                        );
                         resp.on_hover_text(r.ruta.display().to_string());
                     }
-                    if v.raices.len() > 5 {
-                        ui.label(egui::RichText::new(format!("… y {} carpetas más", v.raices.len() - 5)).color(p.texto_suave));
+                    if v.raices.iter().filter(|r| r.archivos > 0).count() > 5 {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "… y {} carpetas más",
+                                v.raices.iter().filter(|r| r.archivos > 0).count() - 5
+                            ))
+                            .color(p.texto_suave),
+                        );
                     }
                     ui.label(
                         egui::RichText::new(format!(
                             "{} · {}",
-                            organizador_core::controlador::plural(v.carpetas_destino(), "carpeta de destino", "carpetas de destino"),
+                            organizador_core::controlador::plural(
+                                v.carpetas_destino(),
+                                "carpeta de destino",
+                                "carpetas de destino"
+                            ),
                             crate::resumen::formatear_bytes(v.bytes)
                         ))
                         .size(13.5)
@@ -563,13 +658,26 @@ impl App {
 
     fn realce_arrastre(&self, ctx: &egui::Context) {
         let p = tema::paleta(ctx.global_style().visuals.dark_mode);
-        let pintor = ctx.layer_painter(egui::LayerId::new(Order::Foreground, Id::new("arrastre")));
+        let pintor = ctx.layer_painter(egui::LayerId::new(
+            Order::Foreground,
+            Id::unique("arrastre"),
+        ));
         let area = ctx.content_rect();
         pintor.rect_filled(area, 0.0, p.fondo.gamma_multiply(0.82));
         let marco = area.shrink(18.0);
-        pintor.rect_filled(marco, CornerRadius::same(20), p.acento_suave.gamma_multiply(0.9));
+        pintor.rect_filled(
+            marco,
+            CornerRadius::same(20),
+            p.acento_suave.gamma_multiply(0.9),
+        );
         widgets::borde_punteado(&pintor, marco, 20.0, Stroke::new(2.5, p.acento));
-        iconos::dibujar(&pintor, Icono::CarpetaLlena, marco.center() - Vec2::new(0.0, 36.0), 56.0, p.acento_texto);
+        iconos::dibujar(
+            &pintor,
+            Icono::CarpetaLlena,
+            marco.center() - Vec2::new(0.0, 36.0),
+            56.0,
+            p.acento_texto,
+        );
         pintor.text(
             marco.center() + Vec2::new(0.0, 22.0),
             Align2::CENTER_CENTER,
@@ -596,6 +704,3 @@ fn botones_dialogo(ui: &mut egui::Ui, texto_ok: &str, activo: bool) -> (bool, bo
     }
     res
 }
-
-#[allow(dead_code)]
-fn _usa_uibuilder(_: UiBuilder) {}

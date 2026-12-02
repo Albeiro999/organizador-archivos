@@ -61,7 +61,12 @@ pub fn dibujar(painter: &Painter, icono: Icono, centro: Pos2, tam: f32, color: C
     let r = |v: f32| CornerRadius::same((v * k).round().clamp(0.0, 255.0) as u8);
     match icono {
         Icono::Carpeta => {
-            painter.rect_stroke(rect(-10.0, -5.0, 10.0, 8.5), r(3.0), trazo, StrokeKind::Middle);
+            painter.rect_stroke(
+                rect(-10.0, -5.0, 10.0, 8.5),
+                r(3.0),
+                trazo,
+                StrokeKind::Middle,
+            );
             linea(&[(-10.0, -5.0), (-10.0, -8.0), (-3.5, -8.0), (-0.5, -5.0)]);
         }
         Icono::CarpetaLlena => {
@@ -86,7 +91,12 @@ pub fn dibujar(painter: &Painter, icono: Icono, centro: Pos2, tam: f32, color: C
         }
         Icono::Cuadricula => {
             for (x, y) in [(-9.0, -9.0), (1.0, -9.0), (-9.0, 1.0), (1.0, 1.0)] {
-                painter.rect_stroke(rect(x, y, x + 8.0, y + 8.0), r(2.5), trazo, StrokeKind::Middle);
+                painter.rect_stroke(
+                    rect(x, y, x + 8.0, y + 8.0),
+                    r(2.5),
+                    trazo,
+                    StrokeKind::Middle,
+                );
             }
         }
         Icono::Sol => {
@@ -99,7 +109,12 @@ pub fn dibujar(painter: &Painter, icono: Icono, centro: Pos2, tam: f32, color: C
         }
         Icono::Luna => luna(painter, centro, k, trazo),
         Icono::Monitor => {
-            painter.rect_stroke(rect(-10.0, -8.0, 10.0, 4.5), r(2.5), trazo, StrokeKind::Middle);
+            painter.rect_stroke(
+                rect(-10.0, -8.0, 10.0, 4.5),
+                r(2.5),
+                trazo,
+                StrokeKind::Middle,
+            );
             linea(&[(0.0, 4.5), (0.0, 9.0)]);
             linea(&[(-4.5, 9.0), (4.5, 9.0)]);
         }

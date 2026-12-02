@@ -219,12 +219,27 @@ pub fn aplicar(ctx: &egui::Context) {
         ctx.set_visuals_of(tema, visuals(p, dark));
         ctx.style_mut_of(tema, |s| {
             s.text_styles = [
-                (TextStyle::Heading, FontId::new(26.0, FontFamily::Proportional)),
-                (TextStyle::Name("Titulo".into()), FontId::new(19.0, FontFamily::Proportional)),
+                (
+                    TextStyle::Heading,
+                    FontId::new(26.0, FontFamily::Proportional),
+                ),
+                (
+                    TextStyle::Name("Titulo".into()),
+                    FontId::new(19.0, FontFamily::Proportional),
+                ),
                 (TextStyle::Body, FontId::new(15.0, FontFamily::Proportional)),
-                (TextStyle::Button, FontId::new(15.0, FontFamily::Proportional)),
-                (TextStyle::Small, FontId::new(13.0, FontFamily::Proportional)),
-                (TextStyle::Monospace, FontId::new(14.0, FontFamily::Monospace)),
+                (
+                    TextStyle::Button,
+                    FontId::new(15.0, FontFamily::Proportional),
+                ),
+                (
+                    TextStyle::Small,
+                    FontId::new(13.0, FontFamily::Proportional),
+                ),
+                (
+                    TextStyle::Monospace,
+                    FontId::new(14.0, FontFamily::Monospace),
+                ),
             ]
             .into();
             s.spacing.item_spacing = egui::vec2(10.0, 10.0);
@@ -233,6 +248,7 @@ pub fn aplicar(ctx: &egui::Context) {
             s.spacing.window_margin = Margin::same(22);
             s.spacing.scroll.floating = true;
             s.spacing.scroll.bar_width = 8.0;
+            s.spacing.scroll.foreground_color = false;
             s.interaction.tooltip_delay = 0.35;
         });
     }
