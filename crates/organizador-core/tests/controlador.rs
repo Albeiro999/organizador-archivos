@@ -179,7 +179,11 @@ fn filas_historial_nueva_primero() {
     assert_eq!(filas[1].cantidad, 1);
     assert_eq!(
         filas[1].carpeta,
-        c.canonicalize().unwrap().to_string_lossy()
+        // En Windows `canonicalize` antepone `\\?\`; el historial guarda la ruta sin ese prefijo.
+        c.canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
     );
     // dd/mm/aaaa HH:MM
     assert_eq!(filas[1].fecha.len(), 16);

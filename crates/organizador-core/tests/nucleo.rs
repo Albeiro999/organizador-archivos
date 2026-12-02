@@ -878,7 +878,14 @@ fn registro_trae_los_campos_del_original() {
     assert!(!reg.deshecha);
     assert_eq!(
         reg.raiz.as_deref(),
-        Some(c.canonicalize().unwrap().to_str().unwrap())
+        // En Windows `canonicalize` antepone `\\?\`; el registro guarda la ruta sin ese prefijo.
+        Some(
+            c.canonicalize()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .trim_start_matches(r"\\?\")
+        )
     );
     assert_eq!(reg.fecha.len(), 19);
     assert_eq!(&reg.fecha[10..11], "T");
