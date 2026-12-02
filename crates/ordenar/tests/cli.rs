@@ -405,11 +405,23 @@ fn gui_sin_ejecutable_da_error_claro() {
         "ordenar"
     };
     let copia = dir.path().join(nombre);
-    std::fs::copy(env!("CARGO_BIN_EXE_ordenar"), &copia).unwrap();
-    let salida = std::process::Command::new(&copia)
-        .arg("gui")
-        .output()
-        .unwrap();
+    // Enlace duro si se puede: ejecutar un archivo recién copiado puede fallar en Linux
+    // con "Text file busy" mientras otro hilo de tests está lanzando un proceso.
+    if std::fs::hard_link(env!("CARGO_BIN_EXE_ordenar"), &copia).is_err() {
+        std::fs::copy(env!("CARGO_BIN_EXE_ordenar"), &copia).unwrap();
+    }
+    let mut intento = 0;
+    let salida = loop {
+        match std::process::Command::new(&copia).arg("gui").output() {
+            Ok(salida) => break salida,
+            Err(e) if intento < 20 => {
+                intento += 1;
+                eprintln!("reintento {intento}: {e}");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => panic!("no se pudo ejecutar la copia: {e}"),
+        }
+    };
     assert_eq!(salida.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&salida.stderr)
         .starts_with("Error: no se encontró la interfaz con ventanas"));
