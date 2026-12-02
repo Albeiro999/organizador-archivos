@@ -1,0 +1,1 @@
+Error: '[CWD]/d' parece un proyecto (contiene .git o node_modules); no se organiza con --recursivo.

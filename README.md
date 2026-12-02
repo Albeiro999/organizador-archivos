@@ -88,7 +88,6 @@ Con Python instalado (necesita tkinter, que viene incluido en Windows y macOS),
 abrila con:
 
 ```bash
-ordenar gui          # o: python -m organizador gui
 ```
 
 Elegís las carpetas, el criterio y las opciones, tocás **Vista previa** y, si
@@ -109,7 +108,6 @@ terminal.
 | Dejar afuera algunos archivos | `ordenar ~/Descargas --excluir "*.tmp" --aplicar` |
 | Incluir archivos ocultos | `ordenar ~/Descargas --incluir-ocultos --aplicar` |
 | Ver las operaciones hechas | `ordenar historial` |
-| Abrir la interfaz con ventanas | `ordenar gui` |
 | Revertir la última operación | `ordenar deshacer` |
 | Revertir una operación puntual | `ordenar deshacer 20261201-212040-325` |
 

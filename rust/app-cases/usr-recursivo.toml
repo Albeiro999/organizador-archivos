@@ -1,0 +1,6 @@
+bin.name = "ordenar"
+args = ["/usr", "--recursivo"]
+env.add.ORGANIZADOR_HOME = "h"
+status.code = 1
+fs.sandbox = true
+fs.base = "usr-recursivo.in"

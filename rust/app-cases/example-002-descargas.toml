@@ -1,0 +1,4 @@
+bin.name = "ordenar"
+args = ["~/Descargas", "--aplicar"]
+status.code = 1
+fs.sandbox = true

@@ -1,0 +1,6 @@
+Carpeta: [CWD]/d
+  Se movieron 2 archivos.
+  Se borraron 1 carpeta vacía.
+  ID de la operación: [..]  (para revertir: ordenar deshacer [..])
+  Aviso: Se salteó '[CWD]/d/proy': parece un proyecto (contiene .git o node_modules).
+  Aviso: Se salteó '[CWD]/d/web': parece un proyecto (contiene .git o node_modules).

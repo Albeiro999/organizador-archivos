@@ -1,0 +1,133 @@
+{
+  "schema": "rust-anything-cases/1",
+  "cases": {
+    "aplicar-excluir": {
+      "digest": "c34457bc12018baf3f80bd0b86522575e4c598adecba35ffa06a32155045e558",
+      "wild": []
+    },
+    "aplicar-ocultos": {
+      "digest": "ea66b681d397e5c153205372ec04b2f1c8e57b47ebcace55854c0eb26d892be6",
+      "wild": []
+    },
+    "aplicar-recursivo": {
+      "digest": "d54e49ec689df8785569a27f4e6243aa73494dfeea89610e888a106ef85aec98",
+      "wild": []
+    },
+    "aplicar-tipo": {
+      "digest": "be6ece88f1528b3349868bf0daf495b67adb0cf6f7c681a804ec0efeb45094d5",
+      "wild": []
+    },
+    "aplicar-todo": {
+      "digest": "1cf3ab321b65a8cc04e13fff972c68fb1802f8854ace27d55287e581e0ffffca",
+      "wild": []
+    },
+    "colisiones": {
+      "digest": "ae285d33a63b8f57c911311e1d1dcb4361087ba3f61dad045d2f7b0f6e617f63",
+      "wild": []
+    },
+    "deshacer-help": {
+      "digest": "79f728662a7688b802ff0cd1590ad7e8e5f3d9a40685f8a35ac8f64493e08146",
+      "wild": []
+    },
+    "deshacer-id-malo": {
+      "digest": "3844ed82aa829417ddc3802164388bc610137f98c8295ec3926854ae3c0ca793",
+      "wild": []
+    },
+    "deshacer-vacio": {
+      "digest": "3832433388add96fe841a658ba2e9f6d5df9cf22ab8510dbcec363a6c76902a8",
+      "wild": []
+    },
+    "dos-carpetas": {
+      "digest": "5e180efe6c1efbd50bdf462e8670cae80b8057be7da134e2f2428896c901187a",
+      "wild": []
+    },
+    "es-archivo": {
+      "digest": "d19d483209ad3aa4b2136f9de6b86c7b407df24a9ac722e5f3ecc01ebb9e666d",
+      "wild": []
+    },
+    "etc": {
+      "digest": "2b14a7071ab9fd71229cbfe63b276fbc81c3684d6df3cbbe352b22df6d12fed4",
+      "wild": []
+    },
+    "example-001-descargas": {
+      "digest": "467dd211a2ac77c07e60b8f7a1545076bad563503cea9ab0006dd5570779550e",
+      "wild": []
+    },
+    "example-002-descargas": {
+      "digest": "4f143ca66639627f0e862d61bb35da4ae0b62e59e1f9a6366509d953bc183f3a",
+      "wild": []
+    },
+    "example-003-deshacer": {
+      "digest": "059d7c92fd78da641982fa1d230ccc7d5a2d3ef4168b32a3a192c26b873d766d",
+      "wild": []
+    },
+    "extensiones": {
+      "digest": "92b75ba34155d0730abbc0fd123e0eb4ce51aa176d4035e60a26f1867d4f350f",
+      "wild": []
+    },
+    "help": {
+      "digest": "8bc2f4406982556ed179cbc948a9fbf58282f383b3984deeef9c61701d790032",
+      "wild": []
+    },
+    "historial-vacio": {
+      "digest": "2a52222ce9ac29969b0489776e3afdaa96de816e6bdbb79a51ebb073e3ef0a14",
+      "wild": []
+    },
+    "inexistente": {
+      "digest": "6d6d7323538fb4c2fca1072f1ce7d9cd5159ec731430896bce4125f9adc0a9b8",
+      "wild": []
+    },
+    "opcion-mala": {
+      "digest": "5da7ddedb1a9f82cfa043f75c60884eeecaed4012e38a83872cbfe49d8c3158c",
+      "wild": []
+    },
+    "por-malo": {
+      "digest": "07b2e64fb8d6affe801ea3df4cc924b6a96f5d950451455d40372a2c43b33816",
+      "wild": []
+    },
+    "previa-recursivo": {
+      "digest": "13f5fa55f61589d63d90bac05f944cd564099a860086d18f434e0be67b965248",
+      "wild": []
+    },
+    "previa-tipo": {
+      "digest": "eea573976b186ec4111facd29f4449167ea491e57b8706d214d1043b5b54b58f",
+      "wild": []
+    },
+    "proyecto-git": {
+      "digest": "678c380551ce8f2c30fdf017aea3ec7eae79aba7948cc74147c1fde93094dcbc",
+      "wild": []
+    },
+    "raiz": {
+      "digest": "4d23d31297d0e8bdca60a889734a754051799faaffbc4eee1c62479a44f2f208",
+      "wild": []
+    },
+    "raiz-es-proyecto": {
+      "digest": "f6dfa4c7054b264193224933c0529a8d8d5699f2a613eaba9d91df512901734c",
+      "wild": []
+    },
+    "sin-args": {
+      "digest": "3e30b2109c0c84482d16c99bdf77f436a3b498f8f5a65cead5f0159db8d5d2ee",
+      "wild": []
+    },
+    "una-invalida": {
+      "digest": "3c0acf97a5b0ccc6ca5a1810f257392b82167e0fed466c77e74b84926e07ed02",
+      "wild": []
+    },
+    "usr-recursivo": {
+      "digest": "841ba30e60ad63f984a0a5c49593f3e82c5c9a63b062b3cd66209f973d687fa8",
+      "wild": []
+    },
+    "vacia": {
+      "digest": "d35adc2973dbcedce9103682f637bb25818ce5fdf549646035f0b6e825755517",
+      "wild": []
+    },
+    "version": {
+      "digest": "d277929185bbe8f116d49cd1d3870f1870569a1bc03f8d1b38a88e6d0c68c555",
+      "wild": []
+    },
+    "ya-ordenado": {
+      "digest": "6cc3f96ca7125593de9a79955f1fd361155f548a582592dc8f7cc2a1f034d266",
+      "wild": []
+    }
+  }
+}

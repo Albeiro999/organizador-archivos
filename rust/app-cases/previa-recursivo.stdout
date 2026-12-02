@@ -1,0 +1,26 @@
+Carpeta: [CWD]/d
+  Imágenes (3 archivos)
+    emoji 😀.png  ->  Imágenes/emoji 😀.png
+    foto.JPG  ->  Imágenes/foto.JPG
+    sub/otra.png  ->  Imágenes/otra.png
+  Documentos (2 archivos)
+    notas.docx  ->  Documentos/notas.docx
+    ñandú café.TXT  ->  Documentos/ñandú café.TXT
+  Hojas de cálculo (1 archivo)
+    sub/deep/x.csv  ->  Hojas de cálculo/x.csv
+  PDF (1 archivo)
+    informe.pdf  ->  PDF/informe (1).pdf
+  Videos (1 archivo)
+    peli.mkv  ->  Videos/peli.mkv
+  Música (1 archivo)
+    cancion.mp3  ->  Música/cancion.mp3
+  Comprimidos (1 archivo)
+    backup.tar.gz  ->  Comprimidos/backup.tar.gz
+  Otros (3 archivos)
+    Makefile  ->  Otros/Makefile
+    raro.xyz  ->  Otros/raro.xyz
+    tmp1.tmp  ->  Otros/tmp1.tmp
+  Total: 13 archivos para mover.
+
+Esto fue solo una vista previa: no se movió ningún archivo.
+Usá --aplicar para ejecutar los movimientos.

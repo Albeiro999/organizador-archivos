@@ -1,0 +1,45 @@
+{
+  "schema": "rust-anything/app-cases@1",
+  "name": "ordenar",
+  "run": [
+    "ordenar"
+  ],
+  "normalizers": {
+    "id": "\\d{8}-\\d{6}-\\d{3}(-\\d+)?"
+  },
+  "timeout_secs": 30,
+  "recorded": [
+    "example-001-descargas",
+    "example-002-descargas",
+    "example-003-deshacer",
+    "previa-tipo",
+    "aplicar-tipo",
+    "aplicar-recursivo",
+    "previa-recursivo",
+    "aplicar-ocultos",
+    "aplicar-excluir",
+    "aplicar-todo",
+    "colisiones",
+    "ya-ordenado",
+    "vacia",
+    "dos-carpetas",
+    "una-invalida",
+    "inexistente",
+    "es-archivo",
+    "raiz",
+    "etc",
+    "usr-recursivo",
+    "proyecto-git",
+    "raiz-es-proyecto",
+    "sin-args",
+    "help",
+    "version",
+    "opcion-mala",
+    "por-malo",
+    "historial-vacio",
+    "deshacer-vacio",
+    "deshacer-id-malo",
+    "deshacer-help",
+    "extensiones"
+  ]
+}

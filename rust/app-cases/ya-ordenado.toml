@@ -1,0 +1,6 @@
+bin.name = "ordenar"
+args = ["d", "--aplicar"]
+env.add.ORGANIZADOR_HOME = "../organizador-casos-h"
+status.code = 0
+fs.sandbox = true
+fs.base = "ya-ordenado.in"
