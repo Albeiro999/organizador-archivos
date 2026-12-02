@@ -1,0 +1,22 @@
+[package]
+name = "organizador-gui"
+description = "Aplicación de escritorio (eframe/egui) del organizador de archivos."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "organizador"
+path = "src/main.rs"
+
+[dependencies]
+dirs = "7.0.0"
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+organizador-core = { path = "../organizador-core" }
+rfd = "0.18.0"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
