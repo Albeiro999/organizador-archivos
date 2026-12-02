@@ -21,5 +21,4 @@ organizador-core = { path = "../organizador-core" }
 chrono.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-filetime.workspace = true
 trycmd.workspace = true

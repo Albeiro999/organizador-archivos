@@ -83,7 +83,9 @@ fn mk_t(p: &Path, anio: i32, mes: u32) {
         .single()
         .unwrap()
         .timestamp();
-    filetime::set_file_mtime(p, filetime::FileTime::from_unix_time(t, 0)).unwrap();
+    let momento = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t as u64);
+    let archivo = std::fs::File::options().write(true).open(p).unwrap();
+    archivo.set_modified(momento).unwrap();
 }
 
 fn archivos(c: &Path) -> Vec<String> {
@@ -395,13 +397,22 @@ fn separador_doble_guion_y_posicionales_intercalados() {
 
 #[test]
 fn gui_sin_ejecutable_da_error_claro() {
-    let t = Caso::nuevo();
-    let r = t.ordenar(&["gui"]);
-    assert_eq!(r.codigo, 1);
-    assert!(r
-        .err
+    // Se copia el binario a una carpeta vacía: junto a él no hay interfaz que lanzar.
+    let dir = tempfile::tempdir().unwrap();
+    let nombre = if cfg!(windows) {
+        "ordenar.exe"
+    } else {
+        "ordenar"
+    };
+    let copia = dir.path().join(nombre);
+    std::fs::copy(env!("CARGO_BIN_EXE_ordenar"), &copia).unwrap();
+    let salida = std::process::Command::new(&copia)
+        .arg("gui")
+        .output()
+        .unwrap();
+    assert_eq!(salida.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&salida.stderr)
         .starts_with("Error: no se encontró la interfaz con ventanas"));
-    assert!(r.out.is_empty());
 }
 
 #[test]
