@@ -18,6 +18,8 @@ path = "src/main.rs"
 organizador-core = { path = "../organizador-core" }
 
 [dev-dependencies]
+chrono.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 filetime.workspace = true
 trycmd.workspace = true

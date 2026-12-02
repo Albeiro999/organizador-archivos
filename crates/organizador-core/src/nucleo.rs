@@ -278,7 +278,8 @@ pub fn repr_str(s: &str) -> String {
             c if (c as u32) < 0x20 || (0x7f..=0xa0).contains(&(c as u32)) || c == '\u{ad}' => {
                 out.push_str(&format!("\\x{:02x}", c as u32));
             }
-            c if matches!(c as u32, 0x2028 | 0x2029 | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff) => {
+            c if matches!(c as u32, 0x2028 | 0x2029 | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff) =>
+            {
                 out.push_str(&format!("\\u{:04x}", c as u32));
             }
             c => out.push(c),
@@ -315,7 +316,6 @@ fn es_symlink(p: &Path) -> bool {
 fn es_archivo_regular(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
 }
-
 
 fn nombre_de(p: &Path) -> String {
     p.file_name()
@@ -520,8 +520,8 @@ impl Recolector<'_> {
     }
 
     fn visitar(&mut self, directorio: &Path, es_raiz: bool) {
-        let leidas = fs::read_dir(directorio)
-            .and_then(|it| it.collect::<io::Result<Vec<fs::DirEntry>>>());
+        let leidas =
+            fs::read_dir(directorio).and_then(|it| it.collect::<io::Result<Vec<fs::DirEntry>>>());
         let mut entradas = match leidas {
             Ok(v) => v,
             Err(e) => {
@@ -588,7 +588,12 @@ fn es_anio(nombre: &str) -> bool {
 }
 
 /// Archivos regulares candidatos (sin symlinks), en orden determinista.
-fn recolectar(raiz: &Path, modo: Modo, opciones: &Opciones, avisos: &mut Vec<String>) -> Vec<PathBuf> {
+fn recolectar(
+    raiz: &Path,
+    modo: Modo,
+    opciones: &Opciones,
+    avisos: &mut Vec<String>,
+) -> Vec<PathBuf> {
     let mut r = Recolector {
         modo,
         opciones,
@@ -812,7 +817,11 @@ fn mover_uno(
         let mut destino = m.destino.clone();
         if lexists(&destino) {
             // apareció algo en el destino: no pisar
-            destino = nombre_libre(padre, origen.file_name().unwrap_or_default(), &HashSet::new());
+            destino = nombre_libre(
+                padre,
+                origen.file_name().unwrap_or_default(),
+                &HashSet::new(),
+            );
         }
         mover(origen, &destino)?;
         Ok(destino)

@@ -375,7 +375,11 @@ fn cmd_deshacer(args: &[String], es: &mut Es) -> i32 {
         );
     }
     for s in &resultado.saltados {
-        let _ = writeln!(es.stdout, "  Aviso: se saltó '{}' ({}).", s.origen, s.motivo);
+        let _ = writeln!(
+            es.stdout,
+            "  Aviso: se saltó '{}' ({}).",
+            s.origen, s.motivo
+        );
     }
     for f in &resultado.fallos {
         let _ = writeln!(es.stdout, "  Error: {}: {}", f.origen, f.error);
@@ -484,7 +488,11 @@ fn modo_interactivo(es: &mut Es) -> i32 {
             let _ = writeln!(es.stdout);
             break;
         };
-        let texto = texto.trim().trim_matches('"').trim_matches('\'').to_string();
+        let texto = texto
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .to_string();
         if texto.is_empty() {
             break;
         }
@@ -496,10 +504,12 @@ fn modo_interactivo(es: &mut Es) -> i32 {
         let carpeta = expandir(&texto);
         codigo = main_con(std::slice::from_ref(&carpeta), false, es);
         if codigo == 0 {
-            let plan = match nucleo::planificar(PathBuf::from(&carpeta), Modo::Tipo, &Opciones::default()) {
-                Ok(p) => p,
-                Err(e) => return error_inesperado(es, &e),
-            };
+            let plan =
+                match nucleo::planificar(PathBuf::from(&carpeta), Modo::Tipo, &Opciones::default())
+                {
+                    Ok(p) => p,
+                    Err(e) => return error_inesperado(es, &e),
+                };
             if !plan.is_empty() {
                 let Some(resp) = input(es, "\n¿Mover estos archivos? (s/n): ") else {
                     let _ = writeln!(es.stdout);

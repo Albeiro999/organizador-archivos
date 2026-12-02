@@ -15,7 +15,10 @@ enum Tok {
     Cualquiera,
     Estrella,
     /// Conjunto; vacío y no negado = nunca coincide; vacío y negado = cualquier carácter.
-    Conjunto { negado: bool, items: Vec<Item> },
+    Conjunto {
+        negado: bool,
+        items: Vec<Item>,
+    },
 }
 
 impl Tok {

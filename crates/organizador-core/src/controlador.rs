@@ -216,7 +216,10 @@ impl ResumenAplicacion {
 
     /// Todos los movimientos que fallaron.
     pub fn fallos(&self) -> Vec<&Fallo> {
-        self.registros.iter().flat_map(|r| r.fallos.iter()).collect()
+        self.registros
+            .iter()
+            .flat_map(|r| r.fallos.iter())
+            .collect()
     }
 
     /// Resumen de una línea, por ejemplo `Se movieron 3 archivos.`
@@ -416,13 +419,14 @@ fn analizar_iso(s: &str) -> Option<(u32, u32, u32, u32, u32)> {
         }
         t.iter().collect::<String>().parse().ok()
     };
-    let (anio, mes, dia, resto): (u32, u32, u32, &[char]) = if c.len() >= 10 && c[4] == '-' && c[7] == '-' {
-        (num(&c[0..4])?, num(&c[5..7])?, num(&c[8..10])?, &c[10..])
-    } else if c.len() >= 8 {
-        (num(&c[0..4])?, num(&c[4..6])?, num(&c[6..8])?, &c[8..])
-    } else {
-        return None;
-    };
+    let (anio, mes, dia, resto): (u32, u32, u32, &[char]) =
+        if c.len() >= 10 && c[4] == '-' && c[7] == '-' {
+            (num(&c[0..4])?, num(&c[5..7])?, num(&c[8..10])?, &c[10..])
+        } else if c.len() >= 8 {
+            (num(&c[0..4])?, num(&c[4..6])?, num(&c[6..8])?, &c[8..])
+        } else {
+            return None;
+        };
     chrono::NaiveDate::from_ymd_opt(i32::try_from(anio).ok()?, mes, dia)?;
     if anio == 0 {
         return None;
@@ -431,7 +435,7 @@ fn analizar_iso(s: &str) -> Option<(u32, u32, u32, u32, u32)> {
         return Some((anio, mes, dia, 0, 0));
     }
     let hora = &resto[1..]; // un carácter separador cualquiera
-    // Separa la zona horaria (Z, +HH, -HH:MM...).
+                            // Separa la zona horaria (Z, +HH, -HH:MM...).
     let corte = hora
         .iter()
         .position(|&ch| matches!(ch, 'Z' | 'z' | '+' | '-'))
@@ -440,7 +444,8 @@ fn analizar_iso(s: &str) -> Option<(u32, u32, u32, u32, u32)> {
     if !zona.is_empty() && !(zona.len() == 1 && matches!(zona[0], 'Z' | 'z')) {
         let z = &zona[1..];
         let ok = matches!(z.len(), 2 | 4 | 5 | 6 | 8 | 9 | 15 | 16)
-            && z.iter().all(|ch| ch.is_ascii_digit() || matches!(ch, ':' | '.'));
+            && z.iter()
+                .all(|ch| ch.is_ascii_digit() || matches!(ch, ':' | '.'));
         if !ok {
             return None;
         }
@@ -455,7 +460,11 @@ fn analizar_iso(s: &str) -> Option<(u32, u32, u32, u32, u32)> {
         return None;
     };
     if !ss_resto.is_empty() {
-        let seg = if ss_resto[0] == ':' { &ss_resto[1..] } else { ss_resto };
+        let seg = if ss_resto[0] == ':' {
+            &ss_resto[1..]
+        } else {
+            ss_resto
+        };
         let (entero, frac) = match seg.iter().position(|&ch| ch == '.' || ch == ',') {
             Some(p) => (&seg[..p], Some(&seg[p + 1..])),
             None => (seg, None),
@@ -498,8 +507,14 @@ mod tests {
         assert_eq!(fecha_legible("2026-01-02T10:05:59"), "02/01/2026 10:05");
         assert_eq!(fecha_legible("2026-01-02 10:05"), "02/01/2026 10:05");
         assert_eq!(fecha_legible("2026-01-02"), "02/01/2026 00:00");
-        assert_eq!(fecha_legible("2026-01-02T10:05:59.123456"), "02/01/2026 10:05");
-        assert_eq!(fecha_legible("2026-01-02T10:05:59+02:00"), "02/01/2026 10:05");
+        assert_eq!(
+            fecha_legible("2026-01-02T10:05:59.123456"),
+            "02/01/2026 10:05"
+        );
+        assert_eq!(
+            fecha_legible("2026-01-02T10:05:59+02:00"),
+            "02/01/2026 10:05"
+        );
         assert_eq!(fecha_legible("20260102T1005"), "02/01/2026 10:05");
         assert_eq!(fecha_legible("basura"), "basura");
         assert_eq!(fecha_legible(""), "");

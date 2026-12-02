@@ -131,12 +131,7 @@ impl RutaPura {
             EstiloRuta::Posix => "/",
             EstiloRuta::Windows => "\\",
         };
-        let s = format!(
-            "{}{}{}",
-            self.unidad,
-            self.raiz,
-            self.componentes.join(sep)
-        );
+        let s = format!("{}{}{}", self.unidad, self.raiz, self.componentes.join(sep));
         if s.is_empty() {
             ".".to_string()
         } else {

@@ -1,0 +1,52 @@
+{
+  "id": "20261202-053319-919",
+  "fecha": "2026-12-02T05:33:19",
+  "raiz": "/tmp/fixture/trabajo",
+  "modo": "tipo-fecha",
+  "recursivo": true,
+  "movimientos": [
+    {
+      "origen": "/tmp/fixture/trabajo/a.jpg",
+      "destino": "/tmp/fixture/trabajo/Im\u00e1genes/2021/a.jpg"
+    },
+    {
+      "origen": "/tmp/fixture/trabajo/emoji \ud83d\ude00.png",
+      "destino": "/tmp/fixture/trabajo/Im\u00e1genes/2021/emoji \ud83d\ude00.png"
+    },
+    {
+      "origen": "/tmp/fixture/trabajo/sub/a.jpg",
+      "destino": "/tmp/fixture/trabajo/Im\u00e1genes/2021/a (1).jpg"
+    },
+    {
+      "origen": "/tmp/fixture/trabajo/sub/b.pdf",
+      "destino": "/tmp/fixture/trabajo/PDF/2023/b.pdf"
+    },
+    {
+      "origen": "/tmp/fixture/trabajo/sub/hondo/c.tar.gz",
+      "destino": "/tmp/fixture/trabajo/Comprimidos/2020/c.tar.gz"
+    },
+    {
+      "origen": "/tmp/fixture/trabajo/\u00f1and\u00fa caf\u00e9.TXT",
+      "destino": "/tmp/fixture/trabajo/Documentos/2022/\u00f1and\u00fa caf\u00e9.TXT"
+    }
+  ],
+  "carpetas_creadas": [
+    "/tmp/fixture/trabajo/Im\u00e1genes",
+    "/tmp/fixture/trabajo/Im\u00e1genes/2021",
+    "/tmp/fixture/trabajo/PDF",
+    "/tmp/fixture/trabajo/PDF/2023",
+    "/tmp/fixture/trabajo/Comprimidos",
+    "/tmp/fixture/trabajo/Comprimidos/2020",
+    "/tmp/fixture/trabajo/Documentos",
+    "/tmp/fixture/trabajo/Documentos/2022"
+  ],
+  "carpetas_borradas": [
+    "/tmp/fixture/trabajo/sub/hondo",
+    "/tmp/fixture/trabajo/sub"
+  ],
+  "fallos": [],
+  "avisos": [
+    "Se salte\u00f3 '/tmp/fixture/trabajo/proy': parece un proyecto (contiene .git o node_modules)."
+  ],
+  "deshecha": false
+}

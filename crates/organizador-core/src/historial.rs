@@ -138,14 +138,14 @@ impl Formatter for FormatoPython {
             if c.is_ascii() && c != '\u{7f}' {
                 continue;
             }
-            w.write_all(fragmento[tramo_ascii..i].as_bytes())?;
+            w.write_all(&fragmento.as_bytes()[tramo_ascii..i])?;
             let mut unidades = [0u16; 2];
             for u in c.encode_utf16(&mut unidades) {
                 write!(w, "\\u{u:04x}")?;
             }
             tramo_ascii = i + c.len_utf8();
         }
-        w.write_all(fragmento[tramo_ascii..].as_bytes())
+        w.write_all(&fragmento.as_bytes()[tramo_ascii..])
     }
     fn write_char_escape<W: ?Sized + Write>(
         &mut self,
@@ -182,7 +182,8 @@ fn escribir(directorio: &Path, id: &str, registro: &Registro) -> io::Result<()> 
     fs::create_dir_all(directorio)?;
     let destino = directorio.join(format!("{id}.json"));
     let temporal = directorio.join(format!(".{id}.{}.tmp", sufijo_aleatorio()));
-    let escrito = fs::write(&temporal, a_json(registro)).and_then(|()| fs::rename(&temporal, &destino));
+    let escrito =
+        fs::write(&temporal, a_json(registro)).and_then(|()| fs::rename(&temporal, &destino));
     if escrito.is_err() {
         let _ = fs::remove_file(&temporal);
     }

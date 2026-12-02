@@ -141,6 +141,8 @@ struct Tupla {
     opcion: Option<usize>,
     texto: String,
     explicito: Option<String>,
+    /// El argumento explícito venía separado con `=`.
+    sep: bool,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -204,6 +206,7 @@ impl Parser {
                 opcion: Some(i),
                 texto: arg.to_string(),
                 explicito: None,
+                sep: false,
             }]);
         }
         if arg.chars().count() == 1 {
@@ -215,6 +218,7 @@ impl Parser {
                     opcion: Some(i),
                     texto: antes.to_string(),
                     explicito: Some(despues.to_string()),
+                    sep: true,
                 }]);
             }
         }
@@ -240,6 +244,7 @@ impl Parser {
             opcion: None,
             texto: arg.to_string(),
             explicito: None,
+            sep: false,
         }])
     }
 
@@ -259,6 +264,7 @@ impl Parser {
                         opcion: Some(*i),
                         texto: n.to_string(),
                         explicito: if sep { explicito.clone() } else { None },
+                        sep,
                     });
                 }
             }
@@ -271,12 +277,14 @@ impl Parser {
                         opcion: Some(*i),
                         texto: n.to_string(),
                         explicito: Some(resto.clone()),
+                        sep: false,
                     });
                 } else if n.starts_with(arg) {
                     r.push(Tupla {
                         opcion: Some(*i),
                         texto: n.to_string(),
                         explicito: None,
+                        sep: false,
                     });
                 }
             }
@@ -332,7 +340,13 @@ impl Parser {
             // _get_values (+ _check_value)
             let no_default = match id {
                 Id::Opt(_) => true,
-                Id::Pos => !valores.is_empty() || self.posicional.as_ref().is_some_and(|p| p.nargs == Nargs::Cualquiera),
+                Id::Pos => {
+                    !valores.is_empty()
+                        || self
+                            .posicional
+                            .as_ref()
+                            .is_some_and(|p| p.nargs == Nargs::Cualquiera)
+                }
             };
             if let Id::Opt(k) = id {
                 let o = &self.opciones[k];
@@ -427,7 +441,10 @@ impl Parser {
                     if resto.get(n) == Some(&Marca::A) {
                         n += 1;
                     }
-                    n + resto[n..].iter().take_while(|m| **m == Marca::Guion).count()
+                    n + resto[n..]
+                        .iter()
+                        .take_while(|m| **m == Marca::Guion)
+                        .count()
                 }
             };
             let mut valores: Vec<String> = args[inicio..inicio + cuenta].to_vec();
@@ -463,6 +480,7 @@ impl Parser {
             let mut opcion = t.opcion;
             let mut texto = t.texto.clone();
             let mut explicito = t.explicito.clone();
+            let mut sep = t.sep;
             let mut acciones: Vec<(usize, Vec<String>, String)> = Vec::new();
             let parada: usize;
             loop {
@@ -475,6 +493,12 @@ impl Parser {
                     let cuenta = usize::from(nargs == Nargs::Uno);
                     let segundo = texto.chars().nth(1);
                     if cuenta == 0 && segundo != Some('-') && !exp.is_empty() {
+                        if sep || exp.starts_with('-') {
+                            return Err(self.error_arg(
+                                Id::Opt(k),
+                                &format!("ignored explicit argument {}", repr_str(&exp)),
+                            ));
+                        }
                         acciones.push((k, Vec::new(), texto.clone()));
                         let primero = exp.chars().next().unwrap_or('-');
                         let nuevo = format!("-{primero}");
@@ -484,22 +508,24 @@ impl Parser {
                                 opcion = Some(*k2);
                                 texto = nuevo;
                                 let resto: String = exp.chars().skip(1).collect();
-                                explicito = if resto.is_empty() {
-                                    None
+                                if resto.is_empty() {
+                                    sep = false;
+                                    explicito = None;
                                 } else if let Some(r) = resto.strip_prefix('=') {
-                                    Some(r.to_string())
+                                    sep = true;
+                                    explicito = Some(r.to_string());
                                 } else {
-                                    Some(resto)
-                                };
+                                    sep = false;
+                                    explicito = Some(resto);
+                                }
+                                continue;
                             }
                             None => {
-                                return Err(self.error_arg(
-                                    Id::Opt(k),
-                                    &format!("ignored explicit argument {}", repr_str(&exp)),
-                                ))
+                                extras.push(format!("-{exp}"));
+                                parada = inicio + 1;
+                                break;
                             }
                         }
-                        continue;
                     } else if cuenta == 1 {
                         parada = inicio + 1;
                         acciones.push((k, vec![exp], texto.clone()));

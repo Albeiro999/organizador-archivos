@@ -1,0 +1,16 @@
+{
+  "id": "20261202-053319-919",
+  "fecha": "2026-12-02T05:33:19",
+  "raiz": "/tmp/fixture/trabajo",
+  "modo": "tipo-fecha",
+  "recursivo": true,
+  "movimientos": [],
+  "carpetas_creadas": [],
+  "carpetas_borradas": [],
+  "fallos": [],
+  "avisos": [
+    "Se salte\u00f3 '/tmp/fixture/trabajo/proy': parece un proyecto (contiene .git o node_modules)."
+  ],
+  "deshecha": true,
+  "fecha_deshecha": "2026-12-02T05:33:21"
+}

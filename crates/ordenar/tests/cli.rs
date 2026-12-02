@@ -1,0 +1,436 @@
+//! Pruebas del CLI (port de la parte CLI de `tests/test_historial_cli.py`).
+//! Se ejecuta el binario real, cada prueba con su propio historial.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use chrono::{Local, TimeZone};
+
+struct Salida {
+    codigo: i32,
+    out: String,
+    err: String,
+}
+
+struct Caso {
+    tmp: tempfile::TempDir,
+}
+
+impl Caso {
+    fn nuevo() -> Self {
+        Caso {
+            tmp: tempfile::tempdir().expect("tempdir"),
+        }
+    }
+
+    fn carpeta(&self) -> PathBuf {
+        let c = self.tmp.path().join("trabajo");
+        fs::create_dir_all(&c).unwrap();
+        c
+    }
+
+    fn home(&self) -> PathBuf {
+        self.tmp.path().join("org_home")
+    }
+
+    fn ordenar(&self, args: &[&str]) -> Salida {
+        let o = Command::new(env!("CARGO_BIN_EXE_ordenar"))
+            .args(args)
+            .current_dir(self.tmp.path())
+            .env("ORGANIZADOR_HOME", self.home())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("ejecutar ordenar");
+        Salida {
+            codigo: o.status.code().unwrap_or(-1),
+            out: String::from_utf8_lossy(&o.stdout).into_owned(),
+            err: String::from_utf8_lossy(&o.stderr).into_owned(),
+        }
+    }
+
+    fn ids(&self) -> Vec<String> {
+        let dir = self.home().join("historial");
+        let mut v: Vec<String> = match fs::read_dir(&dir) {
+            Ok(it) => it
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter_map(|n| n.strip_suffix(".json").map(str::to_string))
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        v.sort();
+        v
+    }
+}
+
+fn s(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+fn mk(p: &Path) {
+    mkc(p, "x");
+}
+
+fn mkc(p: &Path, c: &str) {
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, c).unwrap();
+}
+
+fn mk_t(p: &Path, anio: i32, mes: u32) {
+    mk(p);
+    let t = Local
+        .with_ymd_and_hms(anio, mes, 15, 12, 0, 0)
+        .single()
+        .unwrap()
+        .timestamp();
+    filetime::set_file_mtime(p, filetime::FileTime::from_unix_time(t, 0)).unwrap();
+}
+
+fn archivos(c: &Path) -> Vec<String> {
+    fn rec(base: &Path, d: &Path, v: &mut Vec<String>) {
+        for e in fs::read_dir(d).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                rec(base, &e.path(), v);
+            } else {
+                let rel = e.path().strip_prefix(base).unwrap().to_path_buf();
+                let partes: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                v.push(partes.join("/"));
+            }
+        }
+    }
+    let mut v = Vec::new();
+    rec(c, c, &mut v);
+    v.sort();
+    v
+}
+
+#[test]
+fn historial_es_json_valido_desde_el_cli() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    assert_eq!(t.ordenar(&[s(&c), "--aplicar"]).codigo, 0);
+    let ids = t.ids();
+    assert_eq!(ids.len(), 1);
+    let txt =
+        fs::read_to_string(t.home().join("historial").join(format!("{}.json", ids[0]))).unwrap();
+    let dato: serde_json::Value = serde_json::from_str(&txt).unwrap();
+    assert!(dato["movimientos"][0]["origen"]
+        .as_str()
+        .unwrap()
+        .ends_with("a.jpg"));
+}
+
+#[test]
+fn vista_previa_por_defecto() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("b.jpg"));
+    mk(&c.join("c.pdf"));
+    let r = t.ordenar(&[s(&c)]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("Imágenes (2 archivos)") && r.out.contains("PDF (1 archivo)"));
+    assert!(r.out.contains("--aplicar"));
+    assert_eq!(archivos(&c), ["a.jpg", "b.jpg", "c.pdf"]);
+    assert!(t.ids().is_empty());
+}
+
+#[test]
+fn aplicar_y_deshacer_ultimo() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    assert_eq!(t.ordenar(&[s(&c), "--aplicar"]).codigo, 0);
+    assert_eq!(archivos(&c), ["Imágenes/a.jpg"]);
+    let r = t.ordenar(&["historial"]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("aplicada"));
+    assert_eq!(t.ordenar(&["deshacer", "--ultimo"]).codigo, 0);
+    assert_eq!(archivos(&c), ["a.jpg"]);
+    assert!(!c.join("Imágenes").exists());
+    // Una segunda vez no hace nada más: la operación ya está deshecha.
+    let r = t.ordenar(&["deshacer"]);
+    assert_eq!(r.codigo, 0);
+    assert_eq!(
+        r.out.lines().last(),
+        Some("No hay operaciones para deshacer.")
+    );
+    let r = t.ordenar(&["historial"]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("deshecha"));
+}
+
+#[test]
+fn deshacer_por_id_elige_la_operacion() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    t.ordenar(&[s(&c), "--aplicar"]);
+    mk(&c.join("b.pdf"));
+    t.ordenar(&[s(&c), "--aplicar"]);
+    let primero = t.ids()[0].clone();
+    assert_eq!(t.ordenar(&["deshacer", &primero]).codigo, 0);
+    assert_eq!(archivos(&c), ["PDF/b.pdf", "a.jpg"]);
+    let r = t.ordenar(&["deshacer", &primero]);
+    assert_eq!(r.codigo, 1); // ya deshecha
+    assert_eq!(
+        r.err,
+        format!("Error: la operación {primero} ya fue deshecha.\n")
+    );
+}
+
+#[test]
+fn deshacer_id_inexistente() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["deshacer", "nope"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r.err.contains("Error"));
+}
+
+#[test]
+fn deshacer_parcial_permite_reintentar() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mkc(&c.join("a.jpg"), "orig");
+    t.ordenar(&[s(&c), "--aplicar"]);
+    mkc(&c.join("a.jpg"), "ocupante");
+    let r = t.ordenar(&["deshacer"]);
+    assert!(r.out.contains("ocupada"));
+    assert_eq!(r.codigo, 0);
+    fs::rename(c.join("a.jpg"), c.join("movido.txt")).unwrap();
+    t.ordenar(&["deshacer"]);
+    assert_eq!(fs::read_to_string(c.join("a.jpg")).unwrap(), "orig");
+    assert!(!c.join("Imágenes").exists());
+}
+
+#[test]
+fn carpeta_invalida_codigo_1() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&[s(&t.tmp.path().join("no_existe"))]);
+    assert_eq!(r.codigo, 1);
+    assert!(r.err.contains("no existe"));
+}
+
+#[test]
+fn sin_argumentos_codigo_1() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&[]);
+    assert_eq!(r.codigo, 1);
+    assert_eq!(
+        r.err,
+        "ordenar: error: indicá al menos una CARPETA (usá --help para ver la ayuda).\n"
+    );
+}
+
+#[test]
+fn opcion_invalida_codigo_1() {
+    let t = Caso::nuevo();
+    assert_eq!(t.ordenar(&["--por", "color", "x"]).codigo, 1);
+}
+
+#[test]
+fn ayuda_codigo_0() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["--help"]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("--aplicar"));
+}
+
+#[test]
+fn varias_carpetas_y_una_invalida() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    let r = t.ordenar(&[s(&c), s(&t.tmp.path().join("nada")), "--aplicar"]);
+    assert_eq!(r.codigo, 1);
+    assert_eq!(archivos(&c), ["Imágenes/a.jpg"]);
+}
+
+#[test]
+fn opciones_combinadas() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk_t(&c.join("a.txt"), 2020, 2);
+    mk_t(&c.join("s/b.txt"), 2020, 2);
+    mk_t(&c.join("s/c.tmp"), 2020, 2);
+    mk(&c.join(".h.txt"));
+    let r = t.ordenar(&[
+        s(&c),
+        "--recursivo",
+        "--por",
+        "fecha",
+        "--excluir",
+        "*.tmp",
+        "--aplicar",
+    ]);
+    assert_eq!(r.codigo, 0, "{}{}", r.out, r.err);
+    assert_eq!(
+        archivos(&c),
+        [
+            ".h.txt",
+            "2020/02-Febrero/a.txt",
+            "2020/02-Febrero/b.txt",
+            "s/c.tmp"
+        ]
+    );
+}
+
+#[test]
+fn fallo_devuelve_2() {
+    // "Imágenes" es un archivo excluido: no se puede crear la carpeta de destino.
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("Imágenes"));
+    let r = t.ordenar(&[s(&c), "--excluir", "Imágenes", "--aplicar"]);
+    assert_eq!(r.codigo, 2, "{}{}", r.out, r.err);
+    assert!(r.out.contains("No se pudieron mover 1 archivo:"));
+    assert!(r.out.contains("a.jpg: "));
+    assert!(t.ids().is_empty()); // nada movido: no se guarda historial
+}
+
+#[test]
+fn avisa_proyectos_saltados() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("p/.git/HEAD"));
+    mk(&c.join("a.jpg"));
+    let r = t.ordenar(&[s(&c), "--recursivo"]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.to_lowercase().contains("salte"));
+}
+
+#[test]
+fn ayuda_del_binario() {
+    // Equivale a `python -m organizador --help`.
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["--help"]);
+    assert!(r.codigo == 0 && r.out.contains("ordenar"));
+}
+
+// ------------------------------------------------ analizador de argumentos
+
+#[test]
+fn version_y_abreviaturas() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    let r = t.ordenar(&["--version"]);
+    assert_eq!((r.codigo, r.out.as_str()), (0, "ordenar 1.0.0\n"));
+    let r = t.ordenar(&["--apl", s(&c)]);
+    assert_eq!(r.codigo, 0);
+    assert_eq!(archivos(&c), ["Imágenes/a.jpg"]);
+    let r = t.ordenar(&["--por=fecha", s(&c)]);
+    assert_eq!(r.codigo, 0);
+}
+
+#[test]
+fn errores_de_uso_con_texto_en_espanol() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["--por"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r
+        .err
+        .ends_with("ordenar: error: argumento --por: se esperaba un valor\n"));
+    assert!(r.err.starts_with("uso: ordenar [-h] [--aplicar]"));
+    let r = t.ordenar(&["x", "--aplicar", "y"]);
+    assert!(r
+        .err
+        .ends_with("ordenar: error: argumentos no reconocidos: y\n"));
+    let r = t.ordenar(&["--aplicar=1"]);
+    assert!(r
+        .err
+        .ends_with("ordenar: error: argumento --aplicar: ignored explicit argumento '1'\n"));
+    let r = t.ordenar(&["deshacer", "--ultimo", "x"]);
+    assert!(r
+        .err
+        .ends_with("ordenar deshacer: error: argumento ID: no se puede usar junto con --ultimo\n"));
+    let r = t.ordenar(&["deshacer", "x", "--ultimo"]);
+    assert!(r
+        .err
+        .ends_with("ordenar deshacer: error: argumento --ultimo: no se puede usar junto con ID\n"));
+    let r = t.ordenar(&["historial", "x"]);
+    assert!(r
+        .err
+        .ends_with("ordenar historial: error: argumentos no reconocidos: x\n"));
+}
+
+#[test]
+fn ayudas_de_subcomandos_y_h_pegado() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["historial", "-h"]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.starts_with("uso: ordenar historial [-h]\n"));
+    let r = t.ordenar(&["deshacer", "-hx"]); // como argparse: muestra la ayuda
+    assert_eq!(r.codigo, 0);
+    assert!(r
+        .out
+        .starts_with("uso: ordenar deshacer [-h] [--ultimo | ID]\n"));
+}
+
+#[test]
+fn separador_doble_guion_y_posicionales_intercalados() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    // Después de `--` todo es una carpeta (aunque parezca opción).
+    let r = t.ordenar(&[s(&c), "--", "--aplicar"]);
+    assert_eq!(r.codigo, 1);
+    assert_eq!(r.err, "Error: La carpeta '--aplicar' no existe.\n");
+    // Carpeta, opción y otra carpeta: como en argparse, la segunda sobra.
+    let r = t.ordenar(&[s(&c), "--aplicar", "otra"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r.err.ends_with("argumentos no reconocidos: otra\n"));
+    // Opción primero y carpeta después sí funciona.
+    let r = t.ordenar(&["--aplicar", s(&c)]);
+    assert_eq!(r.codigo, 0);
+}
+
+// ------------------------------------------------------- subcomando gui
+
+#[test]
+fn gui_sin_ejecutable_da_error_claro() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["gui"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r
+        .err
+        .starts_with("Error: no se encontró la interfaz con ventanas"));
+    assert!(r.out.is_empty());
+}
+
+#[test]
+fn gui_con_argumentos_extra_se_trata_como_carpeta() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["gui", "x"]);
+    assert_eq!(r.codigo, 1);
+    assert_eq!(
+        r.err,
+        "Error: La carpeta 'gui' no existe.\nError: La carpeta 'x' no existe.\n"
+    );
+}
+
+// -------------------------------------------------------------- historial
+
+#[test]
+fn listado_del_historial_tiene_columnas_fijas() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    t.ordenar(&[s(&c), "--aplicar"]);
+    let r = t.ordenar(&["historial"]);
+    let id = &t.ids()[0];
+    let linea = r.out.lines().next().unwrap();
+    let (cabeza, resto) = linea.split_at(id.len());
+    assert_eq!(cabeza, id);
+    // "  fecha(19)  aplicada  1 archivo(+3 de relleno)  raiz"
+    assert!(resto.starts_with("  20"), "{linea}");
+    assert!(resto.contains("  aplicada  1 archivo     "), "{linea}");
+    let raiz = organizador_core::nucleo::validar_carpeta(&c).unwrap();
+    assert!(linea.ends_with(raiz.to_str().unwrap()));
+}
