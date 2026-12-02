@@ -1,0 +1,6 @@
+uso: ordenar historial [-h]
+
+Lista las operaciones aplicadas.
+
+opciones:
+  -h, --help  Muestra esta ayuda y termina.

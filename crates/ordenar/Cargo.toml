@@ -1,0 +1,23 @@
+[package]
+name = "ordenar"
+description = "Comando `ordenar`: ordena archivos de carpetas por categoría, con vista previa y deshacer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "ordenar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ordenar"
+path = "src/main.rs"
+
+[dependencies]
+organizador-core = { path = "../organizador-core" }
+
+[dev-dependencies]
+tempfile.workspace = true
+filetime.workspace = true
+trycmd.workspace = true

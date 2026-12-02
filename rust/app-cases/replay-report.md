@@ -1,6 +1,6 @@
 # App replay
 
-Build: `ordenar`
+Build: `target/release/ordenar`
 
 Passed: 32/32
 

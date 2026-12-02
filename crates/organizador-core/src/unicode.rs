@@ -1,0 +1,57 @@
+//! Utilidades de Unicode para igualar el comportamiento de `str` de Python.
+
+use crate::unicode_datos::{CASEFOLD_EXTRA, DECIMAL_INICIOS};
+
+/// Equivalente a `str.casefold()` de Python (plegado completo de mayúsculas).
+pub fn casefold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+        } else if let Ok(i) = CASEFOLD_EXTRA.binary_search_by_key(&c, |&(k, _)| k) {
+            out.push_str(CASEFOLD_EXTRA[i].1);
+        } else {
+            out.extend(c.to_lowercase());
+        }
+    }
+    out
+}
+
+/// Equivalente a `str.lower()` de Python (incluye la sigma final contextual).
+pub fn lower(s: &str) -> String {
+    s.to_lowercase()
+}
+
+/// `true` si `c` es un dígito decimal Unicode (categoría Nd), como `\d` en `re` de Python.
+pub fn es_digito_decimal(c: char) -> bool {
+    let c = c as u32;
+    if c < 0x80 {
+        return (0x30..=0x39).contains(&c);
+    }
+    match DECIMAL_INICIOS.binary_search(&c) {
+        Ok(_) => true,
+        Err(0) => false,
+        Err(i) => c < DECIMAL_INICIOS[i - 1] + 10,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn casefold_especiales() {
+        assert_eq!(casefold("Straße"), "strasse");
+        assert_eq!(casefold("ΣΑΣ"), "σασ");
+        assert_eq!(casefold("FOTO.JPG"), "foto.jpg");
+    }
+
+    #[test]
+    fn digitos() {
+        assert!(es_digito_decimal('7'));
+        assert!(es_digito_decimal('٢')); // arábigo-índico
+        assert!(es_digito_decimal('９')); // ancho completo
+        assert!(!es_digito_decimal('²')); // No, no Nd
+        assert!(!es_digito_decimal('a'));
+    }
+}

@@ -1,0 +1,10 @@
+uso: ordenar deshacer [-h] [--ultimo | ID]
+
+Revierte una operación aplicada, devolviendo cada archivo a su lugar original.
+
+argumentos:
+  ID          ID (o prefijo único) de la operación.
+
+opciones:
+  -h, --help  Muestra esta ayuda y termina.
+  --ultimo    Revierte la última operación (por defecto).
