@@ -31,6 +31,8 @@ pub enum Motivo {
     PaginaGuardada,
     /// Una carpeta donde otro programa guarda sus datos (partidas, correo).
     DatosDePrograma,
+    /// Una de las carpetas del sistema (Documentos, Escritorio), o una que la contiene.
+    Personal,
     /// La persona pidió no mover los que se llaman así.
     Excluido,
     /// Una regla de la persona dice que no se mueve.
@@ -77,6 +79,7 @@ impl Motivo {
                 "carpeta con datos de un programa",
                 "carpetas con datos de programas",
             ),
+            Motivo::Personal => ("carpeta personal", "carpetas personales"),
             Motivo::Excluido => ("que pediste no mover", "que pediste no mover"),
             Motivo::Regla => ("por una regla tuya", "por reglas tuyas"),
             Motivo::EstePrograma => ("es este programa", "son de este programa"),
@@ -103,6 +106,7 @@ impl Motivo {
             Motivo::Proyecto => "Sus archivos dependen de estar juntos.",
             Motivo::PaginaGuardada => "La página necesita la carpeta que tiene al lado.",
             Motivo::DatosDePrograma => "Otro programa espera encontrarlos ahí.",
+            Motivo::Personal => "El sistema y tus programas esperan encontrarla ahí.",
             Motivo::Excluido => "Coinciden con lo que escribiste en «No mover».",
             Motivo::Regla => "Lo decidiste con «Siempre así».",
             Motivo::EstePrograma => "Es el programa que estás usando.",
@@ -435,8 +439,20 @@ pub fn motivo_rama(ruta: &Path, nombre: &str, vecinos: &Vecinos) -> Option<Motiv
     None
 }
 
-/// Si la carpeta elegida es, ella misma, un proyecto o un programa instalado. Se mira
-/// solo con marcas inequívocas: en Descargas es normal tener un `.exe` y un `.dll` sueltos.
+/// Si la carpeta que se quiere ordenar parece ser, ella misma, un programa o un proyecto:
+/// separar lo que tiene suelto lo puede romper. `nombres` es lo que tiene en el primer
+/// nivel, en minúsculas.
+pub fn parece<'a>(nombres: impl Iterator<Item = &'a str>) -> Option<Motivo> {
+    // Muchos pendrives tienen uno en la raíz y no son un programa.
+    let nombres: Vec<String> = nombres
+        .filter(|n| *n != "autorun.inf")
+        .map(str::to_string)
+        .collect();
+    motivo_por_contenido(&nombres)
+}
+
+/// Si la carpeta elegida es, sin ninguna duda, un proyecto: ahí ni se ofrece entrar en las
+/// subcarpetas.
 pub fn motivo_raiz(ruta: &Path) -> Option<Motivo> {
     [".git", "node_modules", ".svn", ".hg"]
         .iter()

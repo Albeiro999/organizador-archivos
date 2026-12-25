@@ -20,6 +20,7 @@ Carpeta: [CWD]/d
     Makefile  ->  Otros/Makefile
     raro.xyz  ->  Otros/raro.xyz
   Total: 12 archivos para mover.
+  Queda vacía y se quita: sub.
   Se quedan en su lugar: 1 archivo temporal.
 
 Esto fue solo una vista previa: no se movió ningún archivo.

@@ -46,6 +46,15 @@ impl Regla {
                 .is_none_or(|t| sin_tildes(base).contains(&sin_tildes(t.trim())))
     }
 
+    /// Si las dos hablan de los mismos archivos, aunque hagan otra cosa con ellos.
+    pub fn mismos_archivos(&self, otra: &Regla) -> bool {
+        let igual = |a: &Option<String>, b: &Option<String>| {
+            sin_tildes(a.as_deref().unwrap_or_default().trim())
+                == sin_tildes(b.as_deref().unwrap_or_default().trim())
+        };
+        igual(&self.extension, &otra.extension) && igual(&self.contiene, &otra.contiene)
+    }
+
     /// Cuánto precisa la regla: la más precisa gana cuando coinciden varias.
     fn precision(&self) -> (bool, usize) {
         (

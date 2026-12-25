@@ -1,5 +1,6 @@
 uso: ordenar [-h] [--aplicar] [--por {tipo,fecha,tipo-fecha}] [--recursivo]
-             [--incluir-ocultos] [--excluir PATRON] [--version]
+             [--juntar-carpetas] [--incluir-ocultos] [--excluir PATRON]
+             [--igual] [--version]
              [CARPETA ...]
 
 Ordena los archivos de una o más carpetas moviéndolos a subcarpetas por categoría. Por defecto solo muestra una vista previa.
@@ -14,11 +15,15 @@ opciones:
   --por {tipo,fecha,tipo-fecha}
                         Criterio: tipo (Categoría), fecha (AAAA/MM-NombreMes)
                         o tipo-fecha (Categoría/AAAA). Por defecto: tipo.
-  --recursivo           También toma archivos de las subcarpetas y borra las
+  --recursivo           También toma archivos de las subcarpetas y quita las
                         que queden vacías.
+  --juntar-carpetas     Lleva las carpetas sueltas, enteras, a 'Carpetas'. Las
+                        de programas y proyectos se quedan.
   --incluir-ocultos     Incluye archivos y carpetas que empiezan con '.'.
   --excluir PATRON      Ignora nombres que coincidan con el patrón (fnmatch).
                         Se puede repetir.
+  --igual               Ordena aunque la carpeta parezca un programa o un
+                        proyecto.
   --version             Muestra la versión.
 
 otros comandos:

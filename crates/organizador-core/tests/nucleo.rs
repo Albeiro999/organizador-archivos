@@ -729,9 +729,8 @@ fn si_todo_falla_no_se_guarda_historial_ni_quedan_carpetas() {
 }
 
 #[test]
-fn fallo_real_destino_bloqueado_por_un_archivo() {
-    // Sin simulaciones: "Imágenes" es un archivo (excluido del plan), así que no se
-    // puede crear la carpeta de destino y el movimiento falla de verdad.
+fn un_archivo_con_el_nombre_de_la_carpeta_no_la_bloquea() {
+    // "Imágenes" es un archivo que se queda: los demás van a otra carpeta parecida.
     let env = Entorno::nuevo();
     let c = env.carpeta();
     mk(&c.join("a.jpg"));
@@ -740,13 +739,34 @@ fn fallo_real_destino_bloqueado_por_un_archivo() {
         excluir: vec!["Imágenes".into()],
         ..Opciones::default()
     };
-    let p = plan(&c, Modo::Tipo, &o);
-    let reg = aplicar(&p, true).unwrap();
-    assert!(reg.movimientos.is_empty());
-    assert_eq!(reg.fallos.len(), 1);
-    assert!(c.join("a.jpg").exists());
-    assert!(c.join("Imágenes").is_file());
-    assert!(historial::listar().unwrap().is_empty());
+    let reg = aplicar(&plan(&c, Modo::Tipo, &o), true).unwrap();
+    assert!(reg.fallos.is_empty());
+    assert_eq!(archivos(&c), ["Imágenes", "Imágenes (archivos)/a.jpg"]);
+    assert!(plan(&c, Modo::Tipo, &o).is_empty());
+    assert!(deshacer(&reg).fallos.is_empty());
+    assert_eq!(archivos(&c), ["Imágenes", "a.jpg"]);
+
+    // Si él también se va, sale primero y la carpeta se llama como siempre.
+    for (n, contenido) in [("PDF", "%PDF-1.4 x"), ("2024", "x"), ("x.pdf", "x")] {
+        crear(&c.join(n), contenido, Some(ts(2024, 5, 1)));
+    }
+    let antes = archivos(&c);
+    let reg = aplicar(&tipo(&c), true).unwrap();
+    assert!(reg.fallos.is_empty(), "{:?}", reg.fallos);
+    assert!(c.join("PDF").is_dir() && c.join("PDF/x.pdf").is_file());
+    assert!(c.join("Imágenes").is_dir());
+    let e = nucleo::ensayar_deshacer(&reg);
+    assert_eq!((e.vuelven, e.ocupados), (antes.len(), 0));
+    let r = deshacer(&reg);
+    assert!(r.fallos.is_empty() && r.saltados.is_empty(), "{r:?}");
+    assert_eq!(archivos(&c), antes);
+    assert_eq!(nombres(&c).len(), antes.len(), "sin carpetas de más");
+    // Lo mismo por fecha, con un archivo que se llama como un año.
+    let reg = aplicar(&plan(&c, Modo::Fecha, &Opciones::default()), true).unwrap();
+    assert!(reg.fallos.is_empty(), "{:?}", reg.fallos);
+    assert_eq!(archivos(&c).len(), antes.len());
+    assert!(deshacer(&reg).fallos.is_empty());
+    assert_eq!(archivos(&c), antes);
 }
 
 #[test]
@@ -864,10 +884,7 @@ fn deshacer_destino_reemplazado_por_carpeta() {
     fs::remove_file(c.join("Imágenes/a.jpg")).unwrap();
     fs::create_dir(c.join("Imágenes/a.jpg")).unwrap();
     let res = deshacer(&reg);
-    assert_eq!(
-        res.saltados[0].motivo,
-        "el destino ya no es un archivo regular"
-    );
+    assert_eq!(res.saltados[0].motivo, "en su lugar hay otra cosa");
     assert!(res.restaurados.is_empty());
 }
 

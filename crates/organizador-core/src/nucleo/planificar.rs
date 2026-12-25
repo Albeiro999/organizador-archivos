@@ -13,12 +13,13 @@ use super::{
     a_texto, norm, strerror, validar_carpeta, Entrada, Huella, Modo, Movimiento, Omitido, Opciones,
     Plan, Razon, Reacomodar, MESES,
 };
-use crate::categorias::{self, COPIAS, OTROS};
+use crate::categorias::{self, CARPETAS, COPIAS, OTROS};
 use crate::clasificar::{clasificar, Decision};
 use crate::error::{Error, Resultado};
 use crate::fechas::fecha_para_ordenar;
 use crate::fnmatch::fnmatch;
 use crate::grupos::{agrupar, Grupo, Miembro};
+use crate::lugares::{self, Lugar};
 use crate::protegidos::{self, Motivo, Vecinos};
 use crate::reglas::{self, Accion};
 use crate::rutas::{EstiloRuta, RutaPura};
@@ -30,11 +31,52 @@ const CADA_CUANTO: usize = 256;
 /// Largo máximo de una ruta para que la abran los programas comunes de Windows.
 pub(crate) const LARGO_MAXIMO: usize = 259;
 
-/// Archivos de una misma carpeta.
+/// Una carpeta recorrida.
 struct Hallazgo {
+    ruta: PathBuf,
+    /// Archivos que se podrían mover.
     entradas: Vec<Entrada>,
     /// Lo que ya estaba en `Otros`: se mueve solo si ahora tiene una carpeta mejor.
     de_otros: bool,
+    /// Es una de las que arma el programa.
+    propia: bool,
+    /// Cuántas cosas se quedan pase lo que pase.
+    restan: usize,
+    /// Subcarpetas recorridas.
+    hijas: Vec<usize>,
+}
+
+/// Qué se hace con cada cosa que hay en una carpeta.
+enum Visto {
+    Archivo(Entrada),
+    Carpeta(usize),
+    Queda,
+}
+
+/// Nombres del primer nivel, para no crear una carpeta «Imágenes» al lado de otra que se
+/// lee igual ni chocar con un archivo que se llama así.
+#[derive(Default)]
+struct PrimerNivel {
+    /// Nombre en minúsculas → nombres reales.
+    carpetas: HashMap<String, Vec<String>>,
+    archivos: HashSet<String>,
+    /// De esos archivos, los que se van a otra carpeta antes que nada.
+    se_corren: HashSet<String>,
+}
+
+impl PrimerNivel {
+    /// Nombre real de la carpeta de destino `nombre`.
+    fn destino(&self, nombre: &str) -> String {
+        let clave = casefold(nombre);
+        match self.carpetas.get(&clave) {
+            Some(reales) if !reales.iter().any(|r| r == nombre) => reales[0].clone(),
+            Some(_) => nombre.to_string(),
+            None if self.archivos.contains(&clave) && !self.se_corren.contains(&clave) => {
+                format!("{nombre} (archivos)")
+            }
+            None => nombre.to_string(),
+        }
+    }
 }
 
 struct Recolector<'a> {
@@ -48,6 +90,12 @@ struct Recolector<'a> {
     no_tocar: HashSet<String>,
     /// Los ejecutables de este programa.
     propios: HashSet<String>,
+    conocidos: &'a [Lugar],
+    primer_nivel: PrimerNivel,
+    /// Carpetas de la persona en el primer nivel.
+    sueltas: usize,
+    /// De esas, las que se van a guardar enteras.
+    enteras: Vec<(PathBuf, String)>,
     hallazgos: Vec<Hallazgo>,
     /// Orden en que se encontraron: (hallazgo, posición).
     orden: Vec<(usize, usize)>,
@@ -99,11 +147,15 @@ impl Recolector<'_> {
         }
     }
 
-    /// Recorre una carpeta. `nivel` 0 es la raíz.
-    fn visitar(&mut self, directorio: &Path, nivel: usize, entrar: bool, de_otros: bool) {
-        let Some(entradas) = self.leer(directorio) else {
-            return;
-        };
+    /// Recorre una carpeta. `nivel` 0 es la raíz. Devuelve su posición en `hallazgos`.
+    fn visitar(
+        &mut self,
+        directorio: &Path,
+        nivel: usize,
+        entrar: bool,
+        de_otros: bool,
+    ) -> Option<usize> {
+        let entradas = self.leer(directorio)?;
         let vecinos = Vecinos::nuevo(
             entradas
                 .iter()
@@ -111,72 +163,102 @@ impl Recolector<'_> {
         );
         let mio = self.hallazgos.len();
         self.hallazgos.push(Hallazgo {
+            ruta: directorio.to_path_buf(),
             entradas: Vec::new(),
             de_otros,
+            propia: false,
+            restan: 0,
+            hijas: Vec::new(),
         });
         for e in entradas {
             if !self.seguir() {
-                return;
+                break;
             }
-            let ruta = e.path();
-            let Ok(tipo) = e.file_type() else { continue };
-            if tipo.is_symlink() {
-                continue;
-            }
-            // En Windows ya vienen con el listado: no hace falta otra consulta.
-            let meta = e.metadata();
-            let atr = meta.as_ref().map(atributos).unwrap_or_default();
-            let Some(nombre) = e.file_name().to_str().map(str::to_string) else {
-                self.omitir(ruta, Motivo::NombreRaro, tipo.is_dir());
-                continue;
-            };
-            if atr.sistema {
-                self.omitir(ruta, Motivo::DelSistema, tipo.is_dir());
-                continue;
-            }
-            if (nombre.starts_with('.') || atr.oculto) && !self.opciones.incluir_ocultos {
-                self.omitir(ruta, Motivo::Oculto, tipo.is_dir());
-                continue;
-            }
-            if self.excluido(&nombre) {
-                self.omitir(ruta, Motivo::Excluido, tipo.is_dir());
-                continue;
-            }
-            if tipo.is_dir() {
-                self.carpeta(ruta, &nombre, nivel, entrar, &vecinos);
-                continue;
-            }
-            if !tipo.is_file() || self.no_tocar.contains(&norm(&ruta)) {
-                continue;
-            }
-            if self.propios.contains(&norm(&ruta)) {
-                self.omitir(ruta, Motivo::EstePrograma, false);
-                continue;
-            }
-            let meta = match meta {
-                Ok(m) => m,
-                Err(e) => {
-                    self.avisos.push(format!(
-                        "No se pudo leer '{}': {}",
-                        ruta.display(),
-                        strerror(&e)
-                    ));
-                    continue;
+            match self.mirar(&e, nivel, entrar, &vecinos) {
+                Visto::Archivo(x) => {
+                    let h = &mut self.hallazgos[mio];
+                    h.entradas.push(x);
+                    self.orden.push((mio, h.entradas.len() - 1));
                 }
-            };
-            if let Some(m) = self.motivo(&nombre, meta.len(), atr, &vecinos) {
-                self.omitir(ruta, m, false);
-                continue;
+                Visto::Carpeta(hija) => self.hallazgos[mio].hijas.push(hija),
+                Visto::Queda => self.hallazgos[mio].restan += 1,
             }
-            self.orden.push((mio, self.hallazgos[mio].entradas.len()));
-            self.hallazgos[mio].entradas.push(Entrada {
-                huella: Huella::de(&meta),
-                mtime: meta.modified().unwrap_or(UNIX_EPOCH),
-                ruta,
-                nombre,
-                atributos: atr,
-            });
         }
+        Some(mio)
+    }
+
+    fn mirar(&mut self, e: &fs::DirEntry, nivel: usize, entrar: bool, v: &Vecinos) -> Visto {
+        let ruta = e.path();
+        let Ok(tipo) = e.file_type() else {
+            return Visto::Queda;
+        };
+        if nivel == 0 {
+            let nombre = e.file_name().to_string_lossy().into_owned();
+            let p = &mut self.primer_nivel;
+            if tipo.is_dir() {
+                p.carpetas
+                    .entry(casefold(&nombre))
+                    .or_default()
+                    .push(nombre);
+            } else {
+                p.archivos.insert(casefold(&nombre));
+            }
+        }
+        if tipo.is_symlink() {
+            return Visto::Queda;
+        }
+        // En Windows ya vienen con el listado: no hace falta otra consulta.
+        let meta = e.metadata();
+        let atr = meta.as_ref().map(atributos).unwrap_or_default();
+        let nombre = e.file_name().to_str().map(str::to_string);
+        let motivo = match &nombre {
+            None => Some(Motivo::NombreRaro),
+            Some(_) if atr.sistema => Some(Motivo::DelSistema),
+            Some(n) if (n.starts_with('.') || atr.oculto) && !self.opciones.incluir_ocultos => {
+                Some(Motivo::Oculto)
+            }
+            Some(n) if self.excluido(n) => Some(Motivo::Excluido),
+            Some(_) => None,
+        };
+        if let Some(m) = motivo {
+            self.omitir(ruta, m, tipo.is_dir());
+            return Visto::Queda;
+        }
+        let nombre = nombre.unwrap_or_default();
+        if tipo.is_dir() {
+            return self
+                .carpeta(ruta, &nombre, nivel, entrar, v)
+                .map_or(Visto::Queda, Visto::Carpeta);
+        }
+        if !tipo.is_file() || self.no_tocar.contains(&norm(&ruta)) {
+            return Visto::Queda;
+        }
+        if self.propios.contains(&norm(&ruta)) {
+            self.omitir(ruta, Motivo::EstePrograma, false);
+            return Visto::Queda;
+        }
+        let meta = match meta {
+            Ok(m) => m,
+            Err(e) => {
+                self.avisos.push(format!(
+                    "No se pudo leer '{}': {}",
+                    ruta.display(),
+                    strerror(&e)
+                ));
+                return Visto::Queda;
+            }
+        };
+        if let Some(m) = self.motivo(&nombre, meta.len(), atr, v) {
+            self.omitir(ruta, m, false);
+            return Visto::Queda;
+        }
+        Visto::Archivo(Entrada {
+            huella: Huella::de(&meta),
+            mtime: meta.modified().unwrap_or(UNIX_EPOCH),
+            ruta,
+            nombre,
+            atributos: atr,
+        })
     }
 
     fn motivo(&self, nombre: &str, tamano: u64, a: Atributos, v: &Vecinos) -> Option<Motivo> {
@@ -189,7 +271,15 @@ impl Recolector<'_> {
         }
     }
 
-    fn carpeta(&mut self, ruta: PathBuf, nombre: &str, nivel: usize, entrar: bool, v: &Vecinos) {
+    /// Decide si hay que entrar en una subcarpeta y, si entra, dice dónde quedó.
+    fn carpeta(
+        &mut self,
+        ruta: PathBuf,
+        nombre: &str,
+        nivel: usize,
+        entrar: bool,
+        v: &Vecinos,
+    ) -> Option<usize> {
         if nivel == 0 {
             let es_destino = self.destinos.contains(&casefold(nombre))
                 || (self.modo == Modo::Fecha && es_anio(nombre));
@@ -197,27 +287,63 @@ impl Recolector<'_> {
                 self.ya_ordenadas.push((nombre.to_string(), ruta.clone()));
             }
             if es_destino {
-                return;
+                return None;
             }
-        }
-        if !entrar {
-            return;
+            self.sueltas += 1;
         }
         if nivel == 0 {
-            let elegida = self
-                .opciones
-                .subcarpetas
-                .as_ref()
-                .is_none_or(|s| s.iter().any(|x| casefold(x) == casefold(nombre)));
-            if !elegida {
-                return;
+            let entrar = entrar
+                && self
+                    .opciones
+                    .subcarpetas
+                    .as_ref()
+                    .is_none_or(|s| s.iter().any(|x| casefold(x) == casefold(nombre)));
+            let juntar = !entrar && self.opciones.juntar_carpetas && !es_anio(nombre);
+            if !entrar && !juntar {
+                return None;
             }
-            if let Some(m) = protegidos::motivo_rama(&ruta, nombre, v) {
+            if let Some(m) = self.motivo_de_carpeta(&ruta, nombre, juntar, v) {
                 self.omitir(ruta, m, true);
-                return;
+                return None;
             }
+            if juntar {
+                self.enteras.push((ruta, nombre.to_string()));
+                return None;
+            }
+        } else if !entrar {
+            return None;
         }
-        self.visitar(&ruta, nivel + 1, true, false);
+        self.visitar(&ruta, nivel + 1, true, false)
+    }
+
+    /// Por qué conviene dejar como está una carpeta del primer nivel. `entera`: si se movería
+    /// tal cual y no solo lo que tiene adentro.
+    fn motivo_de_carpeta(
+        &self,
+        ruta: &Path,
+        nombre: &str,
+        entera: bool,
+        v: &Vecinos,
+    ) -> Option<Motivo> {
+        if lugares::contiene(ruta, self.conocidos.iter().map(|l| l.ruta.as_path())) {
+            return Some(Motivo::Personal);
+        }
+        if let Some(m) = protegidos::motivo_rama(ruta, nombre, v) {
+            return Some(m);
+        }
+        if !entera {
+            return None;
+        }
+        if lugares::contiene(ruta, self.propios.iter().map(Path::new)) {
+            return Some(Motivo::EstePrograma);
+        }
+        if lugares::contiene(ruta, self.no_tocar.iter().map(Path::new)) {
+            return Some(Motivo::Excluido);
+        }
+        // Adentro de «Carpetas» todas las rutas quedan un poco más largas.
+        let agregado = CARPETAS.len() + 1;
+        (cfg!(windows) && largo_adentro(ruta) + agregado > LARGO_MAXIMO)
+            .then_some(Motivo::NombreLargo)
     }
 
     /// Agrega lo que ya está dentro de las carpetas que arma el programa, mirando solo
@@ -230,12 +356,15 @@ impl Recolector<'_> {
         };
         for (nombre, ruta) in std::mem::take(&mut self.ya_ordenadas) {
             let de_otros = casefold(&nombre) == casefold(OTROS);
-            if casefold(&nombre) == casefold(COPIAS) || !(todo || de_otros) {
+            let aparte = [COPIAS, CARPETAS]
+                .map(casefold)
+                .contains(&casefold(&nombre));
+            if aparte || !(todo || de_otros) {
                 continue;
             }
             let es_fecha = es_anio(&nombre);
             if !es_fecha {
-                self.visitar(&ruta, 1, false, de_otros && !todo);
+                self.visitar_propia(&ruta, 1, de_otros && !todo);
             }
             let Ok(sub) = fs::read_dir(&ruta) else {
                 continue;
@@ -246,11 +375,49 @@ impl Recolector<'_> {
                 let n = s.file_name().to_string_lossy().into_owned();
                 let propia = if es_fecha { es_mes(&n) } else { es_anio(&n) };
                 if propia && s.file_type().is_ok_and(|t| t.is_dir()) {
-                    self.visitar(&s.path(), 2, false, de_otros && !todo);
+                    self.visitar_propia(&s.path(), 2, de_otros && !todo);
                 }
             }
         }
     }
+
+    fn visitar_propia(&mut self, ruta: &Path, nivel: usize, de_otros: bool) {
+        if let Some(i) = self.visitar(ruta, nivel, false, de_otros) {
+            self.hallazgos[i].propia = true;
+        }
+    }
+}
+
+/// De las carpetas recorridas, las que se quedan sin nada (solo la de más arriba).
+fn se_vacian(hallazgos: &[Hallazgo], plan: &Plan) -> Vec<PathBuf> {
+    let mut salen: HashMap<&Path, usize> = HashMap::new();
+    for m in &plan.movimientos {
+        if let Some(p) = m.origen.parent() {
+            *salen.entry(p).or_default() += 1;
+        }
+    }
+    let mut vacias = vec![false; hallazgos.len()];
+    let mut adentro = vec![false; hallazgos.len()];
+    // Las de adentro se recorrieron después que la que las contiene.
+    for (i, h) in hallazgos.iter().enumerate().skip(1).rev() {
+        let n = h.entradas.len();
+        vacias[i] = !h.propia
+            && h.restan == 0
+            && (n > 0 || !h.hijas.is_empty())
+            && salen.get(h.ruta.as_path()).copied().unwrap_or(0) == n
+            && h.hijas.iter().all(|x| vacias[*x]);
+        if vacias[i] {
+            for x in &h.hijas {
+                adentro[*x] = true;
+            }
+        }
+    }
+    hallazgos
+        .iter()
+        .zip(vacias.into_iter().zip(adentro))
+        .filter(|(_, (vacia, adentro))| *vacia && !adentro)
+        .map(|(h, _)| h.ruta.clone())
+        .collect()
 }
 
 /// `re.fullmatch(r"\d{4}", nombre)`: cuatro dígitos decimales Unicode.
@@ -281,7 +448,7 @@ pub(crate) fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
     categorias::nombres_de_categorias()
         .into_iter()
         .chain(categorias::nombres_simples())
-        .chain([COPIAS])
+        .chain([COPIAS, CARPETAS])
         .chain(propias)
         .map(casefold)
         .collect()
@@ -333,6 +500,7 @@ pub fn planificar_con(
             )));
         }
     }
+    let conocidos = lugares::conocidos();
     let mut r = Recolector {
         modo,
         opciones,
@@ -342,6 +510,10 @@ pub fn planificar_con(
         destinos: nombres_de_destino(opciones),
         no_tocar: opciones.no_tocar.iter().map(|p| norm(p)).collect(),
         propios: propios(),
+        conocidos: &conocidos,
+        primer_nivel: PrimerNivel::default(),
+        sueltas: 0,
+        enteras: Vec::new(),
         hallazgos: Vec::new(),
         orden: Vec::new(),
         ya_ordenadas: Vec::new(),
@@ -358,13 +530,32 @@ pub fn planificar_con(
     plan.limpiar = opciones.recursivo || opciones.reacomodar != Reacomodar::Nada;
     plan.omitidos = std::mem::take(&mut r.omitidos);
     plan.avisos = std::mem::take(&mut r.avisos);
-    Armador {
+    if !lugares::es_conocida(&plan.raiz, &conocidos) {
+        let nivel = &r.primer_nivel;
+        plan.parece = protegidos::parece(
+            nivel
+                .carpetas
+                .keys()
+                .chain(&nivel.archivos)
+                .map(String::as_str),
+        );
+    }
+    let mut armador = Armador {
         opciones,
         ocupados: Ocupados::default(),
         grupos: 0,
+        primer_nivel: std::mem::take(&mut r.primer_nivel),
         plan: &mut plan,
+    };
+    armador.correr_estorbos(&r.hallazgos, &mut r.orden, &r.destinos);
+    armador.armar(&r.hallazgos, &r.orden, &|n| seguir(r.vistos + n))?;
+    armador.juntar(&r.enteras);
+    if plan.limpiar {
+        plan.se_vacian = se_vacian(&r.hallazgos, &plan);
     }
-    .armar(&r.hallazgos, &r.orden, &|n| seguir(r.vistos + n))?;
+    let raiz = plan.raiz.as_path();
+    let quitadas = plan.se_vacian.iter().filter(|c| c.parent() == Some(raiz));
+    plan.carpetas_sueltas = r.sueltas - quitadas.count() - plan.carpetas();
     Ok(plan)
 }
 
@@ -373,10 +564,42 @@ struct Armador<'a> {
     opciones: &'a Opciones,
     ocupados: Ocupados,
     grupos: u32,
+    primer_nivel: PrimerNivel,
     plan: &'a mut Plan,
 }
 
 impl Armador<'_> {
+    /// Un archivo suelto que se llama igual que una carpeta de destino (`PDF`, sin extensión)
+    /// no deja crearla. Si él también se va a otra carpeta, tiene que salir primero.
+    fn correr_estorbos(
+        &mut self,
+        hallazgos: &[Hallazgo],
+        orden: &mut Vec<(usize, usize)>,
+        destinos: &HashSet<String>,
+    ) {
+        let Some(raiz) = hallazgos.first() else {
+            return;
+        };
+        let estorba = |n: &str| destinos.contains(&casefold(n)) || es_anio(n);
+        let mut primero = Vec::new();
+        for (i, e) in raiz.entradas.iter().enumerate() {
+            if !estorba(&e.nombre) {
+                continue;
+            }
+            let d = clasificar(e, self.opciones);
+            let va = self.subruta(e, &d).and_then(|s| primera(&s));
+            let libre = va.is_some_and(|v| !self.primer_nivel.archivos.contains(&casefold(&v)));
+            if libre && !d.quieto {
+                self.primer_nivel.se_corren.insert(casefold(&e.nombre));
+                primero.push((0, i));
+            }
+        }
+        if !primero.is_empty() {
+            orden.retain(|x| !primero.contains(x));
+            orden.splice(0..0, primero);
+        }
+    }
+
     fn armar(
         &mut self,
         hallazgos: &[Hallazgo],
@@ -460,7 +683,7 @@ impl Armador<'_> {
             }
             return;
         };
-        let carpeta = self.plan.raiz.join(sub);
+        let carpeta = self.plan.raiz.join(self.con_nombre_real(&sub));
         let padre = principal.ruta.parent().unwrap_or(Path::new(""));
         if norm(padre) == norm(&carpeta) {
             return; // ya está donde corresponde
@@ -490,7 +713,50 @@ impl Armador<'_> {
                 huella: e.huella,
                 razon: if i == 0 { d.razon } else { Razon::Acompana },
                 grupo,
+                es_carpeta: false,
             });
+        }
+    }
+
+    /// Las carpetas sueltas van al final, enteras.
+    fn juntar(&mut self, enteras: &[(PathBuf, String)]) {
+        let carpeta = self
+            .plan
+            .raiz
+            .join(self.con_nombre_real(Path::new(CARPETAS)));
+        for (ruta, nombre) in enteras {
+            let g = Grupo::suelto(Miembro {
+                indice: 0,
+                base: nombre.clone(),
+                resto: String::new(),
+            });
+            let destino = self.ocupados.reservar(&carpeta, &g);
+            let Some(destino) = destino.and_then(|v| v.into_iter().next()) else {
+                continue;
+            };
+            self.plan.movimientos.push(Movimiento {
+                origen: ruta.clone(),
+                destino,
+                categoria: CARPETAS.to_string(),
+                huella: Huella::default(),
+                razon: Razon::Carpeta,
+                grupo: None,
+                es_carpeta: true,
+            });
+        }
+    }
+
+    /// La misma subruta, con el nombre que ya tiene en el disco su primera carpeta.
+    fn con_nombre_real(&self, sub: &Path) -> PathBuf {
+        let Some(p) = primera(sub) else {
+            return sub.to_path_buf();
+        };
+        let resto: PathBuf = sub.components().skip(1).collect();
+        let real = PathBuf::from(self.primer_nivel.destino(&p));
+        if resto.as_os_str().is_empty() {
+            real
+        } else {
+            real.join(resto)
         }
     }
 
@@ -532,6 +798,13 @@ impl Armador<'_> {
     }
 }
 
+/// Primera parte de una ruta relativa.
+fn primera(p: &Path) -> Option<String> {
+    p.components()
+        .next()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+}
+
 fn nombres(h: &Hallazgo) -> Vec<&str> {
     h.entradas.iter().map(|e| e.nombre.as_str()).collect()
 }
@@ -539,6 +812,25 @@ fn nombres(h: &Hallazgo) -> Vec<&str> {
 /// Largo de una ruta como lo cuenta Windows.
 pub(crate) fn largo(p: &Path) -> usize {
     p.to_string_lossy().encode_utf16().count()
+}
+
+/// La ruta más larga que hay dentro de una carpeta (o la suya, si está vacía).
+fn largo_adentro(d: &Path) -> usize {
+    let mut pendientes = vec![d.to_path_buf()];
+    let mut mayor = largo(d);
+    while let Some(d) = pendientes.pop() {
+        for e in fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            mayor = mayor.max(largo(&p));
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                pendientes.push(p);
+            }
+        }
+        if mayor > LARGO_MAXIMO {
+            break;
+        }
+    }
+    mayor
 }
 
 /// Cuántos archivos de `Otros` tendrían hoy una carpeta mejor (por ejemplo, porque la

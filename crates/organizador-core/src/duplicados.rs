@@ -782,6 +782,7 @@ fn apartar_una(
         huella: c.huella,
         razon: Razon::Elegida,
         grupo: None,
+        es_carpeta: false,
     });
     Ok(())
 }

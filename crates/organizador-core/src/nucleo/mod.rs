@@ -23,6 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use organizador_sistema::archivos::Atributos;
 use serde::{Deserialize, Serialize};
 
+pub(crate) use aplicar::quitar_vacias;
 pub use aplicar::{aplicar, aplicar_con, ejecutar, Ejecucion};
 pub use deshacer::{
     deshacer, deshacer_con, ensayar_deshacer, raiz_disponible, Ensayo, OpcionesDeshacer,
@@ -158,6 +159,8 @@ pub enum Razon {
     Elegida,
     /// No se reconoció: va a `Otros`.
     Desconocido,
+    /// Es una carpeta suelta, que se guarda entera.
+    Carpeta,
 }
 
 /// Un archivo encontrado al recorrer una carpeta, con lo que el sistema ya informó de él.
@@ -191,6 +194,8 @@ pub struct Movimiento {
     pub razon: Razon,
     /// Los archivos que tienen que quedar juntos comparten número.
     pub grupo: Option<u32>,
+    /// Es una carpeta, que se mueve entera con lo que tiene adentro.
+    pub es_carpeta: bool,
 }
 
 /// Algo que se deja donde está, con el motivo.
@@ -225,6 +230,9 @@ pub struct Opciones {
     /// Con `recursivo`, limitarse a estas subcarpetas de la raíz (`None`: todas las
     /// que no estén protegidas).
     pub subcarpetas: Option<BTreeSet<String>>,
+    /// Llevar las carpetas sueltas, enteras, a [`crate::categorias::CARPETAS`]. No incluye
+    /// las protegidas ni aquellas en las que se entra por `recursivo`.
+    pub juntar_carpetas: bool,
     /// Incluir los archivos ocultos: los que empiezan con `.` y, en Windows, los que
     /// tienen ese atributo. Los del sistema no se incluyen nunca.
     pub incluir_ocultos: bool,
@@ -258,6 +266,7 @@ impl Default for Opciones {
         Opciones {
             recursivo: false,
             subcarpetas: None,
+            juntar_carpetas: false,
             incluir_ocultos: false,
             excluir: Vec::new(),
             accesos_directos: false,
@@ -297,6 +306,14 @@ pub struct Plan {
     /// lugar y sin cambios. Si no, ese movimiento no se hace: al apartar copias repetidas es
     /// la que se conserva, y así nunca se aparta la última.
     pub testigos: HashMap<PathBuf, (PathBuf, Huella)>,
+    /// Subcarpetas que se van a quitar porque se quedan sin nada adentro. Si una contiene a
+    /// otras, solo figura la de más arriba.
+    pub se_vacian: Vec<PathBuf>,
+    /// Cuántas carpetas de la persona hay en el primer nivel y quedan como están.
+    pub carpetas_sueltas: usize,
+    /// La carpeta parece ser, ella misma, un programa o un proyecto. Antes de ordenarla hay
+    /// que preguntar: puede dejar de funcionar.
+    pub parece: Option<Motivo>,
 }
 
 impl Plan {
@@ -311,25 +328,18 @@ impl Plan {
             omitidos: Vec::new(),
             avisos: Vec::new(),
             testigos: HashMap::new(),
+            se_vacian: Vec::new(),
+            carpetas_sueltas: 0,
+            parece: None,
         }
     }
 
     /// El mismo plan, solo con los movimientos que cumplen `elegido`.
     pub fn solo(&self, mut elegido: impl FnMut(&Movimiento) -> bool) -> Plan {
+        let (movimientos, quedan): (Vec<_>, Vec<_>) =
+            self.movimientos.iter().partition(|m| elegido(m));
         Plan {
-            movimientos: self
-                .movimientos
-                .iter()
-                .filter(|m| elegido(m))
-                .cloned()
-                .collect(),
-            ..self.clone_sin_movimientos()
-        }
-    }
-
-    fn clone_sin_movimientos(&self) -> Plan {
-        Plan {
-            movimientos: Vec::new(),
+            movimientos: movimientos.into_iter().cloned().collect(),
             raiz: self.raiz.clone(),
             modo: self.modo,
             recursivo: self.recursivo,
@@ -337,7 +347,20 @@ impl Plan {
             omitidos: self.omitidos.clone(),
             avisos: self.avisos.clone(),
             testigos: self.testigos.clone(),
+            se_vacian: self
+                .se_vacian
+                .iter()
+                .filter(|c| !quedan.iter().any(|m| m.origen.starts_with(c)))
+                .cloned()
+                .collect(),
+            carpetas_sueltas: self.carpetas_sueltas,
+            parece: self.parece,
         }
+    }
+
+    /// Cuántos de los movimientos son de carpetas enteras.
+    pub fn carpetas(&self) -> usize {
+        self.movimientos.iter().filter(|m| m.es_carpeta).count()
     }
 
     /// Bytes que suman los archivos a mover.
@@ -389,6 +412,9 @@ pub struct Movido {
     /// Categoría con la que se ordenó.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub categoria: Option<String>,
+    /// Es una carpeta entera.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub carpeta: bool,
 }
 
 impl Movido {
