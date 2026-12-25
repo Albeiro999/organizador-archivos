@@ -285,7 +285,11 @@ impl Vuelta {
                 "{n} ya no {} donde {}: {}.",
                 segun(n, "estaba", "estaban"),
                 segun(n, "se había guardado", "se habían guardado"),
-                segun(n, "se movió o se borró", "se movieron o se borraron")
+                segun(
+                    n,
+                    "se movió, se borró o está en la Papelera",
+                    "se movieron, se borraron o están en la Papelera"
+                )
             ));
         }
         v.ocupados = d
@@ -465,7 +469,7 @@ mod tests {
         assert_eq!(
             v.detalles,
             [
-                "1 ya no estaba donde se había guardado: se movió o se borró.",
+                "1 ya no estaba donde se había guardado: se movió, se borró o está en la Papelera.",
                 "1 no pudo volver: en su lugar hay otro con el mismo nombre.",
                 "1 está abierto en otro programa.",
                 "Cerrá el programa que lo usa y volvé a intentar.",

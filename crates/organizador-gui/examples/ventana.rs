@@ -47,10 +47,11 @@ impl Sistema for Vitrina {
     fn hay_papelera(&self) -> bool {
         true
     }
-    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()> {
+    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<bool> {
         let papelera = self.datos.join("papelera");
         std::fs::create_dir_all(&papelera)?;
-        std::fs::rename(ruta, papelera.join(ruta.file_name().unwrap_or_default()))
+        std::fs::rename(ruta, papelera.join(ruta.file_name().unwrap_or_default()))?;
+        Ok(true)
     }
     fn abrir_papelera(&self) -> io::Result<()> {
         eprintln!("abrir la Papelera");

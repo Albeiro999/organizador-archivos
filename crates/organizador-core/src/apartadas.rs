@@ -54,6 +54,8 @@ pub struct Envio {
     pub enviadas: usize,
     /// Cuánto ocupan.
     pub bytes: u64,
+    /// Cuántas no entraban y se borraron, porque la persona le dijo a Windows que sí.
+    pub borradas: usize,
     /// Las que se quedaron en su carpeta.
     pub quedaron: Vec<(PathBuf, Porque)>,
 }
@@ -110,10 +112,11 @@ fn seguir(ruta: &str, despues: &HashMap<String, String>) -> PathBuf {
 }
 
 /// Manda a la Papelera las `cuales` que siguen teniendo otra igual. `papelera` recibe de a
-/// una, y tiene que fallar si no la puede dejar ahí: nunca borrarla.
+/// una y devuelve si la dejó ahí: `false` es que no entraba y la persona aceptó borrarla. Si no
+/// puede, tiene que fallar y dejarla donde está.
 pub fn mandar(
     cuales: &[Apartada],
-    papelera: &dyn Fn(&Path) -> io::Result<()>,
+    papelera: &dyn Fn(&Path) -> io::Result<bool>,
     s: &mut Seguimiento,
 ) -> Resultado<Envio> {
     // Que nadie mueva la otra copia en el medio.
@@ -127,9 +130,13 @@ pub fn mandar(
             // La otra sigue abierta hasta que esta se fue: Windows puede preguntar algo, y hasta
             // que la persona contesta pasa cualquier cosa.
             Ok(Ok(_otra)) => match papelera(&a.ruta) {
-                Ok(()) => {
+                Ok(true) => {
                     e.enviadas += 1;
                     e.bytes += a.huella.tamano;
+                    None
+                }
+                Ok(false) => {
+                    e.borradas += 1;
                     None
                 }
                 Err(e) if e.kind() == io::ErrorKind::Unsupported => Some(Porque::SinPapelera),

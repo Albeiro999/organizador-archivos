@@ -193,11 +193,7 @@ impl Mono {
         match que {
             0 if fs::rename(&ruta, &self.papelera).is_ok() => {
                 let texto = fs::read_to_string(&self.papelera).unwrap();
-                let n = self.hay.get_mut(&texto).unwrap();
-                *n -= 1;
-                if *n == 0 {
-                    self.hay.remove(&texto);
-                }
+                self.se_fue(&texto);
             }
             1 => {
                 self.proximo += 1;
@@ -237,7 +233,7 @@ impl Mono {
     // ----------------------------------------------------- la persona apurada
 
     fn accion(&mut self) {
-        let que = self.azar.hasta(34);
+        let que = self.azar.hasta(36);
         self.hecho.push(format!("acción {que}"));
         let raiz = self.azar.de(&self.raices).unwrap().clone();
         let otra = self.azar.hasta(4);
@@ -306,6 +302,7 @@ impl Mono {
                     Seccion::Automatico,
                 ][otra],
             ),
+            34 | 35 => m.mandar_a_la_papelera(),
             _ => {}
         }
         if let Some(p) = self.m().pestana_mut() {
@@ -350,8 +347,21 @@ impl Mono {
         self.tick(1);
     }
 
+    /// Un archivo menos con ese contenido.
+    fn se_fue(&mut self, texto: &str) {
+        let n = self.hay.get_mut(texto).unwrap();
+        *n -= 1;
+        if *n == 0 {
+            self.hay.remove(texto);
+        }
+    }
+
     #[track_caller]
     fn nada_se_perdio(&mut self) {
+        let mandados = std::mem::take(&mut *self.b.sistema.papelera.lock().unwrap());
+        for texto in mandados {
+            self.se_fue(&texto);
+        }
         let mut hay: BTreeMap<String, usize> = BTreeMap::new();
         for texto in contenidos(&self.raices).into_values() {
             *hay.entry(texto).or_default() += 1;

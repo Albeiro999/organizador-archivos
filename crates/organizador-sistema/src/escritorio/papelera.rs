@@ -10,8 +10,9 @@ pub fn disponible() -> bool {
 
 /// Manda un archivo a la Papelera. Donde no hay (un pendrive, la red, o si la persona la
 /// desactivó) falla con [`io::ErrorKind::Unsupported`] y lo deja en su lugar. Si es más grande
-/// que la Papelera, Windows pregunta si lo borra: con un «No», también queda en su lugar.
-pub fn mandar(ruta: &Path) -> io::Result<()> {
+/// que la Papelera, Windows pregunta si lo borra: con un «No», también queda en su lugar; con
+/// un «Sí», lo borra y esto devuelve `false`.
+pub fn mandar(ruta: &Path) -> io::Result<bool> {
     interno::mandar(ruta)
 }
 
@@ -23,13 +24,14 @@ mod interno {
     use std::rc::Rc;
 
     use windows::core::{implement, Ref, Result, HRESULT, HSTRING, PCWSTR};
-    use windows::Win32::Foundation::E_ABORT;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, E_ABORT};
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{
         FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
-        IShellItem, SHCreateItemFromParsingName, COPYENGINE_E_CANCELLED,
-        COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE,
-        FOF_NO_CONNECTED_ELEMENTS, FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+        IShellItem, SHCreateItemFromParsingName, COPYENGINE_E_ACCESS_DENIED_SRC,
+        COPYENGINE_E_CANCELLED, COPYENGINE_E_SHARING_VIOLATION_SRC, COPYENGINE_E_USER_CANCELLED,
+        FILEOPERATION_FLAGS, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE, FOF_NO_CONNECTED_ELEMENTS,
+        FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
     };
 
     use super::super::win::{comprobar, sin_prefijo, Com};
@@ -55,9 +57,11 @@ mod interno {
         sin_papelera: Cell<bool>,
         /// Cómo le fue con el archivo.
         resultado: Cell<Option<HRESULT>>,
+        /// Quedó en la Papelera.
+        guardado: Cell<bool>,
     }
 
-    pub fn mandar(ruta: &Path) -> io::Result<()> {
+    pub fn mandar(ruta: &Path) -> io::Result<bool> {
         let _com = Com::iniciar();
         let ruta = sin_prefijo(&std::path::absolute(ruta)?);
         // Sin el prefijo, Windows le saca a un nombre el punto o el espacio del final: se iría
@@ -67,7 +71,12 @@ mod interno {
         }
         let novedades = Rc::new(Novedades::default());
         let hecho = pedir(&ruta, &novedades);
-        let resultado = novedades.resultado.get().map_or(0, |r| r.0);
+        // Para lo más común, el Explorador tiene códigos propios.
+        let resultado = match novedades.resultado.get().unwrap_or_default() {
+            COPYENGINE_E_SHARING_VIOLATION_SRC => ERROR_SHARING_VIOLATION.to_hresult().0,
+            COPYENGINE_E_ACCESS_DENIED_SRC => ERROR_ACCESS_DENIED.to_hresult().0,
+            r => r.0,
+        };
         if novedades.sin_papelera.get() || DIJO_QUE_NO.contains(&resultado) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -80,7 +89,7 @@ mod interno {
         if ruta.symlink_metadata().is_ok() {
             return Err(io::Error::other("Windows no lo movió"));
         }
-        Ok(())
+        Ok(novedades.guardado.get())
     }
 
     fn pedir(ruta: &Path, novedades: &Rc<Novedades>) -> Result<()> {
@@ -116,9 +125,10 @@ mod interno {
             _: u32,
             _: Ref<IShellItem>,
             hrdelete: HRESULT,
-            _: Ref<IShellItem>,
+            en_la_papelera: Ref<IShellItem>,
         ) -> Result<()> {
             self.0.resultado.set(Some(hrdelete));
+            self.0.guardado.set(en_la_papelera.is_some());
             Ok(())
         }
 
@@ -217,7 +227,7 @@ mod interno {
     use std::io;
     use std::path::Path;
 
-    pub fn mandar(_: &Path) -> io::Result<()> {
+    pub fn mandar(_: &Path) -> io::Result<bool> {
         Err(io::ErrorKind::Unsupported.into())
     }
 }
@@ -225,6 +235,7 @@ mod interno {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use crate::archivos::en_uso;
     use crate::escritorio::win::es_wine;
     use std::fs;
     use std::path::PathBuf;
@@ -255,7 +266,7 @@ mod tests {
         let ruta = t.path().join("a, b & ñandú (1).txt");
         let contenido = format!("prueba de la Papelera {}", t.path().display());
         fs::write(&ruta, &contenido).unwrap();
-        mandar(&ruta).unwrap();
+        assert!(mandar(&ruta).unwrap());
         assert!(!ruta.exists());
         assert!(en_la_papelera(&ruta)
             .iter()
@@ -294,7 +305,7 @@ mod tests {
             fs::create_dir(t.path().join(carpeta)).unwrap();
             fs::write(&pagina, "<html></html>").unwrap();
             fs::write(&foto, "la única").unwrap();
-            mandar(&pagina).unwrap();
+            assert!(mandar(&pagina).unwrap());
             assert!(!pagina.exists());
             assert_eq!(fs::read(&foto).unwrap(), "la única".as_bytes());
         }
@@ -333,7 +344,8 @@ mod tests {
             .open(&ruta)
             .unwrap();
         let e = mandar(&ruta).unwrap_err();
-        assert_eq!(fs::read(&ruta).unwrap(), b"abierto", "{e}");
+        assert!(en_uso(&e), "{e}");
+        assert_eq!(fs::read(&ruta).unwrap(), b"abierto");
         drop(abierto);
         mandar(&ruta).unwrap();
     }

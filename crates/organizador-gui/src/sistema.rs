@@ -42,8 +42,9 @@ pub trait Sistema: Send + Sync {
 
     /// Si hay una Papelera que se pueda usar.
     fn hay_papelera(&self) -> bool;
-    /// Manda un archivo a la Papelera. Si no puede, lo deja donde está: nunca lo borra.
-    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()>;
+    /// Manda un archivo a la Papelera. Si no puede, lo deja donde está. Devuelve `false` si no
+    /// entraba y la persona le dijo a Windows que lo borrara.
+    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<bool>;
     /// La abre.
     fn abrir_papelera(&self) -> io::Result<()>;
 
@@ -148,7 +149,7 @@ impl Sistema for Escritorio {
         papelera::disponible()
     }
 
-    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()> {
+    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<bool> {
         papelera::mandar(ruta)
     }
 
@@ -240,6 +241,8 @@ pub mod prueba {
         pub encendidos: Mutex<(bool, bool, bool)>,
         /// No tiene Papelera.
         pub sin_papelera: bool,
+        /// Lo que decía cada archivo que se mandó ahí.
+        pub papelera: Mutex<Vec<String>>,
     }
 
     impl DeMentira {
@@ -289,9 +292,14 @@ pub mod prueba {
         fn hay_papelera(&self) -> bool {
             !self.sin_papelera
         }
-        fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()> {
+        fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<bool> {
             self.anotar(format!("papelera {}", ruta.display()));
-            std::fs::remove_file(ruta)
+            let texto = std::fs::read_to_string(ruta)?;
+            std::fs::remove_file(ruta)?;
+            if let Ok(mut p) = self.papelera.lock() {
+                p.push(texto);
+            }
+            Ok(true)
         }
         fn abrir_papelera(&self) -> io::Result<()> {
             self.anotar("abrir la papelera".into());
