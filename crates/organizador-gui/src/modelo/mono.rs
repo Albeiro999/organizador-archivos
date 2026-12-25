@@ -137,7 +137,8 @@ impl Mono {
             otro: None,
             hecho: vec![format!("semilla {semilla}")],
         };
-        for _ in 0..12 {
+        // Cada tanto, muchos: alcanza para detener o cerrar por la mitad.
+        for _ in 0..if semilla % 4 == 0 { 250 } else { 12 } {
             x.archivo_nuevo();
         }
         x
@@ -365,6 +366,22 @@ impl Mono {
         }
     }
 
+    /// Borrar del historial espera a que el otro proceso termine: la pantalla se entera después.
+    #[track_caller]
+    fn el_historial_es_el_que_hay(&mut self) {
+        let limite = Instant::now() + Duration::from_secs(20);
+        while self.m().seccion == Seccion::Historial {
+            self.quieto();
+            let r = core_historial::resumenes().unwrap();
+            if self.m().historial.filas.as_deref() == Some(&r.filas) && r.ilegibles.is_empty() {
+                break;
+            }
+            if Instant::now() > limite {
+                self.mal("el historial que se ve no es el que hay");
+            }
+        }
+    }
+
     /// Con todo quieto, la pantalla dice lo que hay en el disco.
     #[track_caller]
     fn la_pantalla_dice_la_verdad(&mut self) {
@@ -378,6 +395,7 @@ impl Mono {
         self.tick(2500);
         self.quieto();
         self.nada_se_perdio();
+        self.el_historial_es_el_que_hay();
         let m = self.b.m();
         for p in &m.pestanas {
             let opciones = Opciones {
@@ -420,10 +438,6 @@ impl Mono {
             }
         }
         if m.seccion == Seccion::Historial {
-            let r = core_historial::resumenes().unwrap();
-            if m.historial.filas.as_deref() != Some(&r.filas) || !r.ilegibles.is_empty() {
-                self.mal("el historial que se ve no es el que hay");
-            }
             // Lo que se busca, también.
             if let Some(h) = &m.historial.hallados {
                 let i = Indice::leer().unwrap();

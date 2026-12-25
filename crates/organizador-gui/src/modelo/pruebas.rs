@@ -841,3 +841,43 @@ fn mirar_lo_automatico_mientras_se_guarda() {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+/// La persona mira la vista previa, cambia cosas por otro lado y aprieta «Ordenar» antes de
+/// que la ventana se entere.
+#[test]
+fn ordenar_con_la_vista_previa_vieja() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["borrado.jpg", "cambiado.jpg", "igual.jpg"]);
+    b.arrancar();
+    b.abrir(&d);
+    fs::remove_file(d.join("borrado.jpg")).unwrap();
+    fs::write(d.join("cambiado.jpg"), "ahora dice algo mucho más largo").unwrap();
+    fs::write(d.join("nuevo.jpg"), "recién llegado").unwrap();
+    b.m().ordenar(false);
+    b.quieto();
+    // Solo se mueve lo que se mostró y sigue igual. Lo demás se cuenta y se vuelve a mostrar.
+    assert!(hay(&d, "Imágenes/igual.jpg") && hay(&d, "nuevo.jpg") && hay(&d, "cambiado.jpg"));
+    let p = b.m().pestana().unwrap();
+    let h = p.hecho.as_ref().unwrap();
+    assert_eq!(h.titulo(), "Se guardó 1 archivo y 2 quedaron sin mover");
+    assert!(h.lista_de_problemas().contains("borrado.jpg"), "{h:?}");
+    assert_eq!(p.cuenta().total(), 2);
+}
+
+/// Lo que se le puede pasar al programa que no es una carpeta cualquiera.
+#[test]
+fn abrir_lugares_raros() {
+    let mut b = Banco::nuevo();
+    b.arrancar();
+    let protegidas = if cfg!(windows) {
+        ["C:\\", r"C:\Windows\System32", r"C:\Program Files"]
+    } else {
+        ["/", "/usr/bin", "/etc"]
+    };
+    for r in protegidas {
+        b.abrir(Path::new(r));
+        let e = b.m().pestana().unwrap().estado.clone();
+        assert!(matches!(e, Estado::Rechazada(_)), "{r}: {e:?}");
+        assert!(!b.m().pestana().unwrap().se_puede_ordenar());
+    }
+}

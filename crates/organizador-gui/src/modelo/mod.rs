@@ -15,6 +15,8 @@ pub mod pestana;
 #[cfg(test)]
 pub(crate) mod mono;
 #[cfg(test)]
+mod mono_ventana;
+#[cfg(test)]
 pub(crate) mod pruebas;
 
 use std::path::{Path, PathBuf};
@@ -24,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use organizador_core::automatico::{Configuracion, Vigilada, Vigilante};
-use organizador_core::controlador::{self, Aplicacion, Devolucion};
+use organizador_core::controlador::{self, Aplicacion};
 use organizador_core::duplicados;
 use organizador_core::historial::{self as core_historial, Indice, TipoOperacion};
 use organizador_core::lugares::{self, Lugar};
@@ -39,7 +41,7 @@ use organizador_core::{Error, Resultado};
 use crate::ajustes::{Ajustes, Lectura, Preferencias};
 use crate::pedidos::Pedido;
 use crate::sistema::{Arranque, Sistema};
-use crate::trabajos::{Despertar, Fila, Trabajos};
+use crate::trabajos::{soltar, Despertar, Fila, Trabajos};
 use crate::vista::Vista;
 
 use automatico::Automatico;
@@ -690,6 +692,7 @@ impl Modelo {
         let p = &mut self.pestanas[i];
         let version = p.por_analizar(self.ahora);
         let (cancelar, vistos) = (p.cancelar.clone(), p.vistos.clone());
+        let anterior = p.vista().cloned();
         self.lanzar(
             "analizar",
             move || {
@@ -704,7 +707,7 @@ impl Modelo {
                 };
                 // Si falló porque la carpeta no está, no es culpa de la carpeta.
                 let esta = r.is_ok() || nucleo::raiz_disponible(&ruta);
-                (r.map(|p| Arc::new(Vista::nueva(p))), mejorables, esta)
+                (r.map(|p| Vista::renovar(p, anterior)), mejorables, esta)
             },
             move |m, r| m.llego_analisis(id, version, r),
         );
@@ -832,17 +835,22 @@ impl Modelo {
             .iter()
             .map(|l| {
                 let p = self.ajustes.preferencias_de(&l.ruta);
-                (l.ruta.clone(), p.modo, self.opciones(&p))
+                let conocida = self.conocidas.iter().find(|c| c.lugar == *l);
+                let anterior = match conocida.map(|c| &c.cuanto) {
+                    Some(Cuanto::Lista(v)) => Some(v.clone()),
+                    _ => None,
+                };
+                (l.ruta.clone(), p.modo, self.opciones(&p), anterior)
             })
             .collect();
         let t = self.trabajos.clone();
         self.lanzar(
             "contar",
             move || {
-                for (ruta, modo, opciones) in trabajo {
+                for (ruta, modo, opciones, anterior) in trabajo {
                     let r = nucleo::planificar(&ruta, modo, &opciones);
                     let cuanto = match r {
-                        Ok(p) => Some(Cuanto::Lista(Arc::new(Vista::nueva(p)))),
+                        Ok(p) => Some(Cuanto::Lista(Vista::renovar(p, anterior))),
                         // Hay quien no tiene «Música»: no se muestra.
                         Err(_) if !nucleo::raiz_disponible(&ruta) => None,
                         Err(e) => Some(Cuanto::NoSePuede(e.to_string())),
@@ -866,7 +874,9 @@ impl Modelo {
     fn conto(&mut self, ruta: &Path, cuanto: Option<Cuanto>) {
         let i = self.conocidas.iter().position(|c| c.lugar.ruta == ruta);
         match (i, cuanto) {
-            (Some(i), Some(c)) => self.conocidas[i].cuanto = c,
+            (Some(i), Some(c)) => {
+                soltar(std::mem::replace(&mut self.conocidas[i].cuanto, c));
+            }
             (Some(i), None) => {
                 self.conocidas.remove(i);
             }
@@ -923,45 +933,35 @@ impl Modelo {
         self.lanzar(
             "ordenar",
             move || {
-                controlador::aplicar_planes(
+                let a = controlador::aplicar_planes(
                     &planes,
                     TipoOperacion::Orden,
                     Some(Seguimiento {
                         avance: &mut |n, _| hechos.store(n, Ordering::Relaxed),
                         detener: &|| detener.load(Ordering::Relaxed),
                     }),
-                )
+                );
+                // Con muchos archivos, contarlos trabaría la ventana: se hace acá.
+                de.into_iter()
+                    .map(|(id, vista)| (id, que_paso(&a, &vista)))
+                    .collect()
             },
-            move |m, a| m.termino_de_ordenar(de, a),
+            |m, hechos| m.termino_de_ordenar(hechos),
         );
     }
 
-    fn termino_de_ordenar(&mut self, de: Vec<(u64, Arc<Vista>)>, a: Option<Aplicacion>) {
+    fn termino_de_ordenar(&mut self, hechos: Option<Vec<(u64, Option<Hecho>)>>) {
         self.operacion = None;
-        let Some(a) = a else {
+        let Some(hechos) = hechos else {
             self.se_rompio();
             return;
         };
-        for (id, vista) in de {
-            let raiz = &vista.plan.raiz;
-            let registro = a
-                .registros
-                .iter()
-                .find(|r| r.raiz.as_deref().is_some_and(|r| Path::new(r) == raiz));
-            let error = a
-                .errores
-                .iter()
-                .find(|(r, _)| r == raiz)
-                .map(|(_, e)| e.to_string());
+        for (id, hecho) in hechos {
             let Some(p) = self.pestanas.iter_mut().find(|p| p.id == id) else {
                 continue;
             };
-            // Si se detuvo antes de llegar a esta carpeta, no hay nada que contar.
-            if registro.is_some() || error.is_some() {
-                p.hecho = Some(Hecho {
-                    error,
-                    ..Hecho::nuevo(registro, Some(&vista))
-                });
+            if hecho.is_some() {
+                p.hecho = hecho;
             }
             p.sugerencia = None;
             p.reacomodar = Reacomodar::Nada;
@@ -1096,27 +1096,27 @@ impl Modelo {
         for p in &mut self.pestanas {
             p.dejar_de_analizar();
         }
-        let pedidas = ids.clone();
         self.lanzar(
             "deshacer",
             move || {
-                controlador::deshacer_ids(
+                let d = controlador::deshacer_ids(
                     &ids,
                     OpcionesDeshacer { con_otro_nombre },
                     &mut Seguimiento {
                         avance: &mut |n, _| hechos.store(n, Ordering::Relaxed),
                         detener: &|| detener.load(Ordering::Relaxed),
                     },
-                )
+                )?;
+                Ok((Vuelta::nueva(&d, &ids), ids))
             },
-            move |m, r| m.termino_de_deshacer(pedidas, r),
+            |m, r| m.termino_de_deshacer(r),
         );
     }
 
-    fn termino_de_deshacer(&mut self, ids: Vec<String>, r: Option<Resultado<Devolucion>>) {
+    fn termino_de_deshacer(&mut self, r: Option<Resultado<(Vuelta, Vec<String>)>>) {
         self.operacion = None;
-        let d = match r {
-            Some(Ok(d)) => d,
+        let (v, ids) = match r {
+            Some(Ok(v)) => v,
             Some(Err(e)) => {
                 self.avisar_error("No se pudo deshacer.", &e.to_string());
                 self.despues_de_mover();
@@ -1127,7 +1127,6 @@ impl Modelo {
                 return;
             }
         };
-        let v = Vuelta::nueva(&d, &ids);
         let mut botones = Vec::new();
         if v.ocupados > 0 {
             botones.push((
@@ -1354,19 +1353,20 @@ impl Modelo {
             "apartar",
             move || {
                 let planes = duplicados::planes(&raices, &r.hallazgos.grupos, &r.sobran())?;
-                Ok(controlador::aplicar_planes(
+                let a = controlador::aplicar_planes(
                     &planes,
                     TipoOperacion::Copias,
                     Some(Seguimiento {
                         avance: &mut |n, _| hechos.store(n, Ordering::Relaxed),
                         detener: &|| detener.load(Ordering::Relaxed),
                     }),
-                ))
+                );
+                Ok(Hecho::de_todo(&a))
             },
-            |m, r: Option<Resultado<Aplicacion>>| {
+            |m, r: Option<Resultado<Hecho>>| {
                 m.operacion = None;
                 m.copias.etapa = match r {
-                    Some(Ok(a)) => Etapa::Hecho(Box::new(Hecho::de_todo(&a))),
+                    Some(Ok(h)) => Etapa::Hecho(Box::new(h)),
                     Some(Err(e)) => Etapa::Problema(e.to_string()),
                     None => {
                         m.copias.etapa = Etapa::Elegir;
@@ -1786,6 +1786,25 @@ impl Modelo {
         }
         // Al soltar la fila se espera a que termine de escribir.
     }
+}
+
+/// Lo que pasó con una de las carpetas que se ordenaron. `None` si se detuvo antes de llegar
+/// a ella: no hay nada que contar.
+fn que_paso(a: &Aplicacion, vista: &Vista) -> Option<Hecho> {
+    let raiz = &vista.plan.raiz;
+    let registro = a
+        .registros
+        .iter()
+        .find(|r| r.raiz.as_deref().is_some_and(|r| Path::new(r) == raiz));
+    let error = a
+        .errores
+        .iter()
+        .find(|(r, _)| r == raiz)
+        .map(|(_, e)| e.to_string());
+    (registro.is_some() || error.is_some()).then(|| Hecho {
+        error,
+        ..Hecho::nuevo(registro, Some(vista))
+    })
 }
 
 /// Pone a andar el proceso que cuida las carpetas, o le avisa que cambió algo. Devuelve si

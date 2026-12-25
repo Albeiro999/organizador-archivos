@@ -7,7 +7,7 @@ use std::time::Instant;
 use chrono::{Duration as Dias, NaiveDateTime};
 use organizador_core::historial::{Encontrado, Indice, Resumen, Resumenes, TipoOperacion};
 
-use crate::formato::leer_momento;
+use crate::trabajos::soltar;
 
 /// Cuántos resultados se muestran como mucho.
 pub const LIMITE: usize = 100;
@@ -64,7 +64,7 @@ impl Historial {
         self.ilegibles = r.ilegibles;
         self.error = None;
         // El índice viejo ya no dice la verdad.
-        self.indice = None;
+        soltar(self.indice.take());
         self.lectura += 1;
     }
 
@@ -88,12 +88,14 @@ impl Historial {
 
     /// Lo que hizo solo el modo automático en los últimos `dias`.
     pub fn automaticas(&self, ahora: NaiveDateTime, dias: i64) -> Vec<&Resumen> {
-        let desde = ahora - Dias::days(dias);
+        // Esto se llama en cada cuadro. Las fechas se escriben de lo más grande a lo más chico,
+        // así que alcanza con comparar el texto.
+        let desde = (ahora - Dias::days(dias)).format("%Y-%m-%dT%H:%M:%S");
+        let desde = desde.to_string();
         self.filas
             .iter()
             .flat_map(|f| f.iter())
-            .filter(|r| r.tipo == TipoOperacion::Automatico)
-            .filter(|r| leer_momento(&r.fecha).is_some_and(|f| f >= desde))
+            .filter(|r| r.tipo == TipoOperacion::Automatico && r.fecha >= desde)
             .collect()
     }
 
@@ -118,6 +120,7 @@ impl Historial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formato::leer_momento;
     use organizador_core::historial::Estado;
 
     fn fila(id: &str, fecha: &str, tipo: TipoOperacion, lote: Option<&str>) -> Resumen {
