@@ -42,6 +42,21 @@ fn agregar(ruta: &Path, texto: &str) {
     f.write_all(texto.as_bytes()).unwrap();
 }
 
+/// Un archivo que se creó ahora. Hay que decirlo: en Windows, uno nuevo con el nombre de otro
+/// que estaba ahí hace menos de quince segundos se queda con la fecha de creación del viejo, y
+/// acá los días pasan en un instante.
+fn recien_creado(ruta: &Path, texto: &str) -> PathBuf {
+    let p = crear(ruta, texto, None);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTimesExt;
+        let ahora = fs::FileTimes::new().set_created(SystemTime::now());
+        let f = OpenOptions::new().write(true).open(&p).unwrap();
+        f.set_times(ahora).unwrap();
+    }
+    p
+}
+
 /// Una carpeta que se cuida y el paso del tiempo.
 struct Caso {
     env: Entorno,
@@ -300,7 +315,7 @@ fn lo_que_se_devuelve_no_se_vuelve_a_tocar() {
     t.mk("c.pdf");
     fs::remove_file(t.c.join("a.pdf")).unwrap();
     assert_eq!(guardados(&t.dias(2)).0, 1);
-    crear(&t.c.join("a.pdf"), "uno que no tiene nada que ver", None);
+    recien_creado(&t.c.join("a.pdf"), "uno que no tiene nada que ver");
     assert_eq!(guardados(&t.dias(2)).0, 1);
     assert_eq!(t.archivos(), ["B.jpg", "PDF/a.pdf", "PDF/c.pdf"]);
 }
@@ -343,11 +358,11 @@ fn otro_archivo_con_el_mismo_nombre_no_es_el_que_volvio() {
     fs::create_dir(t.c.join("Luz")).unwrap();
     fs::rename(t.c.join("PDF/factura.pdf"), t.c.join("Luz/enero.pdf")).unwrap();
     std::thread::sleep(Duration::from_millis(30));
-    crear(&t.c.join("factura.pdf"), "la de febrero", None);
+    recien_creado(&t.c.join("factura.pdf"), "la de febrero");
     assert_eq!(guardados(&t.dias(2)).0, 1);
     // Y si la anterior sigue ahí, van las dos.
     std::thread::sleep(Duration::from_millis(30));
-    crear(&t.c.join("factura.pdf"), "la de marzo, con aumento", None);
+    recien_creado(&t.c.join("factura.pdf"), "la de marzo, con aumento");
     assert_eq!(guardados(&t.dias(2)).0, 1);
     assert_eq!(
         t.archivos(),
