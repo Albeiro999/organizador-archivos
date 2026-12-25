@@ -903,11 +903,11 @@ impl Modelo {
     /// Averigua qué subcarpetas tiene la que se está mirando, para elegir en cuáles entrar.
     pub fn pedir_subcarpetas(&mut self) {
         let Some(p) = self.pestana() else { return };
-        let (id, ruta) = (p.id, p.ruta.clone());
+        let (id, ruta, modo) = (p.id, p.ruta.clone(), p.preferencias.modo);
         let opciones = self.opciones(&p.preferencias);
         self.lanzar(
             "subcarpetas",
-            move || nucleo::subcarpetas(ruta, &opciones, &|| true),
+            move || nucleo::subcarpetas(ruta, modo, &opciones, &|| true),
             move |m, r| {
                 if let Some(p) = m.pestanas.iter_mut().find(|p| p.id == id) {
                     p.subcarpetas = Some(r.and_then(Result::ok).unwrap_or_default());

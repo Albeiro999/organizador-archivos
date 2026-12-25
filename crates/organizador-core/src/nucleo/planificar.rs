@@ -93,13 +93,11 @@ fn con_otro_nombre(nombre: &str) -> String {
 const AGREGADO: &str = " (archivos)";
 
 struct Recolector<'a> {
-    modo: Modo,
     opciones: &'a Opciones,
     seguir: &'a dyn Fn(usize) -> bool,
     vistos: usize,
     cancelado: bool,
-    /// Nombres (en minúsculas) de las carpetas que arma el programa.
-    destinos: HashSet<String>,
+    destinos: Destinos,
     no_tocar: HashSet<String>,
     /// Los ejecutables de este programa y su carpeta de datos.
     propios: HashSet<String>,
@@ -322,15 +320,7 @@ impl Recolector<'_> {
             return None;
         }
         if nivel == 0 {
-            // En Imágenes, por tipo y año, las fotos van directo a `2024`.
-            let con_anios = match self.modo {
-                Modo::Tipo => false,
-                Modo::Fecha => true,
-                Modo::TipoFecha => self.de_que.nombre().is_some(),
-            };
-            let es_destino = self.destinos.contains(&casefold(nombre))
-                || (con_anios && es_anio(nombre.strip_suffix(AGREGADO).unwrap_or(nombre)));
-            if es_destino {
+            if self.destinos.es(nombre) {
                 self.ya_ordenadas.push((nombre.to_string(), ruta));
                 return None;
             }
@@ -558,6 +548,33 @@ impl DeQueEs {
     }
 }
 
+/// Las carpetas de primer nivel que arma el programa: no se entra a repartir lo que tienen.
+struct Destinos {
+    /// En minúsculas.
+    nombres: HashSet<String>,
+    /// Si también son suyas las que se llaman como un año.
+    anios: bool,
+}
+
+impl Destinos {
+    fn nuevos(modo: Modo, opciones: &Opciones, de_que: &DeQueEs) -> Self {
+        let mut nombres = nombres_de_destino(opciones);
+        nombres.extend(de_que.de_las_reglas(opciones));
+        let anios = match modo {
+            Modo::Tipo => false,
+            Modo::Fecha => true,
+            // En Imágenes las fotos van directo a `2024`.
+            Modo::TipoFecha => de_que.nombre().is_some(),
+        };
+        Destinos { nombres, anios }
+    }
+
+    fn es(&self, nombre: &str) -> bool {
+        self.nombres.contains(&casefold(nombre))
+            || (self.anios && es_anio(nombre.strip_suffix(AGREGADO).unwrap_or(nombre)))
+    }
+}
+
 /// `Casa/Recibos`, por partes.
 fn partes(carpeta: &str) -> Vec<&str> {
     let v = carpeta.split(['/', '\\']);
@@ -616,15 +633,12 @@ pub fn planificar_con(
     }
     let conocidos = lugares::como_sea_que_se_llegue();
     let de_que = DeQueEs::nueva(&raiz, &conocidos, opciones.simples);
-    let mut destinos = nombres_de_destino(opciones);
-    destinos.extend(de_que.de_las_reglas(opciones));
     let mut r = Recolector {
-        modo,
         opciones,
         seguir,
         vistos: 0,
         cancelado: false,
-        destinos,
+        destinos: Destinos::nuevos(modo, opciones, &de_que),
         no_tocar: opciones.no_tocar.iter().map(|p| norm(p)).collect(),
         propios: propios(),
         conocidos: &conocidos,
@@ -703,12 +717,12 @@ impl Armador<'_> {
         &mut self,
         hallazgos: &[Hallazgo],
         orden: &mut Vec<(usize, usize)>,
-        destinos: &HashSet<String>,
+        destinos: &Destinos,
     ) {
         let Some(raiz) = hallazgos.first() else {
             return;
         };
-        let estorba = |n: &str| destinos.contains(&casefold(n)) || es_anio(n);
+        let estorba = |n: &str| destinos.es(n) || es_anio(n);
         let mut primero = Vec::new();
         for (i, e) in raiz.entradas.iter().enumerate() {
             if !estorba(&e.nombre) {
@@ -1100,11 +1114,14 @@ pub struct Subcarpeta {
 /// con [`Error::Cancelado`].
 pub fn subcarpetas(
     carpeta: impl AsRef<Path>,
+    modo: Modo,
     opciones: &Opciones,
     seguir: &dyn Fn() -> bool,
 ) -> Resultado<Vec<Subcarpeta>> {
     let raiz = validar_carpeta(carpeta.as_ref())?;
-    let destinos = nombres_de_destino(opciones);
+    let conocidos = lugares::como_sea_que_se_llegue();
+    let de_que = DeQueEs::nueva(&raiz, &conocidos, opciones.simples);
+    let destinos = Destinos::nuevos(modo, opciones, &de_que);
     let mut entradas: Vec<fs::DirEntry> = fs::read_dir(&raiz)?.flatten().collect();
     entradas.sort_by_cached_key(|e| casefold(&e.file_name().to_string_lossy()));
     let vecinos = Vecinos::nuevo(
@@ -1127,7 +1144,7 @@ pub fn subcarpetas(
         if atr.sistema || atr.oculto {
             continue;
         }
-        let estado = if destinos.contains(&casefold(&nombre)) {
+        let estado = if destinos.es(&nombre) {
             EstadoSubcarpeta::Destino
         } else {
             protegidos::motivo_rama(&e.path(), &nombre, &vecinos)

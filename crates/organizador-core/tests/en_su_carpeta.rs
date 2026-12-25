@@ -11,7 +11,8 @@ use common::*;
 use organizador_core::categorias;
 use organizador_core::fechas::Fuente;
 use organizador_core::nucleo::{
-    aplicar, deshacer, mejorables, planificar, Modo, Opciones, Plan, Razon, Reacomodar,
+    aplicar, deshacer, mejorables, planificar, subcarpetas, EstadoSubcarpeta, Modo, Opciones, Plan,
+    Razon, Reacomodar,
 };
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::{Accion, Regla};
@@ -383,6 +384,32 @@ fn lo_que_ya_estaba_guardado_no_se_mueve() {
     let d = van(&plan(&c, Modo::TipoFecha, &todo));
     assert_eq!(d["Imágenes/a.jpg"], "2024/a.jpg");
     assert_eq!(d["2024/03-Marzo/c.jpg"], "2024/c.jpg");
+}
+
+/// Al elegir en qué subcarpetas entrar no se ofrecen las que arma el programa: tampoco los años,
+/// que por fecha son suyos.
+#[test]
+fn en_cuales_se_puede_entrar() {
+    let env = Entorno::nuevo();
+    let base = env.carpeta();
+    for d in ["Imágenes", "Descargas"] {
+        for s in ["2024/03-Marzo/a.jpg", "PDF/b.pdf", "Vacaciones/c.jpg"] {
+            mk(&base.join(d).join(s));
+        }
+    }
+    let libres = |d: &str, modo| -> Vec<String> {
+        let v = subcarpetas(base.join(d), modo, &Opciones::default(), &|| true).unwrap();
+        v.into_iter()
+            .filter(|s| s.estado == EstadoSubcarpeta::Disponible)
+            .map(|s| s.nombre)
+            .collect()
+    };
+    for d in ["Imágenes", "Descargas"] {
+        assert_eq!(libres(d, Modo::Fecha), ["Vacaciones"], "{d}");
+        assert_eq!(libres(d, Modo::Tipo), ["2024", "Vacaciones"], "{d}");
+    }
+    assert_eq!(libres("Imágenes", Modo::TipoFecha), ["Vacaciones"]);
+    assert_eq!(libres("Descargas", Modo::TipoFecha), ["2024", "Vacaciones"]);
 }
 
 #[test]
