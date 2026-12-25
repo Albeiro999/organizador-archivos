@@ -346,16 +346,22 @@ impl<'a> FilaCarpeta<'a> {
     pub const ALTO: f32 = 50.0;
     /// Con esto entran todos los nombres que pone el programa.
     const NOMBRE: f32 = 214.0;
+    /// Y con esto, casi todos: también «Programas e instaladores».
+    const CASI: f32 = 186.0;
     const MARGEN: f32 = 12.0;
     const CUADRO: f32 = 30.0;
     /// Entre el nombre y los cuadraditos.
     const AIRE: f32 = 16.0;
 
     /// Lugar para el nombre en una fila de este ancho. Es igual en todas, así los cuadraditos
-    /// empiezan a la misma altura. Si falta lugar, ceden primero los nombres largos.
+    /// empiezan a la misma altura. Si falta lugar, ellos ceden primero, mientras se distingan; y
+    /// después, los nombres largos.
     fn ancho_del_nombre(fila: f32) -> f32 {
         let queda = fila - 2.0 * Self::MARGEN - Self::CUADRO - Self::AIRE;
-        (queda - 190.0).clamp(132.0, Self::NOMBRE)
+        let comodo = queda - 190.0;
+        comodo
+            .max((queda - 130.0).min(Self::CASI))
+            .clamp(132.0, Self::NOMBRE)
     }
 
     pub fn nueva(carpeta: &'a str, detalle: impl Into<Cow<'a, str>>) -> Self {
@@ -673,6 +679,11 @@ mod tests {
                 let ancho = renglon(ui, nombre, Letra::Fuerte).size().x;
                 assert!(ancho <= FilaCarpeta::NOMBRE, "{nombre}: {ancho}");
             }
+            // En una ventana mediana, el más largo de los que son comunes.
+            let ancho = renglon(ui, "Programas e instaladores", Letra::Fuerte)
+                .size()
+                .x;
+            assert!(ancho <= FilaCarpeta::ancho_del_nombre(386.0), "{ancho}");
         });
         salida.textures_delta.clear();
     }
