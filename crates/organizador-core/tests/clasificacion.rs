@@ -311,6 +311,19 @@ fn si_la_de_creacion_tampoco_sirve_vale_la_del_ultimo_cambio() {
     assert!(plan(&c, Modo::Fecha, &rec()).is_empty());
     assert!(deshacer(&reg).unwrap().fallos.is_empty());
     assert_eq!(archivos(&c), ["de 1601.pdf", "de 1980.pdf"]);
+    // Moverlos también cambia esa fecha: al volver a acomodar, el que se guardó por ella hace
+    // años se queda en su mes.
+    mk(&c.join("2020/05-Mayo/otro.txt"));
+    fs::rename(c.join("de 1980.pdf"), c.join("2020/05-Mayo/de 1980.pdf")).unwrap();
+    let todo = Opciones {
+        reacomodar: Reacomodar::Todo,
+        ..Opciones::default()
+    };
+    let d = destinos(&plan(&c, Modo::Fecha, &todo));
+    assert!(d.contains_key("de 1601.pdf") && !d.contains_key("de 1980.pdf"));
+    // Si cambia el criterio, va con los demás.
+    let d = destinos(&plan(&c, Modo::TipoFecha, &todo));
+    assert_eq!(d["de 1980.pdf"], format!("PDF/{}/de 1980.pdf", hoy.year()));
 }
 
 #[test]

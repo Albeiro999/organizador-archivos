@@ -17,7 +17,7 @@ use super::{
 use crate::categorias::{self, CARPETAS, COPIAS, OTROS, SIN_FECHA};
 use crate::clasificar::{clasificar, Decision};
 use crate::error::{Error, Resultado};
-use crate::fechas::{fecha_para_ordenar, Fecha};
+use crate::fechas::{fecha_para_ordenar, Fecha, Fuente};
 use crate::fnmatch::fnmatch;
 use crate::grupos::{agrupar, Grupo, Miembro};
 use crate::lugares::{self, Lugar, Nombres};
@@ -480,6 +480,13 @@ pub(crate) fn es_mes(nombre: &str) -> bool {
         .any(|(i, m)| nombre == format!("{:02}-{m}", i + 1))
 }
 
+/// Si una carpeta es la de un año, y si es la de un mes.
+fn anio_o_mes(carpeta: &Path) -> (bool, bool) {
+    let nombre = carpeta.file_name().and_then(|n| n.to_str());
+    let nombre = nombre.unwrap_or_default();
+    (es_anio(nombre), es_mes(nombre))
+}
+
 /// Nombres de las carpetas de primer nivel que puede crear el programa.
 pub(crate) fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
     let propias = opciones
@@ -870,8 +877,13 @@ impl Armador<'_> {
                 return;
             }
         };
-        let mut real = self.con_nombre_real(&sub);
         let padre = principal.ruta.parent().unwrap_or(Path::new(""));
+        // Moverlo también cambió esa fecha: lo que ya se guardó por ella se queda en su mes.
+        let por_el_cambio = fecha.is_some_and(|f| f.fuente == Fuente::Cambio);
+        if h.propia && por_el_cambio && anio_o_mes(padre) == anio_o_mes(&sub) {
+            return;
+        }
+        let mut real = self.con_nombre_real(&sub);
         // Un PDF que se llama «PDF» no puede ir adentro de una carpeta con su propio nombre
         // mientras él lo ocupa: va a otra, y así los demás van a la de siempre.
         if let Some(p) = primera(&real)
