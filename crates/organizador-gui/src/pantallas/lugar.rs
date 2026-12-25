@@ -17,6 +17,9 @@ const PIE: f32 = 56.0;
 /// Con menos ancho que esto, lo que iba en dos columnas va en una.
 pub const ANGOSTA: f32 = 860.0;
 
+/// Una fila más ancha que esto cuesta seguirla con la vista de una punta a la otra.
+pub const FILA_LARGA: f32 = 1120.0;
+
 /// Las partes de una pantalla.
 #[derive(Debug, Clone, Copy)]
 pub struct Marco {
@@ -215,6 +218,9 @@ pub fn pie(ui: &mut Ui, zona: Rect, frase: &str, botones: impl FnOnce(&mut Ui)) 
     }
 }
 
+/// Hasta dónde se estira la segunda de [`dos_columnas`].
+const SEGUNDA: f32 = 600.0;
+
 /// Dos columnas o, si no entran, una debajo de la otra.
 pub fn dos_columnas(
     ui: &mut Ui,
@@ -238,7 +244,8 @@ pub fn dos_columnas(
         });
         ui.add_space(separacion);
         ui.vertical(|ui| {
-            ui.set_width(ui.available_width());
+            // En una pantalla muy ancha no se estira: quedaría cada cosa en una punta.
+            ui.set_width(ui.available_width().min(SEGUNDA));
             segunda(ui);
         });
     });

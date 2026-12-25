@@ -110,7 +110,7 @@ impl<'a> Aviso<'a> {
         } else {
             0.0
         };
-        let al_lado = interior - mitad >= 240.0;
+        let al_lado = interior - mitad >= 280.0;
         let ancho_texto = if al_lado { interior - mitad } else { interior };
 
         let titulo = parrafo(ui, &self.titulo, Letra::Fuerte, ancho_texto, 1.3);

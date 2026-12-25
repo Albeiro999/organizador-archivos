@@ -27,13 +27,15 @@ use crate::ui::{
 };
 use crate::vista::{categoria, de_subcarpeta, nombre, nombre_de, Quietos, Renglon, Vista};
 
+/// Lo que ocupa el botón de volver antes del título de una lista.
+const AIRE_DE_VOLVER: f32 = 38.0;
 /// Desde acá entran las dos columnas.
 const DOS_COLUMNAS: f32 = 720.0;
 
 /// Ancho de la columna de las carpetas. Es el mismo antes, durante y después de ordenar: los
 /// cuadraditos terminan justo donde se los vio llegar.
 pub(super) fn ancho_de_carpetas(hoja: f32) -> f32 {
-    (hoja * 0.48).clamp(360.0, 520.0)
+    (hoja * 0.5).clamp(360.0, 540.0)
 }
 
 /// Por dónde anda el teclado en una lista larga. Se entra con Tab y adentro se va con las flechas.
@@ -57,6 +59,8 @@ pub(super) struct Memoria {
     en_quietos: Option<u64>,
     /// En una ventana angosta, en qué pestaña se ve la lista en vez de las carpetas.
     en_lista: Option<u64>,
+    /// Se está dibujando con el botón de volver antes del título.
+    con_volver: bool,
     /// El renglón de la lista por el que anda el teclado.
     cursor: Option<Cursor>,
     /// La última pestaña que se mostró: al cambiar, la tira la trae a la vista.
@@ -150,7 +154,10 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
         _ => textos::carpeta(p),
     };
     // En una ventana baja con la letra grande, lo que importa es que se vean las carpetas.
-    let baja = lugar.hoja.height() < 300.0;
+    let en_lista = v.ordenar.en_lista == Some(p.id)
+        && lugar.hoja.width() < DOS_COLUMNAS
+        && p.ver == Ver::Ordenada;
+    let baja = lugar.hoja.height() < if en_lista { 400.0 } else { 300.0 };
     let vista = p.vista().filter(|_| p.estado == Estado::Lista);
     let hay = vista.is_some_and(|x| !x.is_empty()) && advertencia.is_none();
 
@@ -161,8 +168,10 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
     if baja && hay && suya.is_none() {
         titulo.bajada.clear();
     }
+    // Mirando una lista, cómo ordenar se elige al volver: acá taparía todos los archivos.
+    let sin_opciones = en_lista && lugar.hoja.height() < 300.0;
     let fin = cabecera(ui, zona, &titulo, |ui| {
-        if hay && suya.is_none() {
+        if hay && suya.is_none() && !sin_opciones {
             como_ordenar(ui, v, p, luego);
             let mut ver = p.ver;
             let opciones = [(Ver::Ahora, "Ahora"), (Ver::Ordenada, "Ordenada")];
@@ -339,26 +348,16 @@ fn columnas(
     if zona.width() < DOS_COLUMNAS {
         // No entran las dos: la lista se abre en el lugar de las carpetas.
         if v.ordenar.en_lista == Some(p.id) && suya.is_none() {
-            let dentro = zona.shrink2(vec2(20.0, 0.0)).with_max_y(zona.bottom());
-            let renglon = dentro.with_max_y(dentro.top() + 36.0);
-            en(ui, renglon, Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let volver = BotonIcono::nuevo(Icono::Izquierda, "Volver a las carpetas");
-                if ui.add(volver).clicked() {
-                    v.ordenar.en_lista = None;
-                }
-                ui.add(Texto::nuevo("Volver a las carpetas").suave());
-            });
-            derecha(
-                ui,
-                v,
-                m,
-                p,
-                x,
-                suya,
-                dentro.with_min_y(renglon.bottom() + 6.0),
-                luego,
-            );
+            // Al lado del título: en un renglón propio se llevaba el lugar de un archivo.
+            let dentro = zona.shrink2(vec2(20.0, 0.0));
+            let boton = Rect::from_min_size(dentro.min - vec2(6.0, 0.0), vec2(36.0, 36.0));
+            let volver = BotonIcono::nuevo(Icono::Izquierda, "Volver a las carpetas");
+            if ui.place(boton, volver).clicked() {
+                v.ordenar.en_lista = None;
+            }
+            v.ordenar.con_volver = true;
+            derecha(ui, v, m, p, x, suya, dentro, luego);
+            v.ordenar.con_volver = false;
         } else {
             carpetas(ui, v, p, x, suya, zona, false, luego);
         }
@@ -604,10 +603,14 @@ fn archivos(
         Some(g) => (g.nombre.clone(), tamano(g.tamano)),
         None => Default::default(),
     };
+    let volver = v.ordenar.con_volver;
     extremos(
         ui,
-        26.0,
+        if volver { 36.0 } else { 26.0 },
         |ui| {
+            if volver {
+                ui.add_space(AIRE_DE_VOLVER);
+            }
             ui.spacing_mut().item_spacing.x = 10.0;
             if !buscando {
                 let (van, de) = if todos {
@@ -930,7 +933,18 @@ pub(super) fn renglones_quietos(q: &[Quietos]) -> Vec<Quieto> {
 }
 
 fn quietos(ui: &mut Ui, v: &mut Pantallas, p: &Pestana, x: &Arc<Vista>, luego: &Luego) {
-    ui.add(Texto::subtitulo("Se quedan donde están"));
+    let volver = v.ordenar.con_volver;
+    extremos(
+        ui,
+        if volver { 36.0 } else { 26.0 },
+        |ui| {
+            if volver {
+                ui.add_space(AIRE_DE_VOLVER);
+            }
+            ui.add(Texto::subtitulo("Se quedan donde están").una_linea());
+        },
+        |_| {},
+    );
     ui.add_space(8.0);
     let renglones = v.ordenar.quietos(x);
     lista_de_quietos(

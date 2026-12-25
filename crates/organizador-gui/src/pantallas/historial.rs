@@ -1,11 +1,15 @@
 //! Todo lo que se ordenó: buscar dónde quedó algo y deshacer.
 
-use eframe::egui::{Align, Frame, Layout, Margin, Rect, ScrollArea, Ui, Vec2};
+use eframe::egui::{
+    Align, Frame, Layout, Margin, Rect, ScrollArea, TextWrapMode, Ui, UiBuilder, Vec2,
+};
 use organizador_core::categorias::CARPETAS;
 use organizador_core::historial::Resumen;
 use organizador_core::textos::{miles, plural};
 
-use super::lugar::{chica, columna, dos_renglones, en, extremos, fuerte, linea, marco, margen};
+use super::lugar::{
+    chica, columna, dos_renglones, en, extremos, fuerte, linea, marco, margen, FILA_LARGA,
+};
 use super::{Luego, Pantallas};
 use crate::formato::{leer_momento, momento};
 use crate::modelo::historial::{Hallado, LIMITE};
@@ -152,8 +156,18 @@ fn un_hallado(ui: &mut Ui, m: &Modelo, v: &Pantallas, x: &Hallado, luego: &Luego
 
 fn operaciones(ui: &mut Ui, m: &Modelo, v: &Pantallas, filas: &[Resumen], luego: &Luego) {
     ui.add_space(29.0);
+    let ancho = ui.available_width().min(FILA_LARGA);
+    let titulo = ui.available_rect_before_wrap();
+    let titulo = titulo.with_max_x(titulo.left() + ancho);
+    let titulo = titulo.with_max_y(titulo.top() + 36.0);
+    ui.advance_cursor_after_rect(titulo);
+    let mut arriba = ui.new_child(
+        UiBuilder::new()
+            .max_rect(titulo)
+            .layout(super::lugar::abajo()),
+    );
     extremos(
-        ui,
+        &mut arriba,
         36.0,
         |ui| {
             ui.add(Texto::subtitulo("Todo lo que se ordenó"));
@@ -190,7 +204,7 @@ fn operaciones(ui: &mut Ui, m: &Modelo, v: &Pantallas, filas: &[Resumen], luego:
             .id_salt("operaciones")
             .auto_shrink(false)
             .show_rows(ui, FILA, filas.len(), |ui, rango| {
-                ui.set_max_width(zona.width());
+                ui.set_max_width(ancho);
                 for r in &filas[rango] {
                     ui.push_id(&r.id, |ui| una_operacion(ui, m, v, r, luego));
                 }
@@ -251,7 +265,9 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
                 }
             });
             if con_nota {
-                columna(ui, 150.0, |ui| {
+                columna(ui, 158.0, |ui| {
+                    ui.set_max_width(ui.available_width() - 10.0);
+                    ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
                     ui.add(chica(t.nota.as_str()));
                 });
             }

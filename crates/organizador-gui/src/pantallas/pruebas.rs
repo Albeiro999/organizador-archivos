@@ -662,6 +662,36 @@ fn el_riel_entra_en_la_ventana_mas_chica() {
     }
 }
 
+/// Al abrir una carpeta en la ventana más chica se llega a ver algún archivo entero, y desde
+/// ahí se vuelve.
+#[test]
+fn en_la_ventana_mas_chica_se_ven_los_archivos() {
+    for letra in [Letra::Normal, Letra::Grande, Letra::MasGrande] {
+        let mut b = Banco::nuevo();
+        let d = b.carpeta("Downloads", &["a.jpg", "b.jpg", "c.mp3"]);
+        let mut x = Mesa::nueva(b, 720.0, 480.0);
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        x.m().abrir_varias(vec![d]);
+        x.esperar("3 archivos sueltos");
+        x.0.get_by_label_contains("Imágenes, 2 archivos").click();
+        x.quieta();
+        let archivo = x
+            .nodos()
+            .into_iter()
+            .find(|n| n.0.starts_with("a.jpg"))
+            .unwrap()
+            .1;
+        let boton = x.boton("Ordenar 3 archivos").rect();
+        assert!(
+            archivo.bottom() < boton.top(),
+            "{archivo:?} queda tapado por {boton:?}, {letra:?}"
+        );
+        x.todo_en_su_lugar(&format!("la lista angosta, {letra:?}"));
+        x.tocar("Volver a las carpetas");
+        assert!(x.dice("Música, 1 archivo"), "{letra:?}");
+    }
+}
+
 /// Los diálogos entran en la ventana más chica, y donde hay lugar para verlos enteros no se
 /// encima nada.
 #[test]

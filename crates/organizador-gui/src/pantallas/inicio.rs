@@ -63,7 +63,9 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, hoja: Rect, lu
         botones(ui, v, m.conocidas().is_empty(), &con_algo, luego);
         if let Some(nueva) = m.version_nueva() {
             ui.add_space(34.0);
-            let r = ui.add(Enlace::nuevo(format!("Ya salió la versión {nueva}")));
+            let r = ui.add(Enlace::nuevo(format!(
+                "Ya se puede bajar la versión {nueva}"
+            )));
             if r.clicked() {
                 luego.hacer(|m| m.abrir_enlace(&novedades::pagina()));
             }

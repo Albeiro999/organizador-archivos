@@ -436,12 +436,9 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     }
     if e.cambiados > 0 {
         parrafos.push(format!(
-            "{} desde que se {}. {} como {} ahora.",
-            segun(
-                e.cambiados,
-                "1 cambió",
-                &format!("{} cambiaron", miles(e.cambiados))
-            ),
+            "{} {} desde que se {}. {} como {} ahora.",
+            archivos(e.cambiados),
+            segun(e.cambiados, "cambió", "cambiaron"),
             segun(e.cambiados, "ordenó", "ordenaron"),
             segun(e.cambiados, "Vuelve", "Vuelven"),
             segun(e.cambiados, "está", "están")
@@ -450,7 +447,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     if e.no_estan > 0 {
         parrafos.push(format!(
             "{} ya no {} donde se {}: {} a mano. {} no {}.",
-            miles(e.no_estan),
+            archivos(e.no_estan),
             segun(e.no_estan, "está", "están"),
             segun(e.no_estan, "guardó", "guardaron"),
             segun(
@@ -465,7 +462,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     if e.ocupados > 0 {
         parrafos.push(format!(
             "{} no {} volver con su nombre: en su lugar ya hay {}.",
-            miles(e.ocupados),
+            archivos(e.ocupados),
             segun(e.ocupados, "puede", "pueden"),
             segun(e.ocupados, "otro archivo", "otros archivos")
         ));
@@ -987,9 +984,9 @@ mod tests {
             todos.lines().take(6).collect::<Vec<_>>(),
             [
                 "Vuelve 1 archivo a su lugar.",
-                "1 cambió desde que se ordenó. Vuelve como está ahora.",
-                "1 ya no está donde se guardó: se movió o se borró a mano. Ese no vuelve.",
-                "1 no puede volver con su nombre: en su lugar ya hay otro archivo.",
+                "1 archivo cambió desde que se ordenó. Vuelve como está ahora.",
+                "1 archivo ya no está donde se guardó: se movió o se borró a mano. Ese no vuelve.",
+                "1 archivo no puede volver con su nombre: en su lugar ya hay otro archivo.",
                 "Deshacer y devolver ese con otro nombre",
                 "También se deshace 1 cosa que se hizo después, porque movió algunos de los \
                  mismos archivos.",

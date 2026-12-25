@@ -10,7 +10,7 @@ use organizador_core::textos::plural;
 
 use super::aparte::Aparte;
 use super::carteles::barra;
-use super::lugar::{abajo, cabecera, chica, en, extremos, linea, marco, margen, pie};
+use super::lugar::{abajo, cabecera, chica, en, extremos, linea, marco, margen, pie, FILA_LARGA};
 use super::{Luego, Pantallas, Para};
 use crate::formato::{dia, fecha_de_archivo, tamano};
 use crate::modelo::copias::{Etapa, Resultado};
@@ -197,7 +197,7 @@ fn grupos(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, r: &Resultado, zona: Rect,
             .id_salt("repetidos")
             .auto_shrink(false)
             .show_viewport(ui, |ui, visto| {
-                let ancho = ui.available_width() - 24.0;
+                let ancho = (ui.available_width() - 24.0).min(FILA_LARGA);
                 ui.set_height(total + 20.0);
                 let origen = ui.min_rect().min;
                 let primero = desde.partition_point(|d| *d <= visto.top()).max(1) - 1;
