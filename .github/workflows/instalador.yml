@@ -6,7 +6,7 @@ on:
   push:
     branches: [v2-trabajo, v2-rev-instalador]
   pull_request:
-    paths: ["empaquetado/**", ".github/workflows/instalador.yml", "Cargo.lock"]
+    paths: ["empaquetado/**", ".github/workflows/instalador.yml", ".cargo/**", "about.toml", "Cargo.*", "crates/*/build.rs"]
   workflow_dispatch:
   workflow_call:
 
