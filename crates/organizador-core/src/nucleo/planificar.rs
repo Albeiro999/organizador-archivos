@@ -334,6 +334,10 @@ impl Recolector<'_> {
             }
         } else if !entrar {
             return None;
+        } else if let Some(m) = protegidos::motivo_por_nombre(nombre, v) {
+            // Una página guardada o un DVD, más adentro.
+            self.omitir(ruta, m, true);
+            return None;
         }
         self.visitar(&ruta, nivel + 1, true, false)
     }
@@ -554,12 +558,11 @@ pub fn planificar_con(
     plan.avisos = std::mem::take(&mut r.avisos);
     if !lugares::es_conocida(&plan.raiz, &conocidos) {
         let nivel = &r.primer_nivel;
+        let nombre = plan.raiz.file_name().unwrap_or_default();
         plan.parece = protegidos::parece(
-            nivel
-                .carpetas
-                .keys()
-                .chain(&nivel.archivos)
-                .map(String::as_str),
+            &nombre.to_string_lossy(),
+            nivel.carpetas.keys().map(String::as_str),
+            nivel.archivos.iter().map(String::as_str),
         );
     }
     let mut armador = Armador {
