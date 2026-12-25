@@ -10,8 +10,9 @@ pub fn disponible() -> bool {
 
 /// Manda un archivo a la Papelera. Donde no hay (un pendrive, la red, o si la persona la
 /// desactivó) falla con [`io::ErrorKind::Unsupported`] y lo deja en su lugar. Si es más grande
-/// que la Papelera, Windows pregunta si lo borra: con un «No», también queda en su lugar.
-pub fn mandar(ruta: &Path) -> io::Result<()> {
+/// que la Papelera, Windows pregunta si lo borra: con un «No», también queda en su lugar; con
+/// un «Sí», lo borra y esto devuelve `false`.
+pub fn mandar(ruta: &Path) -> io::Result<bool> {
     interno::mandar(ruta)
 }
 
@@ -55,9 +56,11 @@ mod interno {
         sin_papelera: Cell<bool>,
         /// Cómo le fue con el archivo.
         resultado: Cell<Option<HRESULT>>,
+        /// Quedó en la Papelera.
+        guardado: Cell<bool>,
     }
 
-    pub fn mandar(ruta: &Path) -> io::Result<()> {
+    pub fn mandar(ruta: &Path) -> io::Result<bool> {
         let _com = Com::iniciar();
         let ruta = sin_prefijo(&std::path::absolute(ruta)?);
         // Sin el prefijo, Windows le saca a un nombre el punto o el espacio del final: se iría
@@ -80,7 +83,7 @@ mod interno {
         if ruta.symlink_metadata().is_ok() {
             return Err(io::Error::other("Windows no lo movió"));
         }
-        Ok(())
+        Ok(novedades.guardado.get())
     }
 
     fn pedir(ruta: &Path, novedades: &Rc<Novedades>) -> Result<()> {
@@ -116,9 +119,10 @@ mod interno {
             _: u32,
             _: Ref<IShellItem>,
             hrdelete: HRESULT,
-            _: Ref<IShellItem>,
+            en_la_papelera: Ref<IShellItem>,
         ) -> Result<()> {
             self.0.resultado.set(Some(hrdelete));
+            self.0.guardado.set(en_la_papelera.is_some());
             Ok(())
         }
 
@@ -217,7 +221,7 @@ mod interno {
     use std::io;
     use std::path::Path;
 
-    pub fn mandar(_: &Path) -> io::Result<()> {
+    pub fn mandar(_: &Path) -> io::Result<bool> {
         Err(io::ErrorKind::Unsupported.into())
     }
 }
@@ -255,7 +259,7 @@ mod tests {
         let ruta = t.path().join("a, b & ñandú (1).txt");
         let contenido = format!("prueba de la Papelera {}", t.path().display());
         fs::write(&ruta, &contenido).unwrap();
-        mandar(&ruta).unwrap();
+        assert!(mandar(&ruta).unwrap());
         assert!(!ruta.exists());
         assert!(en_la_papelera(&ruta)
             .iter()
@@ -294,7 +298,7 @@ mod tests {
             fs::create_dir(t.path().join(carpeta)).unwrap();
             fs::write(&pagina, "<html></html>").unwrap();
             fs::write(&foto, "la única").unwrap();
-            mandar(&pagina).unwrap();
+            assert!(mandar(&pagina).unwrap());
             assert!(!pagina.exists());
             assert_eq!(fs::read(&foto).unwrap(), "la única".as_bytes());
         }
