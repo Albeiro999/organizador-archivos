@@ -471,7 +471,8 @@ impl<'a> Conocidos<'a> {
                 return true;
             }
             // Se llama igual pero cambió: o lo editaron antes de sacarlo, o es otro que se
-            // bajó después.
+            // bajó después. Si se bajó a los pocos segundos de irse el anterior, Windows le
+            // pone la fecha de creación de aquel y queda suelto: ante la duda, no se toca.
             if ya_no_esta(g) && creado_ms(&self.raiz.join(n)).is_some_and(|c| c <= g.cuando_ms) {
                 return true;
             }
