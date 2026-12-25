@@ -24,13 +24,14 @@ mod interno {
     use std::rc::Rc;
 
     use windows::core::{implement, Ref, Result, HRESULT, HSTRING, PCWSTR};
-    use windows::Win32::Foundation::E_ABORT;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, E_ABORT};
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{
         FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
-        IShellItem, SHCreateItemFromParsingName, COPYENGINE_E_CANCELLED,
-        COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE,
-        FOF_NO_CONNECTED_ELEMENTS, FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+        IShellItem, SHCreateItemFromParsingName, COPYENGINE_E_ACCESS_DENIED_SRC,
+        COPYENGINE_E_CANCELLED, COPYENGINE_E_SHARING_VIOLATION_SRC, COPYENGINE_E_USER_CANCELLED,
+        FILEOPERATION_FLAGS, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE, FOF_NO_CONNECTED_ELEMENTS,
+        FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
     };
 
     use super::super::win::{comprobar, sin_prefijo, Com};
@@ -70,7 +71,12 @@ mod interno {
         }
         let novedades = Rc::new(Novedades::default());
         let hecho = pedir(&ruta, &novedades);
-        let resultado = novedades.resultado.get().map_or(0, |r| r.0);
+        // Para lo más común, el Explorador tiene códigos propios.
+        let resultado = match novedades.resultado.get().unwrap_or_default() {
+            COPYENGINE_E_SHARING_VIOLATION_SRC => ERROR_SHARING_VIOLATION.to_hresult().0,
+            COPYENGINE_E_ACCESS_DENIED_SRC => ERROR_ACCESS_DENIED.to_hresult().0,
+            r => r.0,
+        };
         if novedades.sin_papelera.get() || DIJO_QUE_NO.contains(&resultado) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -229,6 +235,7 @@ mod interno {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use crate::archivos::en_uso;
     use crate::escritorio::win::es_wine;
     use std::fs;
     use std::path::PathBuf;
@@ -337,7 +344,8 @@ mod tests {
             .open(&ruta)
             .unwrap();
         let e = mandar(&ruta).unwrap_err();
-        assert_eq!(fs::read(&ruta).unwrap(), b"abierto", "{e}");
+        assert!(en_uso(&e), "{e}");
+        assert_eq!(fs::read(&ruta).unwrap(), b"abierto");
         drop(abierto);
         mandar(&ruta).unwrap();
     }

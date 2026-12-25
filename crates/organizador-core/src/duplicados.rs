@@ -17,6 +17,7 @@ use organizador_sistema::archivos::{atributos, identidad, Identidad};
 use crate::categorias::{categoria_de, separar_extension, COPIAS};
 use crate::error::{Error, Resultado};
 use crate::grupos::{Grupo, Miembro};
+use crate::historial::{listar, TipoOperacion};
 use crate::lugares;
 use crate::nucleo::{
     a_texto, es_anio, es_mes, largo, nombres_de_destino, norm, propios, raiz_disponible,
@@ -837,6 +838,15 @@ pub fn planes(raices: &[PathBuf], grupos: &[Repetido], sobran: &[&Copia]) -> Res
 
     let sobran: HashSet<&Path> = sobran.iter().map(|c| c.ruta.as_path()).collect();
     let mut ocupados = Ocupados::default();
+    // Una que se apartó antes y ya no está puede volver de la Papelera. Si otra usara su nombre,
+    // al restaurarla la pisaría, y al deshacer volvería la que no es.
+    for r in listar()?.iter().filter(|r| !r.deshecha) {
+        for m in r.movimientos.iter().map(|m| Path::new(&m.destino)) {
+            if r.tipo == TipoOperacion::Copias && planes.iter().any(|p| m.starts_with(&p.raiz)) {
+                ocupados.ocupar(m);
+            }
+        }
+    }
     for g in grupos {
         let (apartar, quedan): (Vec<&Copia>, Vec<&Copia>) = g
             .copias

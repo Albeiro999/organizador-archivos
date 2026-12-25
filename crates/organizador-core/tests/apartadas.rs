@@ -87,7 +87,14 @@ fn se_mandan_las_que_tienen_otra_igual() {
 /// Pase lo que pase con la otra, nunca se manda la última.
 #[test]
 fn la_ultima_se_queda() {
-    for que in ["borrada", "distinta", "del mismo largo", "el mismo archivo"] {
+    for que in [
+        "borrada",
+        "distinta",
+        "del mismo largo",
+        "el mismo archivo",
+        #[cfg(unix)]
+        "un enlace",
+    ] {
         let env = Entorno::nuevo();
         let c = env.carpeta();
         crear(&c.join("Casa/a.pdf"), "igual", None);
@@ -101,6 +108,8 @@ fn la_ultima_se_queda() {
             "distinta" => fs::write(&otra, "otra cosa").unwrap(),
             "del mismo largo" => fs::write(&otra, "iguaL").unwrap(),
             "el mismo archivo" => fs::hard_link(&v[0].ruta, &otra).unwrap(),
+            #[cfg(unix)]
+            "un enlace" => std::os::unix::fs::symlink(&v[0].ruta, &otra).unwrap(),
             _ => {}
         }
         // Aunque se la vuelva a leer.
@@ -210,20 +219,34 @@ fn se_sigue_a_la_que_se_conservo() {
     assert_eq!(archivos(&c), ["Casa/c.pdf"]);
 }
 
-/// Se mandó, se volvió a bajar y se apartó de nuevo: es un archivo solo, con dos anotaciones.
+/// Desde la Papelera se puede volver: el nombre de la que se mandó no lo usa otra.
 #[test]
-fn cada_una_figura_una_vez() {
+fn la_que_se_mando_no_se_confunde_con_otra() {
     let env = Entorno::nuevo();
     let c = env.carpeta();
     crear(&c.join("Casa/a.pdf"), "igual", Some(ts(2020, 1, 1)));
+    let mut ids = Vec::new();
     for _ in 0..2 {
+        // Bajada de nuevo, con la misma fecha.
         crear(&c.join("a.pdf"), "igual", Some(ts(2024, 1, 1)));
-        apartar(&c);
+        ids.extend(apartar(&c));
         let v = pendientes().unwrap();
         assert_eq!(v.len(), 1);
         let e = enviar_con(&v, &|r| fs::remove_file(r).map(|()| true));
         assert_eq!((e.enviadas, e.quedaron.len()), (1, 0));
     }
+    crear(&c.join("Casa/b.pdf"), "otra cosa", Some(ts(2020, 1, 1)));
+    crear(&c.join("Bajadas/a.pdf"), "otra cosa", Some(ts(2023, 1, 1)));
+    let otra = apartar(&c);
+    let mut s = Seguimiento {
+        avance: &mut |_, _| {},
+        detener: &|| false,
+    };
+    let d = ctl::deshacer_ids(&ids, OpcionesDeshacer::default(), &mut s).unwrap();
+    assert_eq!((d.restaurados, d.no_encontrados.len()), (0, 2));
+    let d = ctl::deshacer_ids(&otra, OpcionesDeshacer::default(), &mut s).unwrap();
+    assert_eq!((d.restaurados, d.cambiados), (1, 0));
+    assert_eq!(archivos(&c), ["Bajadas/a.pdf", "Casa/a.pdf", "Casa/b.pdf"]);
 }
 
 #[test]

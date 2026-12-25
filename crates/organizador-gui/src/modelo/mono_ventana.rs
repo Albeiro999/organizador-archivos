@@ -196,8 +196,15 @@ fn una_vuelta(semilla: u64) {
         x.step();
         std::thread::sleep(Duration::from_millis(2));
     }
+    // Lo que se mandó a la Papelera tiene que tener otro igual en las carpetas.
+    let mut estan = textos();
+    let papelera = x.state_mut().1.sistema.papelera.lock().unwrap().clone();
+    let el_ultimo = papelera.iter().find(|t| !estan.contains(t));
+    assert_eq!(el_ultimo, None, "\n{}", hecho.join("\n"));
+    estan.extend(papelera);
+    estan.sort();
     hay.sort();
-    assert_eq!(textos(), hay, "\n{}", hecho.join("\n"));
+    assert_eq!(estan, hay, "\n{}", hecho.join("\n"));
     let m = x.state_mut().1.m();
     let mal = m
         .carteles()

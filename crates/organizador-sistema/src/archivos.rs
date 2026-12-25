@@ -411,6 +411,24 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn lo_abierto_quieto_no_se_toca() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a.txt"), t.path().join("b.txt"));
+        fs::write(&a, "igual").unwrap();
+        let abierto = abrir_quieto(&a).unwrap();
+        assert!(en_uso(&fs::write(&a, "otra cosa").unwrap_err()));
+        assert!(en_uso(&fs::remove_file(&a).unwrap_err()));
+        assert!(en_uso(&mover_sin_pisar(&a, &b).unwrap_err()));
+        assert_eq!(fs::read_to_string(&a).unwrap(), "igual");
+        drop(abierto);
+        let escribiendo = fs::File::options().append(true).open(&a).unwrap();
+        assert!(en_uso(&abrir_quieto(&a).unwrap_err()));
+        drop(escribiendo);
+        mover_sin_pisar(&a, &b).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn rutas_extendidas_en_windows() {
         let f = |s: &str| ruta_extendida(Path::new(s)).to_string_lossy().into_owned();
         assert_eq!(f(r"C:\a\b.txt"), r"\\?\C:\a\b.txt");
