@@ -13,6 +13,9 @@ use organizador_core::nucleo::{Modo, Movimiento, Plan};
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::sin_tildes;
 
+/// Cómo se nombra a lo que no se mueve.
+pub const SE_QUEDAN: &str = "Se quedan donde están";
+
 /// Una carpeta de destino.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grupo {
@@ -35,6 +38,8 @@ pub enum Renglon {
     Titulo(String, usize),
     /// Un archivo del plan.
     Archivo(u32),
+    /// Al buscar, uno que se queda: su posición en `plan.omitidos`.
+    Quieto(u32),
 }
 
 /// Lo que se queda en su lugar por el mismo motivo.
@@ -61,6 +66,8 @@ pub struct Vista {
     pub quietos: Vec<Quietos>,
     /// Nombre de cada archivo, en minúsculas y sin tildes.
     claves: Vec<String>,
+    /// Lo mismo de los que se quedan, en orden alfabético y con su posición en `plan.omitidos`.
+    claves_quietas: Vec<(u32, String)>,
     /// De cada archivo, su grupo.
     de_grupo: Vec<u32>,
 }
@@ -150,6 +157,12 @@ impl Vista {
             }
         }
         quietos.sort_by_key(|q| Reverse(q.rutas.len()));
+        let mut claves_quietas: Vec<(u32, String)> = (0..)
+            .zip(&plan.omitidos)
+            .filter(|(_, o)| !o.motivo.discreto())
+            .map(|(i, o)| (i, sin_tildes(nombre_de(&o.ruta))))
+            .collect();
+        claves_quietas.sort_by_cached_key(|(_, clave)| como_se_cuenta(clave));
         Vista {
             tamano: plan.tamano(),
             carpetas: plan.carpetas(),
@@ -157,6 +170,7 @@ impl Vista {
             grupos,
             quietos,
             claves,
+            claves_quietas,
             de_grupo,
         }
     }
@@ -203,20 +217,27 @@ impl Vista {
     }
 
     /// Renglones de los archivos cuyo nombre tiene todas las palabras de `texto`, agrupados
-    /// por carpeta de destino.
+    /// por carpeta de destino. Al final van los que se quedan: quien busca uno que no está en
+    /// ninguna carpeta quiere saber qué pasó con él.
     pub fn buscar(&self, texto: &str) -> Vec<Renglon> {
         let t = sin_tildes(texto);
         let palabras: Vec<&str> = t.split_whitespace().collect();
-        let coincide = |i: &u32| {
-            let clave = &self.claves[*i as usize];
-            palabras.iter().all(|p| clave.contains(p))
-        };
+        let coincide = |clave: &String| palabras.iter().all(|p| clave.contains(p));
         let hallados: Vec<u32> = self
             .grupos
             .iter()
-            .flat_map(|g| g.archivos.iter().copied().filter(coincide))
+            .flat_map(|g| g.archivos.iter().copied())
+            .filter(|i| coincide(&self.claves[*i as usize]))
             .collect();
-        self.con_titulos(&hallados, |i| self.grupos[self.grupo_de(i)].nombre.clone())
+        let mut salida =
+            self.con_titulos(&hallados, |i| self.grupos[self.grupo_de(i)].nombre.clone());
+        let quietos = self.claves_quietas.iter().filter(|(_, c)| coincide(c));
+        let quietos: Vec<Renglon> = quietos.map(|(i, _)| Renglon::Quieto(*i)).collect();
+        if !quietos.is_empty() {
+            salida.push(Renglon::Titulo(SE_QUEDAN.into(), quietos.len()));
+            salida.extend(quietos);
+        }
+        salida
     }
 
     /// Todos, en orden alfabético y sin encabezados: así está la carpeta ahora.
@@ -402,6 +423,10 @@ mod tests {
             .map(|r| match r {
                 Renglon::Titulo(t, n) => format!("[{t} {n}]"),
                 Renglon::Archivo(i) => nombre(v.movimiento(*i)).to_string(),
+                Renglon::Quieto(i) => {
+                    let o = &v.plan.omitidos[*i as usize];
+                    format!("{} ({:?})", nombre_de(&o.ruta), o.motivo)
+                }
             })
             .collect()
     }

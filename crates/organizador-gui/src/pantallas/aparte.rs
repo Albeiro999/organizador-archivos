@@ -23,7 +23,7 @@ use crate::ui::{
     flechas, Boton, BotonIcono, Campo, Casilla, Desplegable, Dialogo, Icono, ItemMenu, Letra,
     Nombre, OpcionCarpeta, Pasos, Respuesta, Segmentos, Texto,
 };
-use crate::vista::{nombre, nombre_de, Quietos};
+use crate::vista::{nombre, nombre_de, Quietos, SE_QUEDAN};
 
 /// Una ventana abierta encima, con lo que la persona lleva elegido en ella.
 pub(super) enum Aparte {
@@ -54,6 +54,8 @@ pub(super) enum Aparte {
     },
     /// Qué archivos se quedaron donde estaban.
     Quietos {
+        /// Ya se ordenó. Si no, desde acá se pueden volver a mover.
+        ordenada: bool,
         raiz: PathBuf,
         quietos: Vec<Quietos>,
         renglones: Vec<Quieto>,
@@ -119,11 +121,19 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego)
         Aparte::Problemas { problemas, texto } => lista_de_problemas(ui, problemas, texto, luego),
         Aparte::Apartadas => apartadas(ui, m, luego),
         Aparte::Quietos {
+            ordenada,
             raiz,
             quietos,
             renglones,
         } => {
-            let r = Dialogo::nuevo("Se quedaron donde estaban", "Abrir la carpeta")
+            let titulo = if *ordenada {
+                "Se quedaron donde estaban"
+            } else {
+                SE_QUEDAN
+            };
+            let mover = m.pestana().filter(|_| !*ordenada).map(|p| (p, luego));
+            let mut pidio = false;
+            let r = Dialogo::nuevo(titulo, "Abrir la carpeta")
                 .cancelar("Cerrar")
                 .ancho(560.0)
                 .mostrar_con(ui.ctx(), "quietos", |ui| {
@@ -131,14 +141,15 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego)
                     let alto = alto_comodo(ui, 380.0);
                     ui.allocate_ui(vec2(ui.available_width(), alto), |ui| {
                         ui.set_height(alto);
-                        lista_de_quietos(ui, "quietos", quietos, renglones, raiz, None);
+                        pidio = lista_de_quietos(ui, "quietos", quietos, renglones, raiz, mover);
                     });
                 });
             if r == Some(Respuesta::Confirmar) {
                 let raiz = raiz.clone();
                 luego.hacer(move |m| m.abrir_afuera(&raiz));
             }
-            r.is_none()
+            // Si se mueve alguno, atrás ya se ve cómo quedaría.
+            r.is_none() && !pidio
         }
     };
     if sigue {

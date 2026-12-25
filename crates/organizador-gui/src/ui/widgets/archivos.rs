@@ -13,7 +13,7 @@ use organizador_core::textos::miles;
 
 use super::base::{apretable, blanco, pintar_renglon, renglon, toque, transicion, RAPIDO};
 use super::bloques::pintar_cuadro;
-use super::botones::BotonIcono;
+use super::botones::{Boton, BotonIcono};
 use super::controles::{pintar_casilla, Marca};
 use super::menus::{esta_abierto, menu, menu_derecho};
 use super::texto::{alto_de, cortar_al_final, cortar_en_el_medio};
@@ -471,6 +471,7 @@ pub struct FilaArchivo<'a> {
     detalle: Cow<'a, str>,
     miniatura: Miniatura<'a>,
     marcada: Option<bool>,
+    accion: Option<Boton<'a>>,
     ultima: bool,
     con_tab: bool,
 }
@@ -481,6 +482,8 @@ pub struct RespuestaFila {
     pub fila: Response,
     /// La casilla, si tiene.
     pub casilla: Option<Response>,
+    /// El botón, si tiene.
+    pub accion: Option<Response>,
     /// El botón de más opciones, si tiene.
     pub opciones: Option<Response>,
 }
@@ -498,6 +501,7 @@ impl<'a> FilaArchivo<'a> {
             detalle: detalle.into(),
             miniatura,
             marcada: None,
+            accion: None,
             ultima: false,
             con_tab: true,
         }
@@ -506,6 +510,12 @@ impl<'a> FilaArchivo<'a> {
     /// Con casilla. La fila no la cambia: hay que mirar [`RespuestaFila::casilla`].
     pub fn marcada(mut self, marcada: bool) -> Self {
         self.marcada = Some(marcada);
+        self
+    }
+
+    /// Con un botón a la derecha, antes del de más opciones.
+    pub fn accion(mut self, boton: Boton<'a>) -> Self {
+        self.accion = Some(boton);
         self
     }
 
@@ -565,9 +575,22 @@ impl<'a> FilaArchivo<'a> {
 
         let mut fin = rect.right();
         let mut opciones = None;
-        if let Some(contenido) = contenido {
-            let zona = Rect::from_center_size(pos2(rect.right() - 16.0, centro), Vec2::splat(32.0));
+        let zona = Rect::from_center_size(pos2(rect.right() - 16.0, centro), Vec2::splat(32.0));
+        if contenido.is_some() {
             fin = zona.left() - 4.0;
+        }
+        let accion = self.accion.map(|boton| {
+            let lugar = Rect::from_x_y_ranges(x..=fin, rect.top()..=rect.bottom() - 1.0);
+            let mut hijo = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(lugar)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            let r = hijo.add(boton.chico().con_tab(self.con_tab));
+            fin = r.rect.left() - AIRE;
+            r
+        });
+        if let Some(contenido) = contenido {
             let recuerdo = fila.id.with("opciones");
             let en_uso = ui.data(|d| d.get_temp(recuerdo)).unwrap_or(false);
             let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(zona));
@@ -644,6 +667,7 @@ impl<'a> FilaArchivo<'a> {
         RespuestaFila {
             fila,
             casilla,
+            accion,
             opciones,
         }
     }

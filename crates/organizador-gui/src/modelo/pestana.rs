@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use organizador_core::categorias::separar_extension;
-use organizador_core::nucleo::{Plan, Reacomodar, Subcarpeta};
+use organizador_core::nucleo::{excluye, Plan, Reacomodar, Subcarpeta};
 use organizador_core::protegidos::Motivo;
 
 use super::hecho::Hecho;
@@ -244,6 +244,12 @@ impl Pestana {
         self.elegidas
             .get(&v.movimiento(i).origen)
             .map(String::as_str)
+    }
+
+    /// Lo que hay escrito en «No mover nunca» que alcanza a un archivo con ese nombre.
+    pub fn no_mover_de(&self, nombre: &str) -> Vec<String> {
+        let escrito = self.preferencias.no_mover.iter();
+        escrito.filter(|p| excluye(p, nombre)).cloned().collect()
     }
 
     /// El plan, sin lo que la persona sacó. Es lo que se aplica.

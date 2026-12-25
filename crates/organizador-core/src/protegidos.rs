@@ -109,7 +109,7 @@ impl Motivo {
             Motivo::PaginaGuardada => "La página necesita la carpeta que tiene al lado.",
             Motivo::DatosDePrograma => "Otro programa espera encontrarlos ahí.",
             Motivo::Personal => "El sistema y tus programas esperan encontrarla ahí.",
-            Motivo::Excluido => "Coinciden con lo que escribiste en «No mover».",
+            Motivo::Excluido => "Lo pediste en «No mover nunca».",
             Motivo::Regla => "Lo decidiste con «Siempre así».",
             Motivo::EstePrograma => "Es el programa que estás usando.",
             Motivo::NombreOcupado => {

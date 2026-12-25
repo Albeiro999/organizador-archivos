@@ -116,13 +116,15 @@ struct Recolector<'a> {
     avisos: Vec<String>,
 }
 
+/// Si `patron`, uno de los de [`Opciones::excluir`], alcanza a un archivo con ese nombre.
+pub fn excluye(patron: &str, nombre: &str) -> bool {
+    // Primero tal cual: en `foto [1].jpg` los corchetes son parte del nombre.
+    casefold(patron) == casefold(nombre) || fnmatch(nombre, patron)
+}
+
 impl Recolector<'_> {
     fn excluido(&self, nombre: &str) -> bool {
-        // Primero tal cual: en `foto [1].jpg` los corchetes son parte del nombre.
-        self.opciones
-            .excluir
-            .iter()
-            .any(|p| casefold(p) == casefold(nombre) || fnmatch(nombre, p))
+        self.opciones.excluir.iter().any(|p| excluye(p, nombre))
     }
 
     /// Cuenta lo que se va viendo y, cada tanto, pregunta si hay que seguir.

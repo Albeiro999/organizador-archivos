@@ -10,6 +10,7 @@ use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, T
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::{Accion, Regla};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
+use organizador_core::unicode::casefold;
 
 use crate::formato::{leer_momento, momento, momento_corto, tamano};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
@@ -268,6 +269,53 @@ pub fn advertencia(m: Motivo) -> Titulo {
 pub fn quietos(q: &[Quietos]) -> String {
     let partes: Vec<String> = q.iter().map(|q| q.motivo.contar(q.rutas.len())).collect();
     format!("{}.", enumerar(&partes))
+}
+
+/// Por qué se queda uno de los que se encontraron buscando. `escrito`: lo que hay en «No mover
+/// nunca» que lo alcanza.
+pub fn se_queda(nombre: &str, motivo: Motivo, escrito: &[String]) -> String {
+    let varios = que_alcanza_a_otros(nombre, escrito);
+    let por = match motivo {
+        Motivo::Excluido if escrito.is_empty() => "va junto con otro que pediste no mover",
+        Motivo::Excluido if varios.is_empty() => "pediste no moverlo nunca",
+        Motivo::Excluido => {
+            return format!("Se queda: pediste no mover nunca los {}", enumerar(&varios))
+        }
+        Motivo::AccesoDirecto => "es un acceso directo",
+        Motivo::DescargaSinTerminar => "es una descarga sin terminar",
+        Motivo::Temporal => "es un archivo temporal",
+        Motivo::InternoDePrograma => "es una pieza de un programa",
+        Motivo::Programa => "es la carpeta de un programa",
+        Motivo::Proyecto => "es la carpeta de un proyecto",
+        Motivo::PaginaGuardada => "es una página guardada",
+        Motivo::DatosDePrograma => "es una carpeta con datos de un programa",
+        Motivo::Personal => "es una carpeta personal",
+        Motivo::Regla => "lo dice una regla tuya",
+        Motivo::EstePrograma => "es de este programa",
+        Motivo::NombreOcupado => "adonde iría ya hay otro con ese nombre",
+        Motivo::NombreRaro => "el sistema no admite su nombre",
+        Motivo::NombreLargo => "tiene un nombre demasiado largo",
+        Motivo::DelSistema => "es del sistema",
+        Motivo::Oculto => "está oculto",
+    };
+    format!("Se queda: {por}")
+}
+
+/// De lo escrito en «No mover nunca», lo que no es el nombre de este archivo: `*.iso`.
+fn que_alcanza_a_otros(nombre: &str, escrito: &[String]) -> Vec<String> {
+    let nombre = casefold(nombre);
+    let otros = escrito.iter().filter(|x| casefold(x) != nombre);
+    otros.cloned().collect()
+}
+
+/// El botón que lo vuelve a mover. Si alcanza a otros, lo dice.
+pub fn volver_a_mover(nombre: &str, escrito: &[String]) -> String {
+    let varios = que_alcanza_a_otros(nombre, escrito);
+    if varios.is_empty() {
+        "Moverlo".into()
+    } else {
+        format!("Mover los {}", enumerar(&varios))
+    }
 }
 
 /// Pregunta después de elegir una carpeta a mano.
@@ -833,6 +881,41 @@ mod tests {
     use organizador_core::nucleo::{Ensayo, Huella, Modo, Movimiento, Plan, Razon};
     use organizador_core::textos::ClaseFallo;
     use std::sync::Arc;
+
+    #[test]
+    fn por_que_se_queda_cada_uno() {
+        let dice = |n: &str, m, x: &[&str]| {
+            let x: Vec<String> = x.iter().map(|x| x.to_string()).collect();
+            (se_queda(n, m, &x), volver_a_mover(n, &x))
+        };
+        let e = Motivo::Excluido;
+        assert_eq!(
+            dice("Contrato.pdf", e, &["contrato.PDF"]),
+            (
+                "Se queda: pediste no moverlo nunca".into(),
+                "Moverlo".into()
+            )
+        );
+        assert_eq!(
+            dice("ubuntu.iso", e, &["*.iso"]),
+            (
+                "Se queda: pediste no mover nunca los *.iso".into(),
+                "Mover los *.iso".into()
+            )
+        );
+        assert_eq!(
+            dice("ubuntu.iso", e, &["ubuntu.iso", "*.iso", "ubuntu*"]).1,
+            "Mover los *.iso y ubuntu*"
+        );
+        assert_eq!(
+            dice("firma.png", e, &[]).0,
+            "Se queda: va junto con otro que pediste no mover"
+        );
+        assert_eq!(
+            dice("Juego.lnk", Motivo::AccesoDirecto, &[]).0,
+            "Se queda: es un acceso directo"
+        );
+    }
 
     #[test]
     fn lo_que_paso_con_la_papelera() {

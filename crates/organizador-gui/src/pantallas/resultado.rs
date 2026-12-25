@@ -230,6 +230,7 @@ fn bloques(
         ui.add_space(10.0);
         if ui.add(Enlace::nuevo(textos::ver_cuales(n))).clicked() {
             v.aparte = Some(Aparte::Quietos {
+                ordenada: h.is_some(),
                 raiz: p.ruta.clone(),
                 renglones: renglones_quietos(quietos),
                 quietos: quietos.to_vec(),

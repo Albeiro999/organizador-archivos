@@ -254,6 +254,75 @@ fn varias_a_la_vez_y_una_dentro_de_otra() {
 }
 
 #[test]
+fn dejar_uno_siempre_donde_esta_y_volver_atras() {
+    use crate::vista::Renglon;
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["Contrato.pdf", "a.iso", "b.iso", "c.jpg"]);
+    let otra = b.carpeta("otra", &["x.jpg"]);
+    b.arrancar();
+    b.abrir(&d);
+    let otras = ["*.iso".to_string(), "*.bak".to_string()];
+    b.m().cambiar_preferencias(|p| p.no_mover = otras.to_vec());
+    let sueltos = |m: &Modelo| m.pestana().unwrap().vista().unwrap().len();
+    let escrito = |m: &Modelo| m.pestana().unwrap().preferencias.no_mover.clone();
+    b.quieto();
+    assert_eq!(sueltos(b.m()), 2);
+
+    b.m().dejar_siempre("Contrato.pdf");
+    let c = b.m().carteles().last().unwrap().clone();
+    assert_eq!(c.texto, "Contrato.pdf no se va a mover nunca");
+    assert!(
+        c.hasta.is_some(),
+        "se va solo: también se puede desde el buscador"
+    );
+    b.quieto();
+    assert_eq!(sueltos(b.m()), 1);
+    // Desde el aviso, aunque ya se esté mirando otra carpeta. No toca lo demás.
+    b.abrir(&otra);
+    assert_eq!(b.m().carteles().len(), 1);
+    b.m().hacer(c.botones[0].1.clone());
+    b.quieto();
+    assert!(b.m().carteles().is_empty(), "el aviso ya no corresponde");
+    b.m().mostrar(Some(0));
+    assert_eq!((sueltos(b.m()), escrito(b.m())), (2, otras.to_vec()));
+
+    // Desde el buscador, que también encuentra los que se quedan.
+    b.m().dejar_siempre("Contrato.pdf");
+    b.quieto();
+    let p = b.m().pestana_mut().unwrap();
+    p.buscar("CONTRATO");
+    let r = p.renglones();
+    assert_eq!(r[0], Renglon::Titulo("Se quedan donde están".into(), 1));
+    assert!(matches!(r[1..], [Renglon::Quieto(_)]), "{r:?}");
+    let que = p.no_mover_de("contrato.PDF");
+    assert_eq!(que, ["Contrato.pdf"]);
+    b.m().volver_a_mover(&d, &que);
+    b.quieto();
+    assert!(
+        b.m().carteles().is_empty(),
+        "se volvió atrás de otra manera"
+    );
+    let r = b.m().pestana().unwrap().renglones();
+    assert!(matches!(r[..], [_, Renglon::Archivo(_)]), "{r:?}");
+
+    // «Mover también» saca lo que dejaba quieto a alguno, y nada más.
+    assert_eq!(b.m().pestana().unwrap().no_mover_de("a.iso"), ["*.iso"]);
+    b.m().mover_tambien(Motivo::Excluido);
+    b.quieto();
+    assert_eq!((sueltos(b.m()), escrito(b.m())), (4, vec!["*.bak".into()]));
+
+    // Con la carpeta cerrada no queda nada que deshacer. Y de los avisos, el último.
+    b.m().dejar_siempre("a.iso");
+    b.m().dejar_siempre("b.iso");
+    b.m().tick(Instant::now());
+    let textos: Vec<_> = b.m().carteles().iter().map(|c| c.texto.clone()).collect();
+    assert_eq!(textos, ["b.iso no se va a mover nunca"]);
+    b.m().cerrar_pestana(0);
+    b.quieto();
+    assert!(b.m().carteles().is_empty());
+}
+
+#[test]
 fn cerrar_mientras_se_mueven_archivos() {
     let mut b = Banco::nuevo();
     let nombres: Vec<String> = (0..1500).map(|i| format!("{i}.jpg")).collect();

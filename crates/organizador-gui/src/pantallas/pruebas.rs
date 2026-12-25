@@ -215,7 +215,14 @@ fn ordenar_y_volver_atras_con_el_mouse() {
     // Un doble clic no aprieta lo que queda debajo del mouse.
     let boton = x.boton("Abrir Descargas").rect().center();
     x.doble_clic(boton);
-    assert_eq!(x.0.state().1.sistema.tomar().len(), 1);
+    // Se abre desde otro hilo.
+    let mut pedidos = 0;
+    x.hasta("que se abra la carpeta", |x| {
+        pedidos += x.0.state().1.sistema.tomar().len();
+        pedidos > 0
+    });
+    x.quieta();
+    assert_eq!(pedidos + x.0.state().1.sistema.tomar().len(), 1);
     x.tocar("Deshacer");
     x.esperar("4 archivos volvieron a donde estaban");
     assert!(hay(&d, "a.jpg") && !hay(&d, "PDF"));
@@ -357,6 +364,82 @@ fn mandar_un_archivo_a_otra_carpeta() {
     x.tocar("Ordenar 3 archivos");
     x.esperar("Listo, 3 archivos");
     assert!(hay(&d, "Casa/Facturas/a.xml") && hay(&d, "Casa/Facturas/b.xml"));
+}
+
+/// Dejar uno quieto para siempre no puede parecerse a borrarlo: se avisa, se encuentra buscándolo
+/// y se vuelve atrás desde los dos lados.
+#[test]
+fn dejar_un_archivo_siempre_donde_esta() {
+    for (ancho, alto) in [(1180.0, 760.0), (720.0, 480.0)] {
+        let mut b = Banco::nuevo();
+        let d = b.carpeta(
+            "d",
+            &["Contrato.pdf", "contrato de Linux.iso", "a.jpg", "b.jpg"],
+        );
+        b.conocida("Descargas", &d);
+        let mut x = Mesa::nueva(b, ancho, alto);
+        x.m().abrir(&d);
+        x.quieta();
+        x.m()
+            .cambiar_preferencias(|p| p.no_mover = vec!["*.iso".into()]);
+        x.esperar("Ordenar 3 archivos");
+        if ancho < 800.0 {
+            x.0.get_by_label_contains("PDF, 1 archivo").click();
+            x.quieta();
+        }
+        let buscar = |x: &mut Mesa, que: &str| {
+            x.0.get_by_label_contains("Buscar un archivo").focus();
+            x.0.get_by_label_contains("Buscar un archivo")
+                .type_text(que);
+            x.quieta();
+        };
+        buscar(&mut x, "contrato");
+        x.esperar("2 archivos encontrados");
+        assert!(x.dice("Se queda: pediste no mover nunca los *.iso"));
+        // En la ventana más chica, la lista sigue más abajo de lo que se ve.
+        let entra = alto > 700.0;
+        if entra {
+            x.todo_en_su_lugar("uno que se queda por *.iso");
+        }
+
+        x.tocar("Más opciones para Contrato.pdf");
+        x.0.get_by_label_contains("Dejarlo siempre donde está")
+            .click();
+        x.esperar("Contrato.pdf no se va a mover nunca");
+        x.esperar("Ordenar 2 archivos");
+        x.esperar("Se queda: pediste no moverlo nunca");
+        assert!(x.dice("2 archivos encontrados"), "sigue estando");
+        x.tocar("Deshacer");
+        x.esperar("Ordenar 3 archivos");
+        assert!(!x.dice("no se va a mover nunca"));
+
+        // Con el teclado: de los que se quedan se llega al botón, y con las flechas a los demás.
+        x.m().dejar_siempre("Contrato.pdf");
+        x.esperar("Ordenar 2 archivos");
+        x.quieta();
+        se_recorre_con_tab(&mut x, "con dos que se quedan");
+        let ninguna = Modifiers::NONE;
+        llegar(&mut x, "Mover los *.iso: contrato de Linux.iso");
+        x.tecla(ninguna, Key::ArrowDown);
+        assert_eq!(x.foco().as_deref(), Some("Moverlo: Contrato.pdf"));
+        x.tecla(ninguna, Key::Enter);
+        x.esperar("Ordenar 3 archivos");
+        // El foco no se pierde: queda en el que se acaba de volver a incluir.
+        assert_eq!(x.foco().as_deref(), Some("Contrato.pdf"));
+        x.tecla(ninguna, Key::ArrowDown);
+        let f = x.foco();
+        assert_eq!(f.as_deref(), Some("Mover los *.iso: contrato de Linux.iso"));
+        x.tecla(ninguna, Key::Enter);
+        x.esperar("Ordenar 4 archivos");
+
+        // Uno que se saca por esta vez también lo dice.
+        x.tecla(ninguna, Key::Home);
+        x.tecla(ninguna, Key::Space);
+        x.esperar("Se queda por esta vez, ");
+        if entra {
+            x.todo_en_su_lugar("uno que se queda por esta vez");
+        }
+    }
 }
 
 /// Con Tab se pasa por todo lo que se puede usar, sin quedarse trabado, y siempre se ve dónde
