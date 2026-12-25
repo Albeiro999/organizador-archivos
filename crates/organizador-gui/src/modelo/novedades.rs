@@ -73,6 +73,7 @@ mod tests {
     fn comparar() {
         assert!(es_mas_nueva("2.0.1", "2.0.0"));
         assert!(es_mas_nueva("2.10.0", "2.9.9"));
+        assert!(es_mas_nueva("2.0.10", "2.0.9") && !es_mas_nueva("2.0.9", "2.0.10"));
         for (a, b) in [
             ("2.0.0", "2.0.0"),
             ("1.9.9", "2.0.0"),
@@ -92,8 +93,15 @@ mod tests {
         assert_eq!(interpretar(&r("v99.1.0", r#","prerelease":true"#)), None);
         assert_eq!(interpretar(&r("v0.1.0", "")), None);
         assert_eq!(interpretar(&r("v99.<b>.0", "")), None);
+        assert_eq!(interpretar(&r("v99.1.0", r#","draft":true"#)), None);
+        assert_eq!(interpretar(r#"{"tag_name":99}"#), None);
+        // Algo enorme, o anidado sin fin, no rompe nada.
+        assert_eq!(interpretar(&"[".repeat(500_000)), None);
+        assert_eq!(interpretar(&r(&"9".repeat(500_000), "")), None);
         assert_eq!(interpretar("<html>"), None);
         assert_eq!(interpretar("{}"), None);
+        // Lo que se abre es siempre la página de este proyecto, diga lo que diga la respuesta.
+        assert!(pagina().starts_with(env!("CARGO_PKG_REPOSITORY")));
         assert!(ruta().starts_with("/repos/") && ruta().ends_with("/releases/latest"));
     }
 

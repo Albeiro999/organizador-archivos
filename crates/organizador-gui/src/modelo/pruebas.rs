@@ -691,6 +691,33 @@ fn deshacer_y_cerrar_enseguida() {
     assert_eq!(todo(&d), antes, "quedó algo moviendo archivos");
 }
 
+/// Pide deshacer y enseguida ordena: no queda un pedido que no hizo nada y no lo dijo.
+#[test]
+fn deshacer_y_ordenar_enseguida() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "b.jpg"]);
+    b.arrancar();
+    b.abrir(&d);
+    b.m().ordenar(false);
+    b.quieto();
+    let ids = b.m().pestana().unwrap().hecho.as_ref().unwrap().ids.clone();
+    fs::write(d.join("a.jpg"), "otro").unwrap();
+    b.m().al_volver();
+    b.hasta("ver el nuevo", |m| {
+        m.pestana().unwrap().cuenta().total() == 1
+    });
+    b.quieto();
+    b.m().pedir_deshacer(ids);
+    std::thread::sleep(Duration::from_millis(300)); // la respuesta ya llegó
+    b.m().ordenar(false);
+    b.quieto();
+    let m = b.m();
+    assert!(m.dialogo().is_none());
+    let c = m.carteles().last().unwrap();
+    assert!(c.detalles[0].contains("cuando termine"), "{c:?}");
+    assert_eq!(todo(&d).len(), 3);
+}
+
 /// Las copias que se encontraron ya no están donde dice la lista: se busca de nuevo.
 #[test]
 fn las_copias_se_vuelven_a_buscar_si_se_movieron() {

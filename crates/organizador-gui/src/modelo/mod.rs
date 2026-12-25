@@ -1059,6 +1059,11 @@ impl Modelo {
             |m, r| {
                 m.preparando_deshacer = false;
                 match r {
+                    // Mientras se averiguaba, la persona se puso a ordenar otra cosa.
+                    Some(Ok(_)) if m.operacion.is_some() => m.avisar_error(
+                        "No se pudo deshacer.",
+                        "Se están moviendo archivos: volvé a intentar cuando termine.",
+                    ),
                     Some(Ok(p)) if !p.ensayo.disponible => {
                         let cual = p.carpetas.join(", ");
                         m.avisar(
@@ -1681,6 +1686,11 @@ impl Modelo {
             |m, r| {
                 m.preparando_deshacer = false;
                 match r {
+                    // Mientras se averiguaba, la persona se puso a ordenar otra cosa.
+                    Some(Ok(_)) if m.operacion.is_some() => m.avisar_error(
+                        "No se pudo deshacer.",
+                        "Se están moviendo archivos: volvé a intentar cuando termine.",
+                    ),
                     Some(Ok(p)) => m.deshacer(p.ids, p.total, true),
                     Some(Err(e)) => m.avisar_error("No se pudo deshacer.", &e.to_string()),
                     None => m.avisar_error("No se pudo deshacer.", "Hubo un error del programa."),
