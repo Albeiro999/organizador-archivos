@@ -1,6 +1,11 @@
 La primera versión oficial: instalador, ventana nueva, modo automático, copias repetidas y
 un motor que no pierde nada aunque se corte la luz.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Albeiro999/organizador-archivos/v2.0.0/docs/demo-oscuro.gif">
+  <img src="https://raw.githubusercontent.com/Albeiro999/organizador-archivos/v2.0.0/docs/demo-claro.gif" alt="Una carpeta con archivos sueltos se ordena: cada cuadradito es un archivo y vuela a su carpeta" width="720">
+</picture>
+
 ## Cómo instalarlo
 
 1. Bajá **`Organizador-Setup.exe`** de la lista de abajo y abrilo.
