@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::*;
 use organizador_core::automatico::{
-    Cada, Configuracion, Cuidado, Espera, Novedad, Situacion, Vigilada, Vigilante,
+    Cada, Configuracion, Cuidado, Espera, Leida, Novedad, Situacion, Vigilada, Vigilante,
 };
 use organizador_core::controlador as ctl;
 use organizador_core::disco::Bloqueo;
@@ -129,9 +129,17 @@ impl Caso {
     }
 
     fn situacion(&self) -> Situacion {
-        self.v
-            .situacion(&self.config, &|_| (self.modo, self.opciones.clone()))
-            .remove(0)
+        let como = |_: &Path| (self.modo, self.opciones.clone());
+        let s = self
+            .v
+            .situacion(&self.config, self.ahora(), &como)
+            .remove(0);
+        // La ventana es otro proceso: lo averigua con lo que quedó en el disco.
+        if let Ok(v) = Vigilante::abrir() {
+            let otra = v.situacion(&self.config, self.ahora(), &como).remove(0);
+            assert_eq!(s, otra);
+        }
+        s
     }
 
     fn proxima(&self) -> i64 {
@@ -871,10 +879,162 @@ fn lo_que_muestra_la_pantalla() {
     let plan = planificar(&t.c, Modo::Tipo, &Opciones::default()).unwrap();
     ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
     assert_eq!(t.situacion().guardados_en_la_semana, 0);
-    let todas =
-        t.v.situacion(&t.config, &|_| (Modo::Tipo, Opciones::default()));
+    let como = |_: &Path| (Modo::Tipo, Opciones::default());
+    let todas = t.v.situacion(&t.config, t.ahora(), &como);
     assert_eq!(todas.len(), 2);
     assert!(todas[1].ruta == otra && !todas[1].disponible);
+}
+
+/// Lo que se promete en la pantalla es lo que después pasa.
+#[test]
+fn dice_cuando_les_toca() {
+    let mut t = Caso::nuevo(Espera::UnDia);
+    let t0 = t.reloj;
+    assert_eq!(t.situacion().turno, None);
+    for n in ["a.pdf", "b.jpg", "c.txt"] {
+        t.mk(n);
+    }
+    // Todavía no revisó: cuentan desde ahora.
+    let s = t.situacion();
+    let turno = s.turno.unwrap();
+    assert_eq!((s.sueltos, turno.primero), (3, t0 + DIA));
+    assert!(turno.cuantos == 3 && !turno.pregunta);
+    t.revisar();
+    // No se corre a medida que pasa el tiempo, tampoco si llega otro después.
+    t.pasan(HORA);
+    t.mk("tarde.mp3");
+    let s = t.situacion();
+    let turno = s.turno.unwrap();
+    assert_eq!(
+        (s.sueltos, turno.primero, turno.cuantos),
+        (4, t0 + DIA, 3),
+        "el último se guarda más tarde"
+    );
+    assert!(t.pasan(23 * HORA - 1).is_empty());
+    assert_eq!(guardados(&t.pasan(1)).0, 3);
+    // Mirar no es revisar: al que llegó después recién lo vio en esta.
+    let turno = t.situacion().turno.unwrap();
+    assert_eq!((turno.primero, turno.cuantos), (t0 + 2 * DIA - 1, 1));
+    // Al cambiar la espera se sigue contando desde que está ahí.
+    t.config.carpetas[0].espera = Espera::AlMomento;
+    assert!(t.situacion().turno.unwrap().primero < t.reloj + MIN);
+    t.config.carpetas[0].espera = Espera::UnaSemana;
+    let primero = t.situacion().turno.unwrap().primero;
+    assert_eq!(primero, t0 + 8 * DIA - 1);
+    // Con otro reloj, la hora que se dice es la del reloj nuevo.
+    let encendida = |t: &mut Caso, s| t.v.encendida_hace(Some(Duration::from_secs(s)));
+    encendida(&mut t, 100);
+    t.pasan(MIN);
+    encendida(&mut t, 160);
+    t.pasan(MIN + 3 * HORA);
+    assert_eq!(t.situacion().turno.unwrap().primero, primero + 3 * HORA);
+    // Apagada, o si solo avisa, no hay nada que prometer.
+    t.config.carpetas[0].cuidado = Cuidado::Avisar;
+    assert_eq!((t.situacion().sueltos, t.situacion().turno), (1, None));
+    t.config.carpetas[0].activa = false;
+    assert_eq!((t.situacion().sueltos, t.situacion().turno), (0, None));
+}
+
+#[test]
+fn dice_si_va_a_preguntar() {
+    let mut t = Caso::nuevo(Espera::UnDia);
+    for i in 0..5 {
+        t.mk(&format!("antes{i}.pdf"));
+    }
+    t.revisar();
+    t.pasan(HORA);
+    for i in 0..230 {
+        t.mk(&format!("f{i}.jpg"));
+    }
+    t.revisar();
+    // Primero van cinco: por esos no pregunta.
+    let s = t.situacion();
+    assert!(s.sueltos == 235 && !s.turno.unwrap().pregunta);
+    assert_eq!(guardados(&t.pasan(23 * HORA)).0, 5);
+    let s = t.situacion();
+    let turno = s.turno.unwrap();
+    assert!(turno.pregunta && turno.cuantos == 230 && s.en_espera.is_none());
+    assert_eq!(turno.primero, t.reloj + HORA);
+    assert!(matches!(t.pasan(HORA)[..], [Novedad::Demasiados { .. }]));
+    let s = t.situacion();
+    assert_eq!((s.en_espera, s.turno), (Some(230), None));
+    // Los que llegaron después no son de los que se preguntó, y los que se van no se cuentan.
+    t.mk("nuevo.pdf");
+    fs::remove_file(t.c.join("f0.jpg")).unwrap();
+    let s = t.situacion();
+    assert_eq!((s.en_espera, s.sueltos), (Some(229), 230));
+    // Con la mitad ya no son demasiados: van en la próxima.
+    for i in 1..100 {
+        fs::remove_file(t.c.join(format!("f{i}.jpg"))).unwrap();
+    }
+    let s = t.situacion();
+    let turno = s.turno.unwrap();
+    assert!(s.en_espera.is_none() && !turno.pregunta && turno.primero <= t.reloj);
+    assert_eq!(guardados(&t.pasan(MIN)).0, 130);
+}
+
+#[test]
+fn lo_devuelto_no_esta_pendiente() {
+    let mut t = Caso::nuevo(Espera::UnDia);
+    t.mk("a.pdf");
+    t.mk("b.jpg");
+    t.revisar();
+    let (_, id) = guardados(&t.pasan(DIA));
+    deshacer(&[id]);
+    let s = t.situacion();
+    assert_eq!((s.sueltos, s.devueltos, s.turno), (0, 2, None));
+    t.mk("c.pdf");
+    let s = t.situacion();
+    assert_eq!((s.sueltos, s.devueltos), (1, 2));
+    assert_eq!(guardados(&t.dias(2)).0, 1);
+    // Con «solo avisar» tampoco se cuentan: no se avisa por ellos.
+    t.config.carpetas[0].cuidado = Cuidado::Avisar;
+    let s = t.situacion();
+    assert_eq!((s.sueltos, s.devueltos), (0, 2));
+}
+
+/// El aviso sale una vez; en la pantalla se sigue viendo mientras dure.
+#[test]
+fn el_problema_se_ve_mientras_dure() {
+    let mut t = Caso::nuevo(Espera::AlMomento);
+    for n in ["juego.exe", "motor.dll", "leeme.txt"] {
+        t.mk(n);
+    }
+    let texto = |t: &Caso| {
+        let s = t.situacion();
+        assert!(s.problema.is_none() || (s.turno.is_none() && s.en_espera.is_none()));
+        s.problema.filter(|p| p.a_todos).map(|p| p.texto)
+    };
+    let parece = "Parece un programa: si se separan sus archivos, deja de abrir.";
+    assert_eq!(texto(&t).as_deref(), Some(parece), "antes de revisar");
+    assert!(problema(&t.revisar()).starts_with(parece));
+    assert!(t.dias(3).is_empty());
+    t.reiniciar();
+    assert_eq!(texto(&t).as_deref(), Some(parece));
+    fs::remove_file(t.c.join("motor.dll")).unwrap();
+    assert_eq!(texto(&t), None);
+    assert_eq!(guardados(&t.dias(1)).0, 2);
+
+    // Uno que solo se sabe al querer mover.
+    t.mk("a.pdf");
+    t.revisar();
+    let historial = t.env.home_org.path().join("historial");
+    let lejos = historial.with_file_name("en otro lado");
+    fs::rename(&historial, &lejos).unwrap();
+    fs::write(&historial, "x").unwrap();
+    let error = problema(&t.pasan(MIN));
+    assert!(error.starts_with("No se movió ningún archivo"));
+    assert!(t.dias(3).is_empty());
+    t.reiniciar();
+    assert_eq!(texto(&t), Some(error));
+    fs::remove_file(&historial).unwrap();
+    fs::rename(&lejos, &historial).unwrap();
+    assert_eq!(guardados(&t.dias(1)).0, 1);
+    assert_eq!(texto(&t), None);
+
+    // Y una que no se puede ordenar nunca.
+    t.config.carpetas[0].ruta = PathBuf::from(if cfg!(windows) { r"C:\Windows" } else { "/etc" });
+    assert!(texto(&t).unwrap().contains("carpeta del sistema"));
 }
 
 // ------------------------------------------------------------ el disco
@@ -905,6 +1065,19 @@ fn una_configuracion_danada_o_del_futuro() {
     assert_eq!(Configuracion::cargar(), Configuracion::default());
     let aparte = env.home_org.path().join("automatico (dañado).json");
     assert_eq!(leer(&aparte), "[1, 2");
+    // Se sabe hasta que se guarde otra, aunque la haya apartado otro proceso.
+    assert_eq!(Configuracion::leer(), Leida::Danada(aparte));
+    assert_eq!(Configuracion::consultar(), None);
+    Configuracion::editar(|_| {}).unwrap();
+    assert!(matches!(Configuracion::leer(), Leida::Danada(_)));
+    fs::write(&p, "{ otra vez").unwrap();
+    let segunda = env.home_org.path().join("automatico (dañado 2).json");
+    assert_eq!(Configuracion::consultar(), None);
+    assert!(p.exists(), "consultar no toca nada");
+    assert_eq!(Configuracion::leer(), Leida::Danada(segunda));
+    let c = Configuracion::editar(|c| c.carpetas.push(Vigilada::nueva("/d"))).unwrap();
+    assert!(c.carpetas[0].desde.is_some());
+    assert_eq!(Configuracion::leer(), Leida::Bien(c));
     fs::write(
         &p,
         r#"{"version": 9, "carpetas": [{"ruta": "/d", "activa": true, "cuidado": "borrar",
@@ -918,6 +1091,34 @@ fn una_configuracion_danada_o_del_futuro() {
         (v.cuidado, v.espera, v.cada),
         (Cuidado::Avisar, Espera::UnaSemana, Cada::Semana)
     );
+}
+
+/// Un antivirus o una copia de seguridad la tienen tomada: no es que no haya nada elegido.
+#[test]
+fn una_configuracion_que_no_se_puede_leer_no_se_pisa() {
+    let env = Entorno::nuevo();
+    let p = env.home_org.path().join("automatico.json");
+    let mut c = Configuracion::default();
+    c.carpetas.push(Vigilada::nueva("/casa/Descargas"));
+    c.guardar().unwrap();
+    let guardada = fs::read(&p).unwrap();
+    fs::remove_file(&p).unwrap();
+    fs::create_dir(&p).unwrap(); // una carpeta no se puede leer
+    assert!(matches!(Configuracion::leer(), Leida::SinLeer(_)));
+    assert_eq!(Configuracion::consultar(), None);
+    let agregar = |c: &mut Configuracion| c.carpetas.push(Vigilada::nueva("/casa/Escritorio"));
+    let e = Configuracion::editar(agregar).unwrap_err().to_string();
+    assert!(
+        e.starts_with("Ahora no se puede leer la lista de carpetas"),
+        "{e}"
+    );
+    assert!(Configuracion::default().guardar().is_err());
+    assert!(p.is_dir() && fs::read_dir(env.home_org.path()).unwrap().count() == 1);
+    fs::remove_dir(&p).unwrap();
+    fs::write(&p, guardada).unwrap();
+    let c = Configuracion::editar(agregar).unwrap();
+    assert_eq!(c.carpetas.len(), 2);
+    assert_eq!(Configuracion::cargar(), c);
 }
 
 #[test]
@@ -1110,7 +1311,7 @@ fn meses_de_uso_al_azar() {
     // Si cambia la hora entre que arranca y la primera revisión, no hay cómo saberlo.
     let mut ya_miro = false;
     let mut vivos = 0usize;
-    let (mut guardadas, mut devueltas, mut creados) = (0, 0, 0);
+    let (mut guardadas, mut devueltas, mut creados, mut prometidas) = (0, 0, 0, 0);
     for paso in 0..pasos + 60 {
         // Al final ya no pasa nada más: lo que quedaba pendiente se tiene que guardar.
         let tranquilo = paso >= pasos;
@@ -1282,6 +1483,10 @@ fn meses_de_uso_al_azar() {
         }
         v.encendida_hace(Some(Duration::from_secs(encendida as u64)));
         let ahora = UNIX_EPOCH + Duration::from_secs((real + desvio) as u64);
+        // Lo que diría la ventana en ese momento.
+        let dicho = Vigilante::abrir().unwrap();
+        let dicho = dicho.situacion(&config, ahora, &como);
+        let mut van = [0; 3];
         for n in v.revisar(&config, ahora, &como) {
             let Novedad::Guardados {
                 carpeta,
@@ -1292,6 +1497,7 @@ fn meses_de_uso_al_azar() {
                 panic!("paso {paso}: {n:?}");
             };
             let i = carpetas.iter().position(|c| *c == carpeta).unwrap();
+            van[i] = movidos;
             let r = historial::cargar_exacto(&id).unwrap();
             assert_eq!(r.movimientos.len(), movidos);
             guardadas += movidos;
@@ -1305,7 +1511,18 @@ fn meses_de_uso_al_azar() {
         }
         let total: usize = carpetas.iter().map(|c| archivos(c).len()).sum();
         assert_eq!(total, vivos, "paso {paso}: se perdió o se duplicó algo");
+        for (s, van) in dicho.iter().zip(van) {
+            let toca = s.turno.filter(|t| t.primero <= real + desvio);
+            // Los que llegan al minuto siguiente se cuentan con los de ahora.
+            let bien = toca.map_or(van == 0, |t| (1..=t.cuantos).contains(&van));
+            assert!(
+                bien || cambio_la_hora,
+                "paso {paso}: dijo {s:?} y guardó {van}"
+            );
+            prometidas += usize::from(toca.is_some());
+        }
     }
+    assert!(prometidas > 10, "{prometidas}");
     assert!(guardadas > 30 && devueltas > 5, "{guardadas} {devueltas}");
     // No queda nada sin guardar, salvo lo devuelto y lo que lo acompaña (`peli.mkv`, `peli.jpg`).
     let quedan: Vec<PathBuf> = carpetas.iter().flat_map(|c| sueltos_en(c)).collect();

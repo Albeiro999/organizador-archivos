@@ -6,6 +6,7 @@ use eframe::egui::text::LayoutJob;
 use eframe::egui::{CursorIcon, Frame, Label, Margin, Rect, Sense, Ui};
 
 use super::aparte::Aparte;
+use super::automatico::al_iniciar;
 use super::lugar::{ajuste, desplazable, dos_columnas, extremos, linea, marco, si_o_no};
 use super::{Luego, Pantallas};
 use crate::ajustes::{Colores, Letra as Tamano};
@@ -97,6 +98,9 @@ fn generales(ui: &mut Ui, m: &Modelo, luego: &Luego) {
                 luego.hacer(move |m| m.poner_menu(si));
             }
         });
+    }
+    if m.automatico().disponible {
+        con_linea(ui, |ui| al_iniciar(ui, m, luego));
     }
     con_linea(ui, |ui| {
         let mut si = a.avisar_versiones;

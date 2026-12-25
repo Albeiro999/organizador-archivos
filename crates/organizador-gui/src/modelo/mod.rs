@@ -24,9 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use organizador_core::automatico::{Configuracion, Vigilada, Vigilante};
+use organizador_core::automatico::{Configuracion, Leida, Vigilada, Vigilante};
 use organizador_core::controlador::{self, Aplicacion};
 use organizador_core::duplicados;
 use organizador_core::historial::{self as core_historial, Encontrado, Indice, TipoOperacion};
@@ -68,6 +68,10 @@ const RECIENTE: Duration = Duration::from_secs(2);
 const CARTEL: Duration = Duration::from_secs(9);
 /// Cuántas carpetas se analizan a la vez.
 const A_LA_VEZ: usize = 3;
+/// Cada cuánto se vuelve a contar lo que hay en las carpetas que se cuidan, mientras se las
+/// mira. Si contar tarda, menos seguido: que no pase más de una parte en cien trabajando.
+const CONTAR_CADA: Duration = Duration::from_secs(20);
+const DESCANSO: u32 = 100;
 
 /// Las pantallas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -466,7 +470,10 @@ impl Modelo {
                 }
                 self.leer_apartadas();
             }
-            Seccion::Ajustes => self.leer_menu(),
+            Seccion::Ajustes => {
+                self.leer_menu();
+                self.leer_automatico();
+            }
         }
     }
 
@@ -517,6 +524,7 @@ impl Modelo {
                 self.leer_historial();
             }
             Seccion::Copias => self.leer_apartadas(),
+            Seccion::Ajustes => self.leer_automatico(),
             _ => {}
         }
     }
@@ -1502,11 +1510,11 @@ impl Modelo {
         let (s, t) = (self.sistema.clone(), self.trabajos.clone());
         // En la misma fila que los cambios: si hay uno sin guardar, se lee después de él.
         self.fila.agregar(move || {
-            let config = Configuracion::cargar();
+            let leida = Configuracion::leer();
             let (arranque, en_marcha) = (s.arranque(), s.hay_segundo_plano());
             t.enviar(Box::new(move |m| {
                 if m.automatico.version == version {
-                    m.automatico.config = config;
+                    m.poner_lo_leido(leida);
                     m.automatico.arranque = Some(arranque);
                     m.automatico.en_marcha = en_marcha;
                     m.mirar_situaciones();
@@ -1516,20 +1524,57 @@ impl Modelo {
         });
     }
 
+    fn poner_lo_leido(&mut self, leida: Leida) {
+        let a = &mut self.automatico;
+        let antes = crate::textos::lista_danada(a);
+        (a.sin_leer, a.danada) = (None, None);
+        match leida {
+            Leida::Bien(c) => a.en_disco = c,
+            Leida::Danada(aparte) => {
+                a.en_disco = Configuracion::default();
+                a.danada = Some(aparte);
+            }
+            // Vale lo que ya se sabía: que ahora no se pueda leer no es que no haya nada.
+            Leida::SinLeer(e) => a.sin_leer = Some(e),
+        }
+        a.config = a.en_disco.clone();
+        // En su pantalla lo dice ella.
+        match (antes, crate::textos::lista_danada(a)) {
+            (None, Some(t)) if self.seccion != Seccion::Automatico => {
+                self.avisar(Tono::Aviso, t.titulo, vec![t.bajada], Vec::new());
+            }
+            (Some(t), None) => self.carteles.retain(|c| c.texto != t.titulo),
+            _ => {}
+        }
+    }
+
     /// Cuenta lo que hay en cada carpeta que se cuida. Puede tardar.
     fn mirar_situaciones(&mut self) {
         let version = self.automatico.version;
         let (config, ajustes) = (self.automatico.config.clone(), self.ajustes.clone());
+        let empezo = Instant::now();
         self.lanzar(
             "automático",
             move || {
+                let ahora = SystemTime::now();
                 Vigilante::abrir()
-                    .map(|v| v.situacion(&config, &|r| ajustes.para_automatico(r)))
+                    .map(|v| v.situacion(&config, ahora, &|r| ajustes.para_automatico(r)))
                     .unwrap_or_default()
             },
             move |m, r| {
                 if m.automatico.version == version {
                     m.automatico.situaciones = r.unwrap_or_default();
+                }
+                // Con la pantalla a la vista se cuenta de nuevo cada tanto. Recién ahora que
+                // terminó: con un disco que no contesta no se junta una cuenta atrás de otra.
+                let a = &m.automatico;
+                let hace_falta = a.config.hay_algo_que_hacer() || a.sin_leer.is_some();
+                if m.seccion == Seccion::Automatico
+                    && hace_falta
+                    && m.revisar_automatico_a.is_none()
+                {
+                    let descanso = CONTAR_CADA.max(empezo.elapsed() * DESCANSO);
+                    m.revisar_automatico_a = Some(m.ahora + descanso);
                 }
             },
         );
@@ -1554,32 +1599,58 @@ impl Modelo {
     /// Primero lo que se ve y después lo guardado, en orden.
     fn aplicar_automatico(&mut self, f: impl Fn(&mut Configuracion) + Send + 'static) {
         f(&mut self.automatico.config);
+        self.guardar_automatico(move || Configuracion::editar(f));
+    }
+
+    fn guardar_automatico(
+        &mut self,
+        guardar: impl FnOnce() -> Resultado<Configuracion> + Send + 'static,
+    ) {
         self.automatico.version += 1;
         self.automatico.error = None;
+        self.automatico.cambiando = true;
         let version = self.automatico.version;
         let arrancar = self.ajustes.arrancar_solo;
         let (s, t) = (self.sistema.clone(), self.trabajos.clone());
         self.fila.agregar(move || {
-            // El segundo plano también escribe este archivo: se parte de lo que haya ahora.
-            let mut c = Configuracion::cargar();
-            f(&mut c);
-            let r = c
-                .guardar()
-                .map_err(|e| e.to_string())
-                .and_then(|()| poner_en_marcha(&*s, &c, arrancar));
-            let arranque = s.arranque();
+            let en_marcha = match guardar() {
+                Ok(c) => poner_en_marcha(&*s, &c, arrancar),
+                Err(e) => Err(e.to_string()),
+            };
+            // Si no se pudo, lo que se ve vuelve a ser lo que hay.
+            let (leida, arranque) = (Configuracion::leer(), s.arranque());
             t.enviar(Box::new(move |m| {
                 if m.automatico.version != version {
                     return;
                 }
+                m.automatico.cambiando = false;
                 m.automatico.arranque = Some(arranque);
-                match r {
+                match en_marcha {
                     Ok(si) => m.automatico.en_marcha = si,
-                    Err(e) => m.automatico.error = Some(e),
+                    Err(e) => m.no_cambio_lo_automatico(e),
                 }
+                m.poner_lo_leido(leida);
+                m.mirar_situaciones();
                 // Con el proceso ya andando, se vuelve a mirar cómo quedó todo.
                 m.revisar_automatico_a = Some(m.ahora + Duration::from_secs(2));
             }));
+        });
+    }
+
+    /// En su pantalla lo dice ella. Se puede cambiar también desde otras.
+    fn no_cambio_lo_automatico(&mut self, e: String) {
+        if self.seccion != Seccion::Automatico {
+            self.avisar_error("No se pudo guardar el cambio.", &e);
+        }
+        self.automatico.error = Some(e);
+    }
+
+    /// La persona ya sabe que se dañó la lista de carpetas y no quiere elegir ninguna: se guarda
+    /// una vacía.
+    pub fn empezar_sin_carpetas(&mut self) {
+        self.guardar_automatico(|| {
+            let vacia = Configuracion::default();
+            vacia.guardar().map(|()| vacia)
         });
     }
 

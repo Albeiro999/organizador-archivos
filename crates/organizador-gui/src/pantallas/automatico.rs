@@ -1,6 +1,7 @@
 //! Las carpetas que se mantienen ordenadas solas.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use eframe::egui::{vec2, Align, Frame, Layout, Margin, Rect, Sense, Ui, Vec2};
 use organizador_core::automatico::{Cada, Cuidado, Espera, Vigilada};
@@ -10,6 +11,7 @@ use super::historial::resumida;
 use super::lugar::{ajuste, chica, desplazable, dos_columnas, en, linea, marco};
 use super::{Luego, Pantallas, Para};
 use crate::formato::momento_que_viene;
+use crate::modelo::automatico::Marcha;
 use crate::modelo::carteles::Accion;
 use crate::modelo::Modelo;
 use crate::sistema::Arranque;
@@ -40,15 +42,18 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
             },
         );
         let bajada = if !a.disponible {
-            "En este sistema todavía no se puede. Podés ordenarlas a mano cuando quieras."
+            "En este sistema todavía no se puede. Podés ordenarlas a mano cuando quieras.".into()
         } else if a.parado() {
             // El aviso de abajo dice que ahora no se revisa ninguna.
-            "Cuando está en marcha, Organizador las revisa aunque esta ventana esté cerrada."
+            "Cuando está en marcha, Organizador las revisa aunque esta ventana esté cerrada.".into()
         } else if a.config.hay_algo_que_hacer() {
-            "Organizador las revisa aunque esta ventana esté cerrada."
+            "Organizador las revisa aunque esta ventana esté cerrada.".into()
         } else {
-            "Prendé la que quieras y los archivos nuevos van solos a su lugar, aunque esta ventana \
-             esté cerrada."
+            format!(
+                "Prendé la que quieras y voy guardando lo que esté suelto, aunque cierres esta \
+                 ventana. {}",
+                textos::cuanto_espero(Espera::default())
+            )
         };
         ui.add_space(6.0);
         ui.add(Texto::nuevo(bajada).suave());
@@ -57,6 +62,10 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
         }
         ui.add_space(20.0);
         avisos(ui, m, v, luego);
+        // Sin saber qué se cuida, mostrarlas todas apagadas sería mentir.
+        if a.sin_leer.is_some() && a.config.carpetas.is_empty() {
+            return;
+        }
         let mut agregar = false;
         dos_columnas(
             ui,
@@ -76,7 +85,11 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
                 lo_que_hizo(ui, m, v, luego);
                 if a.config.hay_algo_que_hacer() {
                     ui.add_space(26.0);
-                    al_iniciar(ui, m, luego);
+                    Frame::new()
+                        .fill(Tema::de(ui).campo)
+                        .corner_radius(14)
+                        .inner_margin(Margin::symmetric(18, 16))
+                        .show(ui, |ui| al_iniciar(ui, m, luego));
                 }
             },
         );
@@ -102,14 +115,24 @@ fn carpetas(m: &Modelo) -> Vec<(PathBuf, Option<&Vigilada>)> {
 
 /// Hasta cuándo está en pausa, si lo está.
 fn en_pausa(m: &Modelo) -> Option<chrono::NaiveDateTime> {
-    let hasta = m.automatico().config.pausado_hasta?;
-    let hasta = chrono::DateTime::from_timestamp(hasta, 0)?;
-    (hasta > chrono::Utc::now()).then(|| hasta.with_timezone(&chrono::Local).naive_local())
+    let config = &m.automatico().config;
+    let hasta = chrono::DateTime::from_timestamp(config.pausado_hasta?, 0)?;
+    let si = config.en_pausa(SystemTime::now());
+    si.then(|| hasta.with_timezone(&chrono::Local).naive_local())
 }
 
 fn avisos(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
     let a = m.automatico();
-    if let Some(e) = &a.error {
+    if let Some(t) = textos::lista_sin_leer(a) {
+        Aviso::nuevo(Tono::Atencion, t.titulo)
+            .detalle(t.bajada)
+            .mostrar(ui, |_| {});
+    } else if let Some(t) = textos::lista_danada(a) {
+        let aviso = Aviso::nuevo(Tono::Atencion, t.titulo).detalle(t.bajada);
+        if aviso.cerrable().mostrar(ui, |_| {}) {
+            luego.hacer(|m| m.empezar_sin_carpetas());
+        }
+    } else if let Some(e) = &a.error {
         Aviso::nuevo(Tono::Mal, "No se pudo guardar el cambio.")
             .detalle(e.as_str())
             .mostrar(ui, |_| {});
@@ -280,25 +303,44 @@ fn como(ui: &mut Ui, m: &Modelo, v: &Pantallas, nombre: &str, x: &Vigilada, lueg
         }
     });
     let situacion = m.automatico().situacion(&x.ruta);
-    let texto = textos::situacion(x, situacion, v.ahora);
+    let marcha = m.automatico().marcha();
+    let texto = textos::situacion(x, situacion, marcha, v.ahora);
     if !texto.is_empty() {
         ui.add_space(10.0);
         ui.add(chica(texto));
     }
-    if let Some(n) = situacion.filter(|s| s.disponible).and_then(|s| s.en_espera) {
+    let Some(s) = situacion.filter(|s| s.disponible) else {
+        return;
+    };
+    let ver = |ui: &mut Ui| {
+        if ui.add(Boton::nuevo("Ver cómo quedaría").chico()).clicked() {
+            let ruta = x.ruta.clone();
+            luego.hacer(move |m| m.abrir(&ruta));
+        }
+    };
+    // Para no tener que esperar a que pregunte: desde ahí se ordenan.
+    if marcha == Marcha::Andando && s.turno.is_some_and(|t| t.pregunta) {
         ui.add_space(12.0);
-        let t = textos::en_espera(n);
+        ver(ui);
+    }
+    if let Some(p) = &s.problema {
+        ui.add_space(12.0);
+        let t = textos::problema(p, nombre);
+        let aviso = Aviso::nuevo(Tono::Atencion, t.titulo).detalle(t.bajada);
+        aviso.mostrar(ui, |_| {});
+    }
+    if let Some(n) = s.en_espera {
+        ui.add_space(12.0);
+        let t = textos::en_espera(n, nombre);
         let aviso = Aviso::nuevo(Tono::Atencion, t.titulo).detalle(t.bajada);
         aviso.mostrar(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if ui.add(Boton::nuevo("Ordenarlos").chico()).clicked() {
+            // En pausa, o sin nadie que las cuide, decirle que sí no haría nada.
+            if marcha == Marcha::Andando && ui.add(Boton::nuevo("Ordenarlos").chico()).clicked() {
                 let ruta = x.ruta.clone();
                 luego.hacer(move |m| m.permitir_automatico(&ruta));
             }
-            if ui.add(Boton::nuevo("Ver primero").chico()).clicked() {
-                let ruta = x.ruta.clone();
-                luego.hacer(move |m| m.abrir(&ruta));
-            }
+            ver(ui);
         });
     }
 }
@@ -319,26 +361,19 @@ fn lo_que_hizo(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
     }
 }
 
-fn al_iniciar(ui: &mut Ui, m: &Modelo, luego: &Luego) {
-    let deshabilitado = m.automatico().arranque == Some(Arranque::Deshabilitado);
+/// «Arrancar al iniciar Windows». Está también en los ajustes: es la misma fila.
+pub(super) fn al_iniciar(ui: &mut Ui, m: &Modelo, luego: &Luego) {
+    let a = m.automatico();
+    let deshabilitado = a.arranque == Some(Arranque::Deshabilitado);
     let que = "Arrancar al iniciar Windows";
-    let detalle = if deshabilitado {
-        "Está deshabilitado en el Administrador de tareas, en «Aplicaciones de arranque». \
-         Habilitalo ahí."
-    } else {
-        "Hace falta para que funcione siempre. Queda un ícono al lado del reloj."
-    };
-    Frame::new()
-        .fill(Tema::de(ui).campo)
-        .corner_radius(14)
-        .inner_margin(Margin::symmetric(18, 16))
-        .show(ui, |ui| {
-            ajuste(ui, que, detalle, |ui| {
-                let mut si = m.ajustes().arrancar_solo && !deshabilitado;
-                let r = ui.add_enabled(!deshabilitado, Interruptor::nuevo(&mut si, que));
-                if r.changed() {
-                    luego.hacer(move |m| m.poner_arrancar_solo(si));
-                }
-            });
-        });
+    let activas = a.config.carpetas.iter().filter(|c| c.activa);
+    let cuales: Vec<String> = activas.map(|c| m.nombre(&c.ruta)).collect();
+    let mut si = m.ajustes().arrancar_solo && !deshabilitado;
+    let detalle = textos::al_iniciar(si, deshabilitado, &cuales);
+    ajuste(ui, que, &detalle, |ui| {
+        let r = ui.add_enabled(!deshabilitado, Interruptor::nuevo(&mut si, que));
+        if r.changed() {
+            luego.hacer(move |m| m.poner_arrancar_solo(si));
+        }
+    });
 }

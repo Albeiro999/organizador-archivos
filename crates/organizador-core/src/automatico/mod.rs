@@ -26,7 +26,7 @@ use crate::nucleo::{
 use crate::protegidos::Motivo;
 use crate::textos::{segun, strerror, ClaseFallo};
 
-pub use configuracion::{Cada, Configuracion, Cuidado, Espera, Vigilada};
+pub use configuracion::{Cada, Configuracion, Cuidado, Espera, Leida, Vigilada};
 use memoria::{grupos_con, Juntos, Memoria, Recuerdo};
 
 const MINUTO: i64 = 60;
@@ -67,7 +67,8 @@ pub enum Novedad {
         /// Cuántos.
         cantidad: usize,
     },
-    /// Aparecieron demasiados juntos: no se ordena hasta que la persona lo diga.
+    /// Hay demasiados para guardar de una vez, sean nuevos o estuvieran de antes: no se ordena
+    /// hasta que la persona lo diga.
     Demasiados {
         /// Carpeta.
         carpeta: PathBuf,
@@ -90,14 +91,50 @@ pub struct Situacion {
     pub ruta: PathBuf,
     /// Si se puede abrir ahora.
     pub disponible: bool,
-    /// Archivos sueltos que se podrían guardar.
+    /// Archivos sueltos que faltan guardar.
     pub sueltos: usize,
+    /// Los que están sueltos y no se tocan: los devolvió la persona, o van con uno que devolvió.
+    pub devueltos: usize,
+    /// Cuándo les toca a los sueltos, si se ordena sola y no hay nada que lo impida.
+    pub turno: Option<Turno>,
     /// Cuántos guardó solo en los últimos siete días, sin contar los que se devolvieron.
     pub guardados_en_la_semana: usize,
     /// Cuándo guardó algo por última vez (`AAAA-MM-DDTHH:MM:SS`).
     pub ultima_vez: Option<String>,
     /// Está esperando que la persona diga qué hacer con muchos archivos juntos.
     pub en_espera: Option<usize>,
+    /// Lo que no deja ordenarla, para mostrarlo mientras dure.
+    pub problema: Option<Problema>,
+}
+
+/// Algo que no deja ordenar una carpeta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problema {
+    /// Qué pasa, para mostrar.
+    pub texto: String,
+    /// Mientras siga así no se guarda ninguno. Si no, les pasa a algunos: los demás sí.
+    pub a_todos: bool,
+}
+
+impl Problema {
+    fn de_la_carpeta(texto: String) -> Problema {
+        Problema {
+            texto,
+            a_todos: true,
+        }
+    }
+}
+
+/// Cuándo les toca a los archivos sueltos de una carpeta, si nada cambia hasta entonces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turno {
+    /// Cuándo se guarda el primero, en segundos desde 1970 según el reloj. Si ya pasó, es en la
+    /// próxima revisión.
+    pub primero: i64,
+    /// Cuántos se guardan esa vez.
+    pub cuantos: usize,
+    /// Son demasiados: en vez de guardarlos, pregunta.
+    pub pregunta: bool,
 }
 
 /// Con qué criterio y opciones se ordena cada carpeta.
@@ -210,10 +247,12 @@ impl Vigilante {
         Duration::from_secs(falta.max(MINUTO) as u64)
     }
 
-    /// Cómo está cada carpeta de la configuración, en el mismo orden.
+    /// Cómo está cada carpeta de la configuración, en el mismo orden. Lo averigua igual que una
+    /// revisión, pero no mueve ni anota nada.
     pub fn situacion(
         &self,
         config: &Configuracion,
+        ahora: SystemTime,
         como: &dyn Fn(&Path) -> (Modo, Opciones),
     ) -> Vec<Situacion> {
         let filas = historial::resumenes().unwrap_or_default().filas;
@@ -228,28 +267,68 @@ impl Vigilante {
                     f.tipo == TipoOperacion::Automatico && norm(Path::new(&f.raiz)) == clave
                 })
             };
-            let ordena = v.activa && v.cuidado == Cuidado::Ordenar;
-            let juntos = self.memoria.de(&v.ruta).and_then(|r| r.juntos);
-            let sueltos = match Mirada::nueva(v, como) {
-                Mirada::Hay(m) => m.0.len(),
-                _ => 0,
+            let falta = match v.activa.then(|| Mirada::nueva(v, como)) {
+                Some(Mirada::Hay(m)) => self.que_falta(v, &m.0, ahora),
+                Some(Mirada::NoSePuede(texto)) => Situacion {
+                    problema: Some(Problema::de_la_carpeta(texto)),
+                    ..Situacion::default()
+                },
+                _ => Situacion::default(),
             };
             Situacion {
                 ruta: v.ruta.clone(),
                 disponible: raiz_disponible(&v.ruta),
-                sueltos,
                 guardados_en_la_semana: suyas()
                     .filter(|f| f.fecha >= hace_una_semana)
                     .map(|f| f.quedan)
                     .sum(),
                 ultima_vez: suyas().map(|f| f.fecha.clone()).max(),
-                // Si mientras tanto la persona se ocupó, ya no hay nada que preguntar.
-                en_espera: juntos
-                    .filter(|_| ordena && sueltos > MUCHOS)
-                    .map(|j| j.cuantos),
+                ..falta
             }
         };
         config.carpetas.iter().map(una).collect()
+    }
+
+    /// Lo que haría una revisión hecha ahora. Se averigua sobre una copia de lo que se recuerda:
+    /// así cuentan también los archivos que llegaron después de la última.
+    fn que_falta(&self, v: &Vigilada, plan: &Plan, ahora: SystemTime) -> Situacion {
+        let mut memoria = self.memoria.clone();
+        let desfase = memoria.desfase;
+        let hora = segundos(ahora) - desfase;
+        let r = memoria.recuerdo(v, &plan.raiz);
+        r.poner_al_dia(plan, hora);
+        let parece = plan.parece.map(por_que_no).map(Problema::de_la_carpeta);
+        if v.cuidado == Cuidado::Avisar {
+            let devueltos = plan.iter().filter(|m| r.respeta(m)).count();
+            return Situacion {
+                sueltos: plan.len() - devueltos,
+                devueltos,
+                problema: parece,
+                ..Situacion::default()
+            };
+        }
+        let turnos = r.turnos(plan, v.espera.segundos());
+        let hasta = |t: i64| turnos.iter().filter(|x| **x <= t).count();
+        let problema = parece.or_else(|| r.sigue_el_problema(plan));
+        let se_puede = !problema.as_ref().is_some_and(|p| p.a_todos);
+        // Si mientras tanto la persona se ocupó, ya no hay nada que preguntar.
+        let en_espera = (se_puede && r.juntos.is_some())
+            .then(|| hasta(hora))
+            .filter(|n| *n > MUCHOS);
+        let primero = turnos.iter().min().copied();
+        let turno = primero.filter(|_| se_puede && en_espera.is_none());
+        Situacion {
+            sueltos: turnos.len(),
+            devueltos: plan.len() - turnos.len(),
+            turno: turno.map(|t| Turno {
+                primero: t + desfase,
+                cuantos: hasta(hora.max(t) + MINUTO),
+                pregunta: hasta(hora.max(t)) > MUCHOS && !r.permitida,
+            }),
+            en_espera,
+            problema,
+            ..Situacion::default()
+        }
     }
 
     /// La misma carpeta puede estar dos veces, escrita distinto (un disco de red, un acceso
@@ -374,7 +453,11 @@ impl Vigilante {
         }
         if let Some(m) = plan.parece {
             r.juntos = None;
-            return r.problema(CARPETA, por_que_no(m));
+            let error = format!(
+                "{} No se movió nada. Si igual querés ordenarla, abrila en Organizador.",
+                por_que_no(m)
+            );
+            return r.problema(CARPETA, error);
         }
         r.resuelto(CARPETA);
         let listos = r.listos(&plan, hora, v.espera.segundos());
@@ -482,6 +565,7 @@ const HISTORIAL: &str = "historial";
 
 impl Recuerdo {
     fn problema(&mut self, clave: &str, error: String) -> Option<Novedad> {
+        self.queja = Some(error.clone());
         if self.problema.as_deref() == Some(clave) {
             return None;
         }
@@ -493,7 +577,20 @@ impl Recuerdo {
     }
 
     fn resuelto(&mut self, clave: &str) {
-        self.problema.take_if(|p| p == clave);
+        if self.problema.as_deref() == Some(clave) {
+            self.sin_problema();
+        }
+    }
+
+    /// El último problema que se contó, si todavía queda algún archivo al que le pase. Los de
+    /// la carpeta entera se ven con solo mirarla.
+    fn sigue_el_problema(&self, plan: &Plan) -> Option<Problema> {
+        let clave = self.problema.as_deref().filter(|c| *c != CARPETA)?;
+        let a_todos = clave == HISTORIAL;
+        let le_pasa = |m| !self.respeta(m) && (a_todos || self.fallo(m));
+        let texto = self.queja.clone()?;
+        let sigue = plan.iter().any(le_pasa);
+        sigue.then_some(Problema { texto, a_todos })
     }
 
     /// Con [`Cuidado::Avisar`].
@@ -543,7 +640,7 @@ impl Recuerdo {
         self.permitida = false;
         match &registro.id {
             Some(id) if !registro.movimientos.is_empty() => {
-                self.problema = None;
+                self.sin_problema();
                 Some(Novedad::Guardados {
                     carpeta: self.ruta.clone(),
                     id: id.clone(),
@@ -600,12 +697,11 @@ fn sin_historial(e: &Error) -> String {
 }
 
 fn por_que_no(m: Motivo) -> String {
-    let que = if m == Motivo::Proyecto {
-        "Parece un proyecto: sus archivos dependen de estar juntos."
+    if m == Motivo::Proyecto {
+        "Parece un proyecto: sus archivos dependen de estar juntos.".into()
     } else {
-        "Parece un programa: si se separan sus archivos, deja de abrir."
-    };
-    format!("{que} No se movió nada. Si igual querés ordenarla, abrila en Organizador.")
+        "Parece un programa: si se separan sus archivos, deja de abrir.".into()
+    }
 }
 
 /// Anota que estos archivos volvieron a su lugar porque la persona deshizo algo: si están

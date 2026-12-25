@@ -1,15 +1,16 @@
 //! Qué carpetas se cuidan y cómo (`automatico.json`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use super::{segundos, DIA, QUIETO};
 use crate::disco::{apartar_roto, con_paciencia, escribir_seguro, leer};
-use crate::error::Resultado;
+use crate::error::{Error, Resultado};
 use crate::historial::directorio_base;
 use crate::nucleo::norm;
+use crate::textos::strerror;
 
 const ARCHIVO: &str = "automatico.json";
 
@@ -120,38 +121,93 @@ pub struct Configuracion {
     pub pausado_hasta: Option<i64>,
 }
 
-impl Configuracion {
-    /// Lee la configuración guardada. Si no hay, o no se entiende, vacía. Un archivo dañado
-    /// no se borra: queda al lado, con otro nombre.
-    pub fn cargar() -> Configuracion {
-        let Ok(ruta) = directorio_base().map(|b| b.join(ARCHIVO)) else {
-            return Configuracion::default();
-        };
-        let Ok(Some(texto)) = leer(&ruta) else {
-            return Configuracion::default();
-        };
-        serde_json::from_slice(&texto).unwrap_or_else(|_| {
-            apartar_roto(&ruta);
-            Configuracion::default()
-        })
-    }
+/// Lo que se encontró al leer la configuración.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Leida {
+    /// Lo que eligió la persona. Vacía si todavía no eligió nada.
+    Bien(Configuracion),
+    /// No se entendía y quedó aparte, con este nombre. Hay que elegir todo de nuevo: sigue así
+    /// hasta que se guarde otra.
+    Danada(PathBuf),
+    /// Hay una, pero ahora no se puede leer, y por qué. No es lo mismo que no cuidar ninguna
+    /// carpeta: no hay que escribirle encima.
+    SinLeer(String),
+}
 
-    /// Lo mismo, sin tocar nada. `None`: hay algo guardado, pero ahora no se puede leer. No es
-    /// lo mismo que no cuidar ninguna carpeta.
-    pub fn consultar() -> Option<Configuracion> {
-        match leer(&directorio_base().ok()?.join(ARCHIVO)) {
-            Ok(Some(texto)) => serde_json::from_slice(&texto).ok(),
-            Ok(None) => Some(Configuracion::default()),
-            Err(_) => None,
+impl Configuracion {
+    /// Lee la configuración guardada. Una que no se entiende no se borra: queda al lado, con
+    /// otro nombre.
+    pub fn leer() -> Leida {
+        let ruta = match directorio_base() {
+            Ok(b) => b.join(ARCHIVO),
+            Err(e) => return Leida::SinLeer(e.to_string()),
+        };
+        match leer(&ruta) {
+            Ok(Some(texto)) => {
+                if let Ok(c) = serde_json::from_slice(&texto) {
+                    return Leida::Bien(c);
+                }
+                apartar_roto(&ruta);
+                match apartada(&ruta).filter(|_| !ruta.exists()) {
+                    Some(r) => Leida::Danada(r),
+                    None => Leida::SinLeer("el archivo está dañado".into()),
+                }
+            }
+            // La pudo haber apartado otro proceso, o la vez pasada.
+            Ok(None) => apartada(&ruta).map_or_else(|| Leida::Bien(Self::default()), Leida::Danada),
+            Err(e) => Leida::SinLeer(strerror(&e)),
         }
     }
 
-    /// Guarda la configuración.
+    /// Lo guardado, solo para mirarlo: vacío si no hay nada, si no se entiende o si ahora no se
+    /// puede leer. Para cambiarlo está [`Configuracion::editar`].
+    pub fn cargar() -> Configuracion {
+        match Self::leer() {
+            Leida::Bien(c) => c,
+            _ => Configuracion::default(),
+        }
+    }
+
+    /// Lo mismo, sin tocar nada. `None`: hay algo guardado, pero no se puede leer.
+    pub fn consultar() -> Option<Configuracion> {
+        let ruta = directorio_base().ok()?.join(ARCHIVO);
+        match leer(&ruta) {
+            Ok(Some(texto)) => serde_json::from_slice(&texto).ok(),
+            Ok(None) if apartada(&ruta).is_none() => Some(Configuracion::default()),
+            _ => None,
+        }
+    }
+
+    /// Cambia lo guardado y devuelve cómo quedó. Parte de lo que haya ahora en el disco: la
+    /// ventana y el segundo plano escriben el mismo archivo. Si no se puede leer, no lo toca.
+    pub fn editar(f: impl FnOnce(&mut Configuracion)) -> Resultado<Configuracion> {
+        let antes = Self::la_de_antes()?;
+        let mut c = antes.clone();
+        f(&mut c);
+        if c == antes {
+            return Ok(c);
+        }
+        c.escribir(&antes)
+    }
+
+    /// Guarda la configuración en lugar de la que haya, salvo que esa no se pueda leer.
     pub fn guardar(&self) -> Resultado<()> {
+        self.clone().escribir(&Self::la_de_antes()?).map(|_| ())
+    }
+
+    fn la_de_antes() -> Resultado<Configuracion> {
+        match Self::leer() {
+            Leida::Bien(c) => Ok(c),
+            Leida::Danada(_) => Ok(Configuracion::default()),
+            Leida::SinLeer(e) => Err(Error::OperacionInvalida(format!(
+                "Ahora no se puede leer la lista de carpetas ({e}). Quedó como estaba."
+            ))),
+        }
+    }
+
+    fn escribir(mut self, antes: &Configuracion) -> Resultado<Configuracion> {
         let ruta = directorio_base()?.join(ARCHIVO);
-        let antes = Configuracion::cargar();
-        let mut c = self.clone();
-        for v in &mut c.carpetas {
+        for v in &mut self.carpetas {
             let clave = norm(&v.ruta);
             let anterior = antes.carpetas.iter().find(|a| norm(&a.ruta) == clave);
             v.desde = match anterior {
@@ -159,9 +215,9 @@ impl Configuracion {
                 _ => v.activa.then(|| segundos(SystemTime::now())),
             };
         }
-        let texto = serde_json::to_vec_pretty(&c).map_err(std::io::Error::other)?;
+        let texto = serde_json::to_vec_pretty(&self).map_err(std::io::Error::other)?;
         con_paciencia(|| escribir_seguro(&ruta, &texto))?;
-        Ok(())
+        Ok(self)
     }
 
     /// Si hay al menos una carpeta encendida.
@@ -175,4 +231,20 @@ impl Configuracion {
         self.pausado_hasta
             .is_some_and(|p| (1..=31 * DIA).contains(&p.saturating_sub(segundos(ahora))))
     }
+}
+
+/// La última que se apartó por estar dañada, si hay alguna (ver [`apartar_roto`]).
+fn apartada(ruta: &Path) -> Option<PathBuf> {
+    let nombre = ruta.file_stem()?.to_str()?;
+    let con = |n: String| ruta.with_file_name(format!("{nombre} (dañado{n}).json"));
+    (1..100)
+        .map(|n| {
+            con(if n == 1 {
+                String::new()
+            } else {
+                format!(" {n}")
+            })
+        })
+        .take_while(|r| r.exists())
+        .last()
 }
