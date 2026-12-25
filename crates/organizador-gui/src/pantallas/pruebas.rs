@@ -931,6 +931,14 @@ fn el_automatico_cuando_algo_no_anda() {
         x.m().actualizar();
         x.esperar("Hay que volver a elegir las carpetas en automático");
         x.todo_en_su_lugar("con la lista dañada");
+        fs::create_dir(&lista).unwrap();
+        x.m().actualizar();
+        x.esperar("Ahora no se puede leer qué carpetas están en automático");
+        assert!(!x.dice("Prendé la que quieras") && !x.dice("Agregar carpeta"));
+        x.todo_en_su_lugar("sin saber qué se cuida");
+        fs::remove_dir(&lista).unwrap();
+        x.m().actualizar();
+        x.esperar("Hay que volver a elegir las carpetas en automático");
         x.tocar("Cerrar el aviso");
         x.hasta("que se vaya", |x| x.m().automatico().danada.is_none());
         x.quieta();

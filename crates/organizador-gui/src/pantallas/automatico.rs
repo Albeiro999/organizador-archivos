@@ -41,10 +41,12 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
                 }
             },
         );
+        // Mostrarlas todas apagadas sería mentir.
+        let no_se_sabe = a.sin_leer.is_some() && a.config.carpetas.is_empty();
         let bajada = if !a.disponible {
             "En este sistema todavía no se puede. Podés ordenarlas a mano cuando quieras.".into()
-        } else if a.parado() {
-            // El aviso de abajo dice que ahora no se revisa ninguna.
+        } else if a.parado() || no_se_sabe {
+            // El aviso de abajo dice qué pasa ahora.
             "Cuando está en marcha, Organizador las revisa aunque esta ventana esté cerrada.".into()
         } else if a.config.hay_algo_que_hacer() {
             "Organizador las revisa aunque esta ventana esté cerrada.".into()
@@ -62,8 +64,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
         }
         ui.add_space(20.0);
         avisos(ui, m, v, luego);
-        // Sin saber qué se cuida, mostrarlas todas apagadas sería mentir.
-        if a.sin_leer.is_some() && a.config.carpetas.is_empty() {
+        if no_se_sabe {
             return;
         }
         let mut agregar = false;

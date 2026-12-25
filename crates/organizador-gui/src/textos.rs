@@ -794,8 +794,8 @@ pub fn lista_sin_leer(a: &Automatico) -> Option<Titulo> {
         titulo(
             "Ahora no se puede leer qué carpetas están en automático.",
             format!(
-                "Puede que otro programa la esté usando ({e}). La lista sigue guardada, y en un \
-                 rato se vuelve a probar."
+                "La lista sigue guardada, y en un rato se vuelve a probar. Puede que otro \
+                 programa la esté usando ({e})."
             ),
         )
     })
