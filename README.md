@@ -15,10 +15,10 @@ Para Windows 10 y 11. Gratis, sin cuenta y sin publicidad.
 [![Última versión](https://img.shields.io/github/v/release/Albeiro999/organizador-archivos?label=versi%C3%B3n&color=ffc531)](https://github.com/Albeiro999/organizador-archivos/releases/latest)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5c6b80)](LICENSE)
 
-<picture>
+<p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/demo-oscuro.gif">
   <img src="docs/demo-claro.gif" alt="Una carpeta con archivos sueltos se ordena: cada cuadradito es un archivo y vuela a su carpeta" width="860">
-</picture>
+</picture></p>
 
 </div>
 
@@ -48,10 +48,10 @@ Elegís una carpeta y ves cuántos archivos van a cada lugar. Podés buscar uno,
 los que no quieras mover o mandarlos a otra carpeta. Se ordena por tipo, por fecha o
 por tipo y año.
 
-<picture>
+<p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/ordenar-oscuro.png">
   <img src="docs/ordenar-claro.png" alt="La vista previa de una carpeta de descargas, con los archivos agrupados por carpeta de destino" width="860">
-</picture>
+</picture></p>
 
 No se guía solo por el final del nombre. Reconoce por dentro un archivo sin extensión,
 usa la fecha en que se sacó la foto, y mantiene juntas las cosas que van juntas, como
@@ -63,10 +63,10 @@ Elegí Descargas, o la que quieras, y se ocupa aunque la ventana esté cerrada. 
 decidís si guarda cada archivo al momento, después de unos días, o si solo te avisa
 cuando se juntaron varios. Lo que devolvés a su lugar no lo vuelve a tocar.
 
-<picture>
+<p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/automatico-oscuro.png">
   <img src="docs/automatico-claro.png" alt="Tres carpetas que se mantienen ordenadas solas y la lista de lo que se guardó" width="860">
-</picture>
+</picture></p>
 
 ### Encuentra lo que está repetido
 
@@ -74,10 +74,10 @@ Compara los archivos por dentro, no por el nombre. Las copias de más van a una 
 aparte para que las mires, y desde ahí las mandás a la Papelera cuando quieras. Nunca
 aparta la última.
 
-<picture>
+<p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/copias-oscuro.png">
   <img src="docs/copias-claro.png" alt="Archivos repetidos, con la copia que se queda y las que se apartan" width="860">
-</picture>
+</picture></p>
 
 ### Se acuerda de todo
 
@@ -85,10 +85,10 @@ aparta la última.
 querías donde estaba, la devolvés sola, sin tocar lo demás. Y todo lo que se haya
 ordenado se puede deshacer, aunque hayan pasado meses.
 
-<picture>
+<p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/historial-oscuro.png">
   <img src="docs/historial-claro.png" alt="El historial, con un buscador y un botón para deshacer cada operación" width="860">
-</picture>
+</picture></p>
 
 ### Hace lo que vos digas
 
