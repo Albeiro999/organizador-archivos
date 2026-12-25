@@ -318,6 +318,11 @@ fn como(ui: &mut Ui, m: &Modelo, v: &Pantallas, nombre: &str, x: &Vigilada, lueg
             luego.hacer(move |m| m.abrir(&ruta));
         }
     };
+    // Para no tener que esperar a que pregunte: desde ahí se ordenan.
+    if marcha == Marcha::Andando && s.turno.is_some_and(|t| t.pregunta) {
+        ui.add_space(12.0);
+        ver(ui);
+    }
     if let Some(p) = &s.problema {
         ui.add_space(12.0);
         let t = textos::problema(p, nombre);
@@ -337,10 +342,6 @@ fn como(ui: &mut Ui, m: &Modelo, v: &Pantallas, nombre: &str, x: &Vigilada, lueg
             }
             ver(ui);
         });
-    } else if let Some(t) = textos::va_a_preguntar(x, situacion, marcha, v.ahora) {
-        ui.add_space(12.0);
-        let aviso = Aviso::nuevo(Tono::Nota, t.titulo).detalle(t.bajada);
-        aviso.mostrar(ui, ver);
     }
 }
 

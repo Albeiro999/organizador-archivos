@@ -933,6 +933,156 @@ fn prender_lo_automatico_justo_cuando_se_estaba_apagando() {
     b.pedido("iniciar");
 }
 
+/// Lo mismo que ve la persona: qué está prendido.
+fn prendidas(m: &Modelo) -> Vec<PathBuf> {
+    let c = m.automatico().config.carpetas.iter();
+    c.filter(|c| c.activa).map(|c| c.ruta.clone()).collect()
+}
+
+/// Otro programa tiene tomado el archivo justo cuando la persona cambia algo: no se le escribe
+/// encima, se dice, y lo que se ve vuelve a ser lo que hay.
+#[test]
+fn sin_poder_leer_la_lista_de_carpetas_no_se_pierde() {
+    let mut b = Banco::nuevo();
+    let (d, otra) = (b.carpeta("d", &["a.jpg"]), b.carpeta("otra", &["b.jpg"]));
+    b.arrancar();
+    b.m().mantener_ordenada(&d);
+    b.hasta("que ande", |m| m.automatico.en_marcha);
+    let ruta = core_historial::directorio_base()
+        .unwrap()
+        .join("automatico.json");
+    let guardada = fs::read(&ruta).unwrap();
+    let tomarla = || {
+        fs::remove_file(&ruta).unwrap();
+        fs::create_dir(&ruta).unwrap(); // una carpeta no se puede leer
+    };
+    let soltarla = || {
+        fs::remove_dir(&ruta).unwrap();
+        fs::write(&ruta, &guardada).unwrap();
+    };
+    tomarla();
+    b.m().mantener_ordenada(&otra);
+    b.hasta("que se sepa", |m| m.automatico.sin_leer.is_some());
+    assert_eq!(prendidas(b.m()), [d.clone()], "vale lo que se sabía");
+    assert!(b
+        .m()
+        .automatico()
+        .error
+        .as_ref()
+        .unwrap()
+        .contains("Quedó como estaba"));
+    // No se estaba mirando esa pantalla: se dice acá.
+    let cartel = b.m().carteles().last().unwrap().clone();
+    assert_eq!(cartel.texto, "No se pudo guardar el cambio.");
+    soltarla();
+    // Mientras se mira, se vuelve a probar solo.
+    b.m().ir_a(Seccion::Automatico);
+    b.hasta("que se pueda", |m| m.automatico.sin_leer.is_none());
+    b.m().mantener_ordenada(&otra);
+    b.hasta("que quede", |m| !m.automatico.cambiando);
+    assert_eq!(prendidas(b.m()), [d.clone(), otra.clone()]);
+    b.apagar();
+    assert_eq!(Configuracion::cargar().carpetas.len(), 2);
+
+    // Si nunca se llegó a leer, tampoco se la da por vacía.
+    let guardada = fs::read(&ruta).unwrap();
+    tomarla();
+    b.arrancar();
+    b.hasta("que se sepa", |m| m.automatico.sin_leer.is_some());
+    b.m().poner_arrancar_solo(false);
+    b.hasta("que falle", |m| m.automatico.error.is_some());
+    b.apagar();
+    assert!(ruta.is_dir(), "no se escribió nada");
+    fs::remove_dir(&ruta).unwrap();
+    fs::write(&ruta, guardada).unwrap();
+    b.arrancar();
+    b.hasta("que se lea", |m| prendidas(m) == [d.clone(), otra.clone()]);
+}
+
+/// Una lista que no se entiende: se dice al abrir y en su pantalla, hasta que la persona vuelva
+/// a elegir o diga que no hace falta.
+#[test]
+fn una_lista_de_carpetas_danada_se_cuenta() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    let datos = core_historial::directorio_base().unwrap();
+    let ruta = datos.join("automatico.json");
+    fs::create_dir_all(&datos).unwrap();
+    let avisos = |b: &mut Banco| {
+        let c = b.m().carteles().iter();
+        c.filter(|c| c.texto.contains("volver a elegir")).count()
+    };
+    fs::write(&ruta, "{ cortado por la mit").unwrap();
+    for _ in 0..2 {
+        b.arrancar();
+        b.hasta("que se sepa", |m| m.automatico.danada.is_some());
+        assert_eq!(avisos(&mut b), 1);
+        b.m().ir_a(Seccion::Automatico);
+        b.m().poner_arrancar_solo(true); // no es elegir
+        b.hasta("que se guarde", |m| !m.automatico.cambiando);
+        b.m().leer_automatico();
+        b.quieto();
+        assert!(b.m().automatico.danada.is_some() && !ruta.exists());
+        b.apagar();
+    }
+    b.arrancar();
+    b.hasta("que se sepa", |m| m.automatico.danada.is_some());
+    b.m().mantener_ordenada(&d);
+    b.hasta("que ande", |m| m.automatico.en_marcha);
+    assert!(b.m().automatico.danada.is_none());
+    b.arrancar();
+    b.hasta("que se lea", |m| prendidas(m).len() == 1);
+    assert_eq!(avisos(&mut b), 0);
+    let aparte = fs::read_to_string(datos.join("automatico (dañado).json")).unwrap();
+    assert_eq!(aparte, "{ cortado por la mit");
+
+    fs::write(&ruta, "otra vez").unwrap();
+    b.arrancar();
+    b.hasta("que se sepa", |m| m.automatico.danada.is_some());
+    b.m().empezar_sin_carpetas();
+    b.hasta("que se guarde", |m| !m.automatico.cambiando);
+    assert_eq!(avisos(&mut b), 0, "ya no viene al caso");
+    b.arrancar();
+    b.hasta("mirar", |m| m.automatico.arranque.is_some());
+    assert!(b.m().automatico.danada.is_none() && avisos(&mut b) == 0);
+}
+
+/// Con la pantalla abierta la cuenta se pone al día sola, y si no se la mira no se cuenta.
+#[test]
+fn lo_que_hay_en_cada_carpeta_se_cuenta_solo() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "b.jpg"]);
+    b.arrancar();
+    b.m().mantener_ordenada(&d);
+    let sueltos = |m: &Modelo| m.automatico().situacion(&d).map(|s| s.sueltos);
+    b.hasta("contarlos", |m| sueltos(m) == Some(2));
+    let turno = b.m().automatico().situacion(&d).unwrap().turno.unwrap();
+    let un_dia = chrono::Utc::now().timestamp() + 24 * 3600;
+    assert!((un_dia - 60..=un_dia).contains(&turno.primero), "{turno:?}");
+    b.m().ir_a(Seccion::Automatico);
+    // Lo de recién cambiado se vuelve a mirar enseguida; después, cada tanto.
+    b.hasta("que haya pasado", |m| {
+        let falta = m.revisar_automatico_a;
+        falta.is_some_and(|t| t > Instant::now() + Duration::from_secs(10))
+    });
+    fs::write(d.join("c.jpg"), "llegó con la pantalla abierta").unwrap();
+    let mas_tarde = |b: &mut Banco, s| b.m().tick(Instant::now() + Duration::from_secs(s));
+    let despierta = mas_tarde(&mut b, 1).expect("se vuelve a mirar sin que nadie toque nada");
+    assert!(despierta <= CONTAR_CADA, "{despierta:?}");
+    assert_eq!(sueltos(b.m()), Some(2));
+    mas_tarde(&mut b, 60);
+    b.hasta("contarlo", |m| sueltos(m) == Some(3));
+    b.m().ir_a(Seccion::Historial);
+    mas_tarde(&mut b, 120);
+    b.quieto();
+    std::thread::sleep(Duration::from_millis(100));
+    b.quieto();
+    assert!(
+        b.m().revisar_automatico_a.is_none(),
+        "nadie lo está mirando"
+    );
+}
+
 /// Un disco lleno no hace perder lo que se cambió: se intenta de nuevo al cerrar.
 #[test]
 fn guardar_los_ajustes_cuando_no_se_puede() {

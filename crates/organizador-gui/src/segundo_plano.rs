@@ -768,6 +768,12 @@ mod tests {
             ],
             t0,
         );
+        // Lo mismo que dice la ventana.
+        let t = textos::en_espera(320, "Descargas");
+        assert_eq!(
+            (&avisos(&m)[1].titulo, &avisos(&m)[1].texto),
+            (&t.titulo, &t.bajada)
+        );
         let titulos: Vec<_> = avisos(&m).iter().map(|a| a.titulo.clone()).collect();
         assert_eq!(
             titulos,
@@ -841,6 +847,56 @@ mod tests {
         c.al(Evento::Menu("seguir".into()), t0);
         assert_eq!(c.config, Configuracion::cargar());
         assert!(c.config.hay_algo_que_hacer());
+    }
+
+    /// Al prender la computadora, un antivirus la está mirando: no se va creyendo que no hay nada
+    /// para cuidar.
+    #[test]
+    fn si_al_arrancar_no_puede_leer_que_cuidar_vuelve_a_probar() {
+        let (c, s, _t, d) = con(&["a.pdf"], Espera::AlMomento);
+        drop(c);
+        let ruta = datos().join("automatico.json");
+        let guardado = fs::read(&ruta).unwrap();
+        fs::remove_file(&ruta).unwrap();
+        fs::create_dir(&ruta).unwrap(); // una carpeta no se puede leer
+        let mut c = Cuidador::nuevo(datos(), s);
+        let (_, d1) = c.al(Evento::Tiempo, dentro_de(0));
+        assert_eq!(d1, Siguiente::Esperar(SIN_LEER));
+        fs::remove_dir(&ruta).unwrap();
+        fs::write(&ruta, guardado).unwrap();
+        for h in 1..3 {
+            c.hasta_terminar(Evento::Tiempo, dentro_de(h));
+        }
+        assert!(d.join("PDF/a.pdf").exists());
+        // Si de verdad no hay nada, termina.
+        fs::remove_file(&ruta).unwrap();
+        let mut c = Cuidador::nuevo(datos(), c.sistema.clone());
+        assert_eq!(c.al(Evento::Tiempo, dentro_de(3)).1, Siguiente::Salir);
+    }
+
+    /// La ventana la encontró dañada y la apartó: acá todavía se sabe qué decía.
+    #[test]
+    fn una_lista_danada_no_deja_de_cuidar_lo_que_ya_sabia() {
+        let (mut c, _s, _t, _d) = con(&["a.pdf"], Espera::UnDia);
+        c.trabajando = true;
+        fs::write(datos().join("automatico.json"), "{ roto").unwrap();
+        assert!(matches!(Configuracion::leer(), Leida::Danada(_)));
+        c.al(
+            Evento::Mensaje(Pedido::Configuracion.a_texto()),
+            dentro_de(0),
+        );
+        c.al(Evento::Menu("pausar".into()), dentro_de(0));
+        assert!(c.config.hay_algo_que_hacer() && c.config.pausado_hasta.is_some());
+        assert!(
+            matches!(Configuracion::leer(), Leida::Danada(_)),
+            "no la dio por vacía"
+        );
+        Configuracion::default().guardar().unwrap();
+        c.al(
+            Evento::Mensaje(Pedido::Configuracion.a_texto()),
+            dentro_de(0),
+        );
+        assert!(!c.config.hay_algo_que_hacer(), "eligió no cuidar ninguna");
     }
 
     #[test]

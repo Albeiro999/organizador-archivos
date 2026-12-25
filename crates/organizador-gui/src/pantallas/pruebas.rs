@@ -820,3 +820,104 @@ fn los_dialogos_entran() {
         revisar(&mut x, "cerrar");
     }
 }
+
+/// Está en dos pantallas y es lo mismo: se cambia en una y se ve en la otra.
+#[test]
+fn arrancar_al_iniciar_windows_se_encuentra_en_los_dos_lados() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("Downloads", &["a.jpg", "b.pdf"]);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 1000.0);
+    let que = "Arrancar al iniciar Windows";
+    x.m().ir_a(Seccion::Automatico);
+    x.quieta();
+    assert!(!x.dice(que), "sin ninguna carpeta no viene al caso");
+    x.m().ir_a(Seccion::Ajustes);
+    x.esperar("Solo arranca si hay alguna carpeta en automático. Ahora no hay ninguna.");
+    x.m().mantener_ordenada(&d);
+    x.esperar("Así se cuida Descargas desde que prendés la computadora");
+    // La descripción y si está prendido, en cada una.
+    let como_esta = |x: &Mesa| {
+        let y = x.boton(que).rect().center().y;
+        let cerca = |r: Rect| (r.center().y - y).abs() < 40.0;
+        let textos = x
+            .nodos()
+            .into_iter()
+            .filter(|(t, r, _)| cerca(*r) && t.contains("computadora"));
+        let textos: Vec<String> = textos.map(|n| n.0).collect();
+        let prendido = x.boton(que).accesskit_node().toggled();
+        (textos, format!("{prendido:?}"))
+    };
+    let en_ajustes = como_esta(&x);
+    assert_eq!(en_ajustes.0.len(), 1);
+    x.m().ir_a(Seccion::Automatico);
+    x.quieta();
+    assert_eq!(como_esta(&x), en_ajustes);
+    x.tocar(que);
+    x.esperar("La próxima vez que prendas la computadora no se cuida Descargas");
+    let apagado = como_esta(&x);
+    assert_ne!(apagado.1, en_ajustes.1);
+    x.m().ir_a(Seccion::Ajustes);
+    x.quieta();
+    assert_eq!(como_esta(&x), apagado);
+}
+
+/// Lo que se lee de una carpeta en automático, y desde ahí se la ordena sin esperar.
+#[test]
+fn con_muchos_sueltos_se_pueden_ordenar_ahora() {
+    let mut b = Banco::nuevo();
+    let nombres: Vec<String> = (0..205).map(|i| format!("{i}.jpg")).collect();
+    let nombres: Vec<&str> = nombres.iter().map(String::as_str).collect();
+    let d = b.carpeta("Downloads", &nombres);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().ir_a(Seccion::Automatico);
+    x.quieta();
+    assert!(x.dice("Espero un día antes de mover cada archivo"));
+    x.tocar("Poner Descargas en automático");
+    x.esperar("Hay 205 archivos sueltos. Son muchos: mañana a la");
+    assert!(x.dice("te voy a preguntar antes de moverlos"));
+    x.tocar("Ver cómo quedaría");
+    x.tocar("Ordenar 205 archivos");
+    x.esperar("Listo, 205 archivos en su lugar");
+    assert!(x.dice("Descargas está en automático"));
+}
+
+/// Las otras cosas que puede decir la pantalla: nada se encima ni se corta.
+#[test]
+fn el_automatico_cuando_algo_no_anda() {
+    for (letra, ancho) in [(Letra::Normal, 1180.0), (Letra::MasGrande, 720.0)] {
+        let (b, d) = casa_llena();
+        let juego = b.carpeta("Juego", &["juego.exe", "motor.dll", "leeme.txt"]);
+        let datos = d.with_file_name("datos");
+        let mut x = Mesa::nueva(b, ancho, 2400.0);
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        x.m().mantener_ordenada(&juego);
+        x.m().ir_a(Seccion::Automatico);
+        x.esperar("Juego no se está cuidando");
+        x.todo_en_su_lugar("una que no se puede");
+        x.m().pausar(Some(chrono::Utc::now().timestamp() + 3600));
+        x.esperar("Mientras esté en pausa se quedan ahí");
+        assert!(!x.dice("Se guardan") && !x.dice("El primero se guarda"));
+        x.todo_en_su_lugar("en pausa");
+        x.m().pausar(None);
+        x.quieta();
+
+        let lista = datos.join("automatico.json");
+        fs::remove_file(&lista).unwrap();
+        fs::create_dir(&lista).unwrap();
+        x.m().actualizar();
+        x.esperar("Ahora no se puede leer qué carpetas están en automático");
+        assert!(x.dice("Juego no se está cuidando"), "sigue lo que se sabía");
+        x.todo_en_su_lugar("sin poder leer la lista");
+        fs::remove_dir(&lista).unwrap();
+        fs::write(&lista, "{ roto").unwrap();
+        x.m().actualizar();
+        x.esperar("Hay que volver a elegir las carpetas en automático");
+        x.todo_en_su_lugar("con la lista dañada");
+        x.tocar("Cerrar el aviso");
+        x.hasta("que se vaya", |x| x.m().automatico().danada.is_none());
+        x.quieta();
+        assert!(lista.is_file());
+    }
+}

@@ -1526,7 +1526,7 @@ impl Modelo {
 
     fn poner_lo_leido(&mut self, leida: Leida) {
         let a = &mut self.automatico;
-        let ya_se_sabia = a.danada.is_some();
+        let antes = crate::textos::lista_danada(a);
         (a.sin_leer, a.danada) = (None, None);
         match leida {
             Leida::Bien(c) => a.en_disco = c,
@@ -1538,8 +1538,13 @@ impl Modelo {
             Leida::SinLeer(e) => a.sin_leer = Some(e),
         }
         a.config = a.en_disco.clone();
-        if let Some(t) = crate::textos::lista_danada(a).filter(|_| !ya_se_sabia) {
-            self.avisar(Tono::Aviso, t.titulo, vec![t.bajada], Vec::new());
+        // En su pantalla lo dice ella.
+        match (antes, crate::textos::lista_danada(a)) {
+            (None, Some(t)) if self.seccion != Seccion::Automatico => {
+                self.avisar(Tono::Aviso, t.titulo, vec![t.bajada], Vec::new());
+            }
+            (Some(t), None) => self.carteles.retain(|c| c.texto != t.titulo),
+            _ => {}
         }
     }
 
@@ -1608,12 +1613,12 @@ impl Modelo {
         let arrancar = self.ajustes.arrancar_solo;
         let (s, t) = (self.sistema.clone(), self.trabajos.clone());
         self.fila.agregar(move || {
-            let guardada = guardar();
-            let en_marcha = match &guardada {
-                Ok(c) => poner_en_marcha(&*s, c, arrancar),
+            let en_marcha = match guardar() {
+                Ok(c) => poner_en_marcha(&*s, &c, arrancar),
                 Err(e) => Err(e.to_string()),
             };
-            let arranque = s.arranque();
+            // Si no se pudo, lo que se ve vuelve a ser lo que hay.
+            let (leida, arranque) = (Configuracion::leer(), s.arranque());
             t.enviar(Box::new(move |m| {
                 if m.automatico.version != version {
                     return;
@@ -1624,16 +1629,10 @@ impl Modelo {
                     Ok(si) => m.automatico.en_marcha = si,
                     Err(e) => m.no_cambio_lo_automatico(e),
                 }
-                match guardada {
-                    Ok(c) => {
-                        m.poner_lo_leido(Leida::Bien(c));
-                        m.mirar_situaciones();
-                        // Con el proceso ya andando, se vuelve a mirar cómo quedó todo.
-                        m.revisar_automatico_a = Some(m.ahora + Duration::from_secs(2));
-                    }
-                    // Lo que se ve vuelve a ser lo que hay.
-                    Err(_) => m.leer_automatico(),
-                }
+                m.poner_lo_leido(leida);
+                m.mirar_situaciones();
+                // Con el proceso ya andando, se vuelve a mirar cómo quedó todo.
+                m.revisar_automatico_a = Some(m.ahora + Duration::from_secs(2));
             }));
         });
     }
@@ -1646,11 +1645,12 @@ impl Modelo {
         self.automatico.error = Some(e);
     }
 
-    /// La persona ya sabe que se dañó la lista de carpetas, y no quiere elegir ninguna.
+    /// La persona ya sabe que se dañó la lista de carpetas y no quiere elegir ninguna: se guarda
+    /// una vacía.
     pub fn empezar_sin_carpetas(&mut self) {
         self.guardar_automatico(|| {
-            let c = Configuracion::default();
-            c.guardar().map(|()| c)
+            let vacia = Configuracion::default();
+            vacia.guardar().map(|()| vacia)
         });
     }
 

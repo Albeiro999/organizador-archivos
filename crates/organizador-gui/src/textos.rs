@@ -624,24 +624,6 @@ pub fn en_espera(n: usize, nombre: &str) -> Titulo {
     )
 }
 
-/// Lo mismo antes de que llegue la hora de preguntar. `None` si no va a hacer falta.
-pub fn va_a_preguntar(
-    v: &Vigilada,
-    s: Option<&Situacion>,
-    marcha: Marcha,
-    ahora: NaiveDateTime,
-) -> Option<Titulo> {
-    let s = s.filter(|s| v.activa && s.disponible && marcha == Marcha::Andando)?;
-    let t = s.turno.filter(|t| t.pregunta)?;
-    Some(titulo(
-        format!("Hay {} sueltos", archivos(s.sueltos)),
-        format!(
-            "Son muchos: {} te voy a preguntar antes de moverlos. También podés ordenarlos ahora.",
-            cuando(&t, ahora)
-        ),
-    ))
-}
-
 /// Por qué no se está cuidando una carpeta, o quedó algo sin guardar.
 pub fn problema(p: &Problema, nombre: &str) -> Titulo {
     let que = if p.a_todos {
@@ -680,6 +662,13 @@ fn que_queda(s: &Situacion, marcha: Marcha, ahora: NaiveDateTime) -> String {
     }
     let mut texto = format!("{}.", hay(n));
     match (marcha, &s.turno) {
+        (Marcha::Andando, Some(t)) if t.pregunta => {
+            texto += &format!(
+                " Son muchos: {} te voy a preguntar antes de moverlos. Si no querés esperar, \
+                 ordenalos ahora.",
+                cuando(t, ahora)
+            );
+        }
         (Marcha::Andando, Some(t)) => {
             let quienes = match t.cuantos {
                 _ if n == 1 => "Se guarda".to_string(),
@@ -745,9 +734,7 @@ pub fn situacion(
     }
     let mut texto = frases.join(" ");
     // Si hay que decidir algo o no se puede, lo que falta va en un aviso.
-    let en_un_aviso =
-        s.en_espera.is_some() || sin_cuidar || va_a_preguntar(v, Some(s), marcha, ahora).is_some();
-    if !en_un_aviso {
+    if s.en_espera.is_none() && !sin_cuidar {
         texto.push('\n');
         texto.push_str(&que_queda(s, marcha, ahora));
     }
@@ -775,8 +762,9 @@ pub fn al_iniciar(si: bool, deshabilitado: bool, cuales: &[String]) -> String {
     }
     if si {
         return format!(
-            "Queda un ícono al lado del reloj. Si lo apagás, la próxima vez que prendas la \
-             computadora {no_se_cuidan} {ellas} hasta que abras Organizador."
+            "Así {} {ellas} desde que prendés la computadora, con un ícono al lado del reloj. Si \
+             apagás esto, la próxima vez {no_se_cuidan} hasta que abras Organizador.",
+            segun(cuales.len(), "se cuida", "se cuidan")
         );
     }
     format!(
@@ -1458,23 +1446,18 @@ mod tests {
             }),
             ..Situacion::default()
         };
-        let avisa = |s: &Situacion, m| va_a_preguntar(&v, Some(s), m, ahora);
-        let t = avisa(&s, Marcha::Andando).unwrap();
-        assert_eq!(t.titulo, "Hay 1.434 archivos sueltos");
-        assert_eq!(
-            t.bajada,
-            "Son muchos: mañana a las 20:44 te voy a preguntar antes de moverlos. También podés \
-             ordenarlos ahora."
-        );
-        // Lo que dice el aviso no se repite. Sin nadie que las cuide, no hay aviso.
         let texto = |s: &Situacion, m| situacion(&v, Some(s), m, ahora);
-        assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
-        assert_eq!(avisa(&s, Marcha::EnPausa), None);
+        assert_eq!(
+            texto(&s, Marcha::Andando),
+            "Todavía no guardó nada.\nHay 1.434 archivos sueltos. Son muchos: mañana a las 20:44 \
+             te voy a preguntar antes de moverlos. Si no querés esperar, ordenalos ahora."
+        );
+        // Sin nadie que las cuide, nadie va a preguntar.
         assert!(texto(&s, Marcha::Parada).ends_with("Hay 1.434 archivos sueltos."));
+        assert!(texto(&s, Marcha::EnPausa).ends_with("Mientras esté en pausa se quedan ahí."));
 
         (s.turno, s.en_espera) = (None, Some(1434));
         assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
-        assert_eq!(avisa(&s, Marcha::Andando), None);
         let t = en_espera(1434, "Descargas");
         revisar(&t.bajada);
         assert_eq!(t.titulo, "Hay 1.434 archivos para guardar en Descargas");
@@ -1504,15 +1487,16 @@ mod tests {
         }
         assert_eq!(
             al_iniciar(true, false, &v(2)),
-            "Queda un ícono al lado del reloj. Si lo apagás, la próxima vez que prendas la \
-             computadora no se cuidan Descargas y Escritorio hasta que abras Organizador."
+            "Así se cuidan Descargas y Escritorio desde que prendés la computadora, con un ícono \
+             al lado del reloj. Si apagás esto, la próxima vez no se cuidan hasta que abras \
+             Organizador."
         );
         assert_eq!(
             al_iniciar(false, false, &v(1)),
             "La próxima vez que prendas la computadora no se cuida Descargas hasta que abras \
              Organizador."
         );
-        assert!(al_iniciar(true, false, &v(4)).contains("no se cuidan las 4 carpetas en"));
+        assert!(al_iniciar(true, false, &v(4)).contains("se cuidan las 4 carpetas en automático"));
         assert!(al_iniciar(true, false, &[]).starts_with("Solo arranca si hay alguna carpeta"));
     }
 
