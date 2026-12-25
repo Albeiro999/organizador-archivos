@@ -127,6 +127,7 @@ pub fn aplicar_planes(
             Err(e) => res.errores.push((plan.raiz.clone(), e)),
         }
     }
+    automatico::guardo_la_persona(&res.registros);
     res
 }
 
@@ -230,7 +231,7 @@ pub fn deshacer_ids(
     opciones: OpcionesDeshacer,
     seguimiento: &mut Seguimiento,
 ) -> Resultado<Devolucion> {
-    let _bloqueo = Bloqueo::tomar(&historial::directorio_base()?, ESPERA_BLOQUEO)?;
+    let bloqueo = Bloqueo::tomar(&historial::directorio_base()?, ESPERA_BLOQUEO)?;
     let mut res = Devolucion::default();
     let mut registros: Vec<Registro> = Vec::new();
     let mut unicos: Vec<&String> = ids.iter().collect();
@@ -303,7 +304,7 @@ pub fn deshacer_ids(
         res.carpetas_borradas.extend(r.carpetas_borradas);
     }
     res.carpetas_borradas.extend(quitar_restos(&raices));
-    automatico::respetar(&de_vuelta);
+    automatico::respetar(&de_vuelta, &bloqueo);
     Ok(res)
 }
 

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::Vigilada;
-use crate::disco::{apartar_roto, con_paciencia, escribir_seguro, leer};
+use crate::disco::{apartar_roto, con_paciencia, escribir_seguro, leer, Bloqueo};
 use crate::historial::{self, Registro, TipoOperacion};
 use crate::nucleo::{a_milisegundos, a_texto, norm, Huella, Movimiento, Plan};
 use crate::unicode::casefold;
@@ -60,6 +60,9 @@ pub(super) struct Recuerdo {
     /// Los que ya se guardaron, para reconocerlos si vuelven.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     guardados: Vec<Guardado>,
+    /// Se empezó a mover y no se anotó cómo terminó.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    a_medias: bool,
     /// Cuándo se avisó que había archivos sueltos.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avisada: Option<i64>,
@@ -203,6 +206,28 @@ impl Recuerdo {
         self.problema = None;
     }
 
+    /// Si la última vez el programa se cortó mientras movía, averigua en el historial hasta
+    /// dónde llegó.
+    pub fn terminar_lo_cortado(&mut self, bloqueo: &Bloqueo) {
+        if !self.a_medias || historial::recuperar_con(bloqueo).is_err() {
+            return;
+        }
+        let del_historial = del_historial(&self.raiz);
+        let movidos: HashSet<(&str, Huella)> = del_historial.iter().map(Guardado::clave).collect();
+        let vistos = &mut self.vistos;
+        self.guardados.retain(|g| {
+            let clave = g.clave();
+            let dudoso = vistos
+                .get(clave.0)
+                .is_some_and(|x| !x.respetar && x.huella() == clave.1);
+            if dudoso && movidos.contains(&clave) {
+                vistos.remove(clave.0); // si está suelto, es que lo sacaron
+            }
+            !dudoso || movidos.contains(&clave)
+        });
+        self.a_medias = false;
+    }
+
     /// Compara con lo que hay ahora en la carpeta.
     pub fn poner_al_dia(&mut self, plan: &Plan, hora: i64) {
         let mut antes = std::mem::take(&mut self.vistos);
@@ -305,6 +330,7 @@ impl Recuerdo {
     pub fn se_van(&mut self, plan: &Plan) {
         let nuevos = plan.iter().map(|m| (&*m.origen, &*m.destino, m.huella));
         self.anotar(nuevos.collect(), a_milisegundos(SystemTime::now()));
+        self.a_medias = true;
     }
 
     /// Corrige lo anotado con lo que de verdad pasó.
@@ -322,6 +348,18 @@ impl Recuerdo {
         self.no_se_fueron(plan);
     }
 
+    /// Lo que estaba suelto en esta carpeta y se guardó en otra operación.
+    pub fn los_que_eran_suyos(&mut self, r: &Registro) {
+        let clave = norm(&self.raiz);
+        let suyos = r.movimientos.iter().filter_map(|m| {
+            let origen = Path::new(&m.origen);
+            let suelto = !m.carpeta && origen.parent().is_some_and(|d| norm(d) == clave);
+            suelto.then_some((origen, Path::new(&m.destino), m.huella()?))
+        });
+        let suyos: Vec<_> = suyos.collect();
+        self.anotar(suyos, a_milisegundos(SystemTime::now()));
+    }
+
     /// Borra lo anotado por [`Recuerdo::se_van`] de los que siguen en su lugar.
     pub fn no_se_fueron(&mut self, plan: &Plan) {
         let siguen: HashSet<(&str, Huella)> = plan
@@ -329,15 +367,14 @@ impl Recuerdo {
             .filter(|m| existe(&m.origen))
             .map(|m| (nombre(&m.origen), m.huella))
             .collect();
-        self.guardados
-            .retain(|g| !siguen.contains(&(&*g.nombre, g.huella())));
+        self.guardados.retain(|g| !siguen.contains(&g.clave()));
+        self.a_medias = false;
     }
 
     fn anotar(&mut self, nuevos: Vec<(&Path, &Path, Huella)>, cuando_ms: i64) {
         let repetidos: HashSet<(&str, Huella)> =
             nuevos.iter().map(|(o, _, h)| (nombre(o), *h)).collect();
-        self.guardados
-            .retain(|g| !repetidos.contains(&(&*g.nombre, g.huella())));
+        self.guardados.retain(|g| !repetidos.contains(&g.clave()));
         for (origen, destino, huella) in nuevos {
             self.guardados.push(Guardado {
                 nombre: nombre(origen).to_string(),
@@ -379,6 +416,10 @@ impl Visto {
 }
 
 impl Guardado {
+    fn clave(&self) -> (&str, Huella) {
+        (&self.nombre, self.huella())
+    }
+
     fn huella(&self) -> Huella {
         Huella {
             tamano: self.tamano,

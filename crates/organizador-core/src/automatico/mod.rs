@@ -333,6 +333,9 @@ impl Vigilante {
             Mirada::Hay(m) => *m,
         };
         let r = self.memoria.recuerdo(v, &plan.raiz);
+        if let Ok(b) = bloqueo {
+            r.terminar_lo_cortado(b);
+        }
         r.poner_al_dia(&plan, hora);
         if v.cuidado == Cuidado::Avisar {
             return r.sueltos(&plan, hora, v.cada);
@@ -563,9 +566,32 @@ fn por_que_no(m: Motivo) -> String {
 ///
 /// Hay que llamarla con el bloqueo de las operaciones tomado. Si no se puede anotar no se
 /// pierde nada: lo que había guardado el modo automático lo reconoce él.
-pub(crate) fn respetar(rutas: &[PathBuf]) {
+pub(crate) fn respetar(rutas: &[PathBuf], _bloqueo: &Bloqueo) {
+    if !rutas.is_empty() {
+        recordar(|r| {
+            let clave = norm(&r.raiz);
+            let suya = |p: &&PathBuf| p.parent().is_some_and(|d| norm(d) == clave);
+            let suyas: Vec<_> = rutas.iter().filter(suya).collect();
+            suyas.into_iter().for_each(|p| r.respetar(p));
+        });
+    }
+}
+
+/// Anota lo que guardó la persona con el programa abierto: si después lo saca de ahí, es
+/// porque lo quiere suelto, igual que si lo hubiera guardado el modo automático.
+pub(crate) fn guardo_la_persona(registros: &[Registro]) {
+    if registros.iter().all(|r| r.movimientos.is_empty()) {
+        return;
+    }
+    if let Ok(_bloqueo) = directorio_base().and_then(|b| Bloqueo::tomar(&b, PACIENCIA)) {
+        recordar(|r| registros.iter().for_each(|x| r.los_que_eran_suyos(x)));
+    }
+}
+
+/// Cambia lo que se recuerda en el disco de cada carpeta encendida.
+fn recordar(cambiar: impl Fn(&mut Recuerdo)) {
     let config = Configuracion::cargar();
-    if rutas.is_empty() || !config.hay_algo_que_hacer() {
+    if !config.hay_algo_que_hacer() {
         return;
     }
     let Ok(base) = directorio_base() else { return };
@@ -574,15 +600,8 @@ pub(crate) fn respetar(rutas: &[PathBuf]) {
     };
     let (mut memoria, antes) = leido.unwrap_or_default();
     for v in config.carpetas.iter().filter(|v| v.activa) {
-        let Ok(raiz) = validar_carpeta(&v.ruta) else {
-            continue;
-        };
-        let clave = norm(&raiz);
-        let suya = |p: &&PathBuf| p.parent().is_some_and(|d| norm(d) == clave);
-        let mut suyas = rutas.iter().filter(suya).peekable();
-        if suyas.peek().is_some() {
-            let r = memoria.recuerdo(v, &raiz);
-            suyas.for_each(|p| r.respetar(p));
+        if let Ok(raiz) = validar_carpeta(&v.ruta) {
+            cambiar(memoria.recuerdo(v, &raiz));
         }
     }
     if let Ok(texto) = memoria.a_texto() {
