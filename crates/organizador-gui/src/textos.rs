@@ -1014,13 +1014,7 @@ mod tests {
     #[test]
     fn como_estan_las_que_se_cuidan_solas() {
         let ahora = leer_momento("2026-12-25T12:00:00").unwrap();
-        let mut v = Vigilada {
-            ruta: "/d".into(),
-            activa: true,
-            cuidado: Cuidado::Ordenar,
-            espera: Espera::UnDia,
-            cada: Cada::Semana,
-        };
+        let mut v = Vigilada::nueva("/d");
         let mut s = Situacion {
             ruta: "/d".into(),
             disponible: true,

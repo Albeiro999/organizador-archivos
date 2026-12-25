@@ -33,6 +33,8 @@ const MIRAR: Duration = Duration::from_millis(250);
 /// Como mucho, cada cuánto se avisa que se guardó algo. Si no, un archivo por vez, sería un
 /// aviso atrás del otro.
 const ENTRE_AVISOS: Duration = Duration::from_secs(3 * 60 * 60);
+/// Lo máximo que se espera hasta la próxima revisión.
+const LO_MAS_LEJOS: Duration = Duration::from_secs(60 * 60);
 /// El mismo problema no se repite antes de esto.
 const ENTRE_PROBLEMAS: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -53,13 +55,6 @@ enum Terminado {
     NoVolvio(String),
 }
 
-/// Lo que se guardó y todavía no se contó.
-#[derive(Debug, Default)]
-struct PorContar {
-    ids: Vec<String>,
-    cuantos: usize,
-}
-
 /// Decide qué hacer con cada cosa que pasa.
 pub struct Cuidador {
     datos: PathBuf,
@@ -76,9 +71,12 @@ pub struct Cuidador {
     trabajando: bool,
     /// Próxima revisión.
     proxima: SystemTime,
+    /// Mientras revisaba pidieron otra: puede que lo nuevo no lo haya visto.
+    de_nuevo: bool,
     permitidas: Vec<PathBuf>,
     por_deshacer: Vec<String>,
-    por_contar: HashMap<PathBuf, PorContar>,
+    /// Lo que se guardó y todavía no se contó: operaciones, y cuántos archivos en cada una.
+    por_contar: HashMap<PathBuf, Vec<(String, usize)>>,
     ultimo_aviso: Option<SystemTime>,
     problemas: HashMap<(PathBuf, String), SystemTime>,
     saliendo: bool,
@@ -100,6 +98,7 @@ impl Cuidador {
             rx,
             trabajando: false,
             proxima: UNIX_EPOCH,
+            de_nuevo: false,
             permitidas: Vec::new(),
             por_deshacer: Vec::new(),
             por_contar: HashMap::new(),
@@ -122,7 +121,7 @@ impl Cuidador {
             Evento::Menu(id) => match id.as_str() {
                 "abrir" => self.ventana(Pedido::Abrir { carpetas: vec![] }),
                 "historial" => self.ventana(Pedido::Historial),
-                "revisar" => self.proxima = UNIX_EPOCH,
+                "revisar" => self.cuanto_antes(),
                 "pausar" => self.pausar(Some(manana())),
                 "seguir" => self.pausar(None),
                 "salir" => self.saliendo = true,
@@ -134,6 +133,9 @@ impl Cuidador {
         }
         while let Ok(t) = self.rx.try_recv() {
             self.termino(t, ahora, &mut m);
+        }
+        if !falta_poco(self.proxima, ahora) {
+            self.proxima = UNIX_EPOCH; // atrasaron el reloj
         }
         if !self.trabajando {
             if !self.por_deshacer.is_empty() {
@@ -164,9 +166,13 @@ impl Cuidador {
     }
 
     fn en_pausa(&self, ahora: SystemTime) -> bool {
-        self.config
-            .pausado_hasta
-            .is_some_and(|p| segundos(ahora) < p)
+        self.config.en_pausa(ahora)
+    }
+
+    /// Revisa apenas pueda.
+    fn cuanto_antes(&mut self) {
+        self.proxima = UNIX_EPOCH;
+        self.de_nuevo = self.trabajando;
     }
 
     // ------------------------------------------------------------- pedidos
@@ -176,12 +182,12 @@ impl Cuidador {
             Pedido::Configuracion => {
                 self.config = Configuracion::cargar();
                 self.ajustes = Ajustes::consultar(&self.datos);
-                self.proxima = UNIX_EPOCH;
+                self.cuanto_antes();
             }
-            Pedido::Revisar => self.proxima = UNIX_EPOCH,
+            Pedido::Revisar => self.cuanto_antes(),
             Pedido::Permitir { carpeta } => {
                 self.permitidas.push(carpeta);
-                self.proxima = UNIX_EPOCH;
+                self.cuanto_antes();
             }
             Pedido::Cerrar => self.saliendo = true,
             p @ (Pedido::Abrir { .. } | Pedido::Historial | Pedido::Automatico) => self.ventana(p),
@@ -226,7 +232,7 @@ impl Cuidador {
             fallos::anotar(&format!("no se pudo guardar la pausa: {e}"));
         }
         self.config = c;
-        self.proxima = UNIX_EPOCH;
+        self.cuanto_antes();
         self.avisar_ventana();
     }
 
@@ -265,6 +271,7 @@ impl Cuidador {
         let config = self.config.clone();
         let vigilante = self.vigilante.take();
         let permitidas = std::mem::take(&mut self.permitidas);
+        let encendida = self.sistema.encendida_hace();
         self.en_otro_hilo(move || {
             let mut v = match vigilante.map_or_else(Vigilante::abrir, Ok) {
                 Ok(v) => v,
@@ -273,6 +280,7 @@ impl Cuidador {
                     return Terminado::Revision(None, Vec::new());
                 }
             };
+            v.encendida_hace(encendida);
             for p in permitidas {
                 v.permitir(&p);
             }
@@ -289,7 +297,7 @@ impl Cuidador {
     fn deshacer(&mut self) {
         let ids = std::mem::take(&mut self.por_deshacer);
         for c in self.por_contar.values_mut() {
-            c.ids.retain(|i| !ids.contains(i));
+            c.retain(|(i, _)| !ids.contains(i));
         }
         self.en_otro_hilo(move || match volver_atras(&ids) {
             Ok(v) => Terminado::Vuelta(v),
@@ -305,8 +313,10 @@ impl Cuidador {
                     .as_ref()
                     .map_or(Duration::from_secs(60), |v| v.proxima(&self.config, ahora));
                 self.vigilante = v;
-                self.proxima =
-                    ahora + espera.clamp(Duration::from_secs(1), Duration::from_secs(3600));
+                self.proxima = match std::mem::take(&mut self.de_nuevo) {
+                    true => UNIX_EPOCH,
+                    false => ahora + espera.clamp(Duration::from_secs(1), LO_MAS_LEJOS),
+                };
                 let hubo = novedades
                     .iter()
                     .any(|n| matches!(n, Novedad::Guardados { .. }));
@@ -353,8 +363,7 @@ impl Cuidador {
                 movidos,
             } => {
                 let c = self.por_contar.entry(carpeta).or_default();
-                c.ids.push(id);
-                c.cuantos += movidos;
+                c.push((id, movidos));
             }
             Novedad::Sueltos { carpeta, cantidad } => m.push(Muestra::Aviso(Aviso {
                 titulo: format!(
@@ -383,10 +392,8 @@ impl Cuidador {
             })),
             Novedad::Problema { carpeta, error } => {
                 let clave = (carpeta, error);
-                let reciente = self.problemas.get(&clave).is_some_and(|t| {
-                    ahora.duration_since(*t).unwrap_or_default() < ENTRE_PROBLEMAS
-                });
-                if reciente {
+                let ultimo = self.problemas.get(&clave);
+                if ultimo.is_some_and(|t| hace_menos(ENTRE_PROBLEMAS, *t, ahora)) {
                     return;
                 }
                 let (carpeta, error) = clave.clone();
@@ -405,7 +412,7 @@ impl Cuidador {
     fn contar_lo_guardado(&mut self, ahora: SystemTime, m: &mut Vec<Muestra>) {
         let hace_poco = self
             .ultimo_aviso
-            .is_some_and(|t| ahora.duration_since(t).unwrap_or_default() < ENTRE_AVISOS);
+            .is_some_and(|t| hace_menos(ENTRE_AVISOS, t, ahora));
         let config = &self.config;
         let listas: Vec<PathBuf> = self
             .por_contar
@@ -421,23 +428,25 @@ impl Cuidador {
             .cloned()
             .collect();
         for r in listas {
-            let Some(c) = self.por_contar.remove(&r) else {
-                continue;
-            };
-            if c.ids.is_empty() {
+            let mut c = self.por_contar.remove(&r).unwrap_or_default();
+            // Lo que ya se deshizo desde la ventana no hace falta contarlo.
+            c.retain(|(id, _)| !historial::cargar_exacto(id).is_ok_and(|r| r.deshecha));
+            if c.is_empty() {
                 continue;
             }
+            let cuantos = c.iter().map(|(_, n)| n).sum();
+            let ids: Vec<String> = c.into_iter().map(|(id, _)| id).collect();
             m.push(Muestra::Aviso(Aviso {
                 titulo: format!(
                     "Se {} {} de {}",
-                    segun(c.cuantos, "guardó", "guardaron"),
-                    plural(c.cuantos, "archivo", "archivos"),
+                    segun(cuantos, "guardó", "guardaron"),
+                    plural(cuantos, "archivo", "archivos"),
                     self.nombre(&r)
                 ),
-                texto: que_se_guardo(&c.ids),
+                texto: que_se_guardo(&ids),
                 accion: "historial".into(),
                 botones: vec![
-                    ("Deshacer".into(), format!("deshacer:{}", c.ids.join(","))),
+                    ("Deshacer".into(), format!("deshacer:{}", ids.join(","))),
                     ("Abrir carpeta".into(), con_ruta("abrir", &r)),
                 ],
             }));
@@ -496,9 +505,14 @@ fn con_ruta(que: &str, r: &Path) -> String {
     format!("{que}:{}", r.display())
 }
 
-fn segundos(t: SystemTime) -> i64 {
-    t.duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+/// Si `t` pasó hace menos de `d`. Si está en el futuro es que cambió la hora: no cuenta.
+fn hace_menos(d: Duration, t: SystemTime, ahora: SystemTime) -> bool {
+    ahora.duration_since(t).is_ok_and(|p| p < d)
+}
+
+/// `false` si `t` está más lejos de lo que se puede esperar.
+fn falta_poco(t: SystemTime, ahora: SystemTime) -> bool {
+    t.duration_since(ahora).unwrap_or_default() <= LO_MAS_LEJOS
 }
 
 /// Mañana a las 6, hora local.
@@ -603,14 +617,42 @@ pub fn correr(datos: PathBuf) -> i32 {
 }
 
 #[cfg(test)]
+impl Cuidador {
+    /// Le cuenta algo y espera a que termine lo que tenga que hacer. Devuelve los avisos.
+    #[track_caller]
+    pub(crate) fn hasta_terminar(&mut self, e: Evento, ahora: SystemTime) -> Vec<Aviso> {
+        let limite = std::time::Instant::now() + Duration::from_secs(60);
+        let (mut m, _) = self.al(e, ahora);
+        while self.trabajando {
+            assert!(std::time::Instant::now() < limite, "nunca terminó");
+            std::thread::sleep(Duration::from_millis(2));
+            m.extend(self.al(Evento::Tiempo, ahora).0);
+        }
+        let avisos = m.into_iter().filter_map(|m| match m {
+            Muestra::Aviso(a) => Some(a),
+            _ => None,
+        });
+        avisos.collect()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::casa::Casa;
     use crate::sistema::prueba::DeMentira;
+    use std::fs;
 
-    fn cuidador() -> (Cuidador, Arc<DeMentira>, tempfile::TempDir) {
-        let t = tempfile::tempdir().unwrap();
+    const HORA: u64 = 3600;
+
+    fn dentro_de(horas: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(1_800_000_000 + horas * HORA)
+    }
+
+    fn cuidador() -> (Cuidador, Arc<DeMentira>, Casa) {
+        let t = Casa::nueva();
         let s = Arc::new(DeMentira::default());
-        let mut c = Cuidador::nuevo(t.path().to_path_buf(), s.clone());
+        let mut c = Cuidador::nuevo(t.datos(), s.clone());
         c.ajustes = Some(Ajustes::default());
         crate::modelo::automatico::cambiar(&mut c.config, Path::new("/casa/Descargas"), |_| {});
         (c, s, t)
@@ -749,25 +791,142 @@ mod tests {
         assert_eq!(d, Siguiente::Esperar(MIRAR));
         c.tx.send(Terminado::Revision(None, vec![])).unwrap();
         assert_eq!(c.al(Evento::Tiempo, t0).1, Siguiente::Salir);
-        // Sin nada para cuidar, tampoco sigue.
-        let (mut c, _s, _t) = cuidador();
-        c.config.carpetas[0].activa = false;
-        assert_eq!(c.al(Evento::Tiempo, t0).1, Siguiente::Salir);
+    }
+
+    #[test]
+    fn cuando_termina_solo() {
         let (mut c, _s, _t) = cuidador();
         c.trabajando = true;
-        assert_eq!(c.al(Evento::Terminar, t0).1, Siguiente::Salir);
+        assert_eq!(c.al(Evento::Terminar, dentro_de(0)).1, Siguiente::Salir);
+        // Sin nada para cuidar, tampoco sigue.
+        c.trabajando = false;
+        c.config.carpetas[0].activa = false;
+        assert_eq!(c.al(Evento::Tiempo, dentro_de(0)).1, Siguiente::Salir);
     }
 
     #[test]
     fn sin_poder_leer_los_ajustes_no_toca_nada() {
         let (mut c, _s, t) = cuidador();
-        std::fs::write(Ajustes::ruta(t.path()), "{ roto").unwrap();
+        fs::create_dir_all(t.datos()).unwrap();
+        fs::write(Ajustes::ruta(&t.datos()), "{ roto").unwrap();
         c.ajustes = None;
         let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let (_, d) = c.al(Evento::Tiempo, t0);
         assert!(!c.trabajando);
         assert_eq!(d, Siguiente::Esperar(Duration::from_secs(300)));
-        assert!(Ajustes::ruta(t.path()).exists(), "ni siquiera lo renombra");
+        assert!(
+            Ajustes::ruta(&t.datos()).exists(),
+            "ni siquiera lo renombra"
+        );
+    }
+
+    /// Un cuidador con una carpeta de verdad.
+    fn con(archivos: &[&str], espera: Espera) -> (Cuidador, Arc<DeMentira>, Casa, PathBuf) {
+        let t = Casa::nueva();
+        let d = t.carpeta("Descargas", archivos);
+        let mut config = Configuracion::default();
+        crate::modelo::automatico::cambiar(&mut config, &d, |v| v.espera = espera);
+        config.guardar().unwrap();
+        let s = Arc::new(DeMentira::default());
+        (Cuidador::nuevo(t.datos(), s.clone()), s, t, d)
+    }
+
+    #[test]
+    fn guarda_avisa_y_se_puede_deshacer() {
+        let (mut c, s, _t, d) = con(&["a.pdf", "b.jpg"], Espera::UnDia);
+        for h in [0, 6, 12, 23] {
+            assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(h)).is_empty());
+        }
+        assert!(d.join("a.pdf").exists());
+        let a = c.hasta_terminar(Evento::Tiempo, dentro_de(24)).remove(0);
+        assert_eq!(a.titulo, "Se guardaron 2 archivos de Descargas");
+        assert!(
+            a.texto.contains("a.pdf está en PDF") && a.texto.contains("b.jpg está en Imágenes"),
+            "{}",
+            a.texto
+        );
+        assert!(d.join("PDF/a.pdf").exists() && d.join("Imágenes/b.jpg").exists());
+        assert!(s.tomar().contains(&"ventana Novedades".to_string()));
+
+        // «Deshacer», desde el aviso.
+        assert_eq!(a.botones[0].0, "Deshacer");
+        let boton = Evento::Aviso(a.botones[0].1.clone());
+        let v = c.hasta_terminar(boton, dentro_de(25)).remove(0);
+        assert_eq!(v.titulo, "Volvieron 2 archivos a su lugar");
+        assert!(d.join("a.pdf").exists() && d.join("b.jpg").exists());
+
+        // Los devueltos no se tocan más; lo nuevo sí.
+        fs::write(d.join("nuevo.mp3"), "x").unwrap();
+        let mut avisos = Vec::new();
+        for h in 26..200 {
+            avisos.extend(c.hasta_terminar(Evento::Tiempo, dentro_de(h)));
+        }
+        let titulos: Vec<_> = avisos.iter().map(|a| a.titulo.as_str()).collect();
+        assert_eq!(titulos, ["Se guardó 1 archivo de Descargas"]);
+        assert!(d.join("a.pdf").exists() && d.join("b.jpg").exists());
+        assert!(d.join("Música/nuevo.mp3").exists());
+    }
+
+    #[test]
+    fn lo_que_ya_se_deshizo_no_se_cuenta() {
+        let (mut c, _s, _t, d) = con(&["a.pdf"], Espera::UnDia);
+        c.hasta_terminar(Evento::Tiempo, dentro_de(0));
+        fs::write(d.join("b.jpg"), "x").unwrap();
+        c.hasta_terminar(Evento::Tiempo, dentro_de(1));
+        assert_eq!(c.hasta_terminar(Evento::Tiempo, dentro_de(24)).len(), 1);
+        // El segundo sale enseguida: se junta para no molestar.
+        assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(25)).is_empty());
+        assert!(d.join("Imágenes/b.jpg").exists());
+        // Mientras tanto la persona lo ve en la ventana y lo devuelve.
+        let ultima = historial::ultimo().unwrap().unwrap().id.unwrap();
+        volver_atras(&[ultima]).unwrap();
+        assert!(d.join("b.jpg").exists());
+        for h in 26..60 {
+            assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(h)).is_empty());
+        }
+    }
+
+    #[test]
+    fn si_son_muchos_espera_que_le_digan() {
+        let nombres: Vec<String> = (0..205).map(|i| format!("f{i}.jpg")).collect();
+        let nombres: Vec<&str> = nombres.iter().map(String::as_str).collect();
+        let (mut c, _s, _t, d) = con(&nombres, Espera::AlMomento);
+        c.hasta_terminar(Evento::Tiempo, dentro_de(0));
+        let a = c.hasta_terminar(Evento::Tiempo, dentro_de(1)).remove(0);
+        assert_eq!(a.titulo, "Aparecieron 205 archivos en Descargas");
+        assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(2)).is_empty());
+        assert_eq!(a.botones[0].0, "Ordenarlos");
+        // Aunque lo diga justo cuando está revisando, le hace caso enseguida.
+        c.al(Evento::Tiempo, dentro_de(3));
+        assert!(c.trabajando);
+        let boton = Evento::Aviso(a.botones[0].1.clone());
+        let a = c.hasta_terminar(boton, dentro_de(3));
+        assert_eq!(a[0].titulo, "Se guardaron 205 archivos de Descargas");
+        assert_eq!(fs::read_dir(d.join("Imágenes")).unwrap().count(), 205);
+    }
+
+    #[test]
+    fn un_programa_no_se_toca_y_se_cuenta_una_vez() {
+        let (mut c, _s, _t, d) = con(&["juego.exe", "motor.dll", "leeme.txt"], Espera::AlMomento);
+        let a = c.hasta_terminar(Evento::Tiempo, dentro_de(0)).remove(0);
+        assert_eq!(a.titulo, "No se pudo ordenar Descargas");
+        assert!(a.texto.starts_with("Parece un programa"), "{}", a.texto);
+        for h in 1..50 {
+            assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(h)).is_empty());
+        }
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn si_atrasan_el_reloj_sigue_revisando() {
+        let (mut c, _s, _t, d) = con(&["a.pdf"], Espera::UnDia);
+        c.hasta_terminar(Evento::Tiempo, dentro_de(10_000));
+        assert!(c.proxima > dentro_de(10_000));
+        // Meses para atrás: no puede quedarse esperando a que llegue aquella hora.
+        for h in 0..26 {
+            c.hasta_terminar(Evento::Tiempo, dentro_de(h));
+        }
+        assert!(d.join("PDF/a.pdf").exists());
     }
 
     #[test]

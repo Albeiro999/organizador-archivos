@@ -4,6 +4,8 @@
 pub mod ajustes;
 pub mod app;
 pub mod argumentos;
+#[cfg(test)]
+mod casa;
 pub mod fallos;
 pub mod formato;
 pub mod modelo;

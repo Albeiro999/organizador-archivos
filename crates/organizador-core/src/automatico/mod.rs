@@ -178,7 +178,8 @@ impl Vigilante {
     /// Cuánto esperar hasta la próxima revisión.
     pub fn proxima(&self, config: &Configuracion, ahora: SystemTime) -> Duration {
         let hora = segundos(ahora) - self.memoria.desfase;
-        let mut falta = 15 * MINUTO;
+        let pendiente = !self.permitidas.is_empty(); // no se pudo: había otra operación
+        let mut falta = if pendiente { MINUTO } else { 15 * MINUTO };
         for v in &config.carpetas {
             if !v.activa || v.cuidado != Cuidado::Ordenar {
                 continue;

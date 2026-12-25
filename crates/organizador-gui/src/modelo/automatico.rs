@@ -58,13 +58,7 @@ pub(crate) fn cambiar(config: &mut Configuracion, ruta: &Path, f: impl FnOnce(&m
     let i = match config.carpetas.iter().position(|c| norm(&c.ruta) == clave) {
         Some(i) => i,
         None => {
-            config.carpetas.push(Vigilada {
-                ruta: ruta.to_path_buf(),
-                activa: true,
-                cuidado: Default::default(),
-                espera: Default::default(),
-                cada: Default::default(),
-            });
+            config.carpetas.push(Vigilada::nueva(ruta));
             config.carpetas.len() - 1
         }
     };

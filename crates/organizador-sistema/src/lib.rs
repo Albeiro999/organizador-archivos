@@ -7,3 +7,4 @@
 pub mod archivos;
 #[cfg(feature = "escritorio")]
 pub mod escritorio;
+pub mod reloj;
