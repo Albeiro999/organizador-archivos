@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 use chrono::NaiveDateTime;
 use organizador_core::apartadas::{Envio, Porque};
 use organizador_core::automatico::{Cada, Cuidado, Espera, Situacion, Vigilada};
+use organizador_core::duplicados::Ventaja;
 use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::{Accion, Regla};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
 
-use crate::formato::{leer_momento, momento, momento_corto, tamano};
+use crate::formato::{leer_momento, mayuscula, momento, momento_corto, tamano};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
 use crate::modelo::hecho::{Destino, Hecho};
 use crate::modelo::historial::Hallado;
@@ -654,6 +655,27 @@ pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> S
 
 // ------------------------------------------------------------------ copias
 
+/// Por qué se queda una de las copias de un grupo. `ya_dice`: al lado ya se lee «Se queda».
+pub fn se_queda(r: &Resultado, grupo: usize, ya_dice: bool) -> String {
+    if !r.apartar[grupo] {
+        return "Se queda".into();
+    }
+    let por_que = match r.hallazgos.grupos[grupo].ventaja {
+        _ if r.se_queda[grupo] != 0 => "la elegiste vos",
+        Ventaja::CarpetaPropia => "está en una carpeta tuya",
+        Ventaja::FueraDePaso => "no está en Descargas ni en el Escritorio",
+        Ventaja::Guardado => "ya está en su carpeta",
+        Ventaja::Original => "no tiene nombre de copia",
+        Ventaja::MasViejo => "es la más antigua",
+        Ventaja::Ninguna => "da igual cuál, son idénticas",
+    };
+    if ya_dice {
+        mayuscula(por_que)
+    } else {
+        format!("Se queda: {por_que}")
+    }
+}
+
 /// Lo que encabeza la pantalla de copias.
 pub fn copias(c: &Copias) -> Titulo {
     match &c.etapa {
@@ -678,8 +700,7 @@ pub fn copias(c: &Copias) -> Titulo {
             let n: usize = r.hallazgos.grupos.iter().map(|g| g.copias.len() - 1).sum();
             titulo(
                 format!("Hay {} de más", plural(n, "copia", "copias")),
-                "Son idénticas por dentro, aunque tengan otro nombre. Marqué la que está mejor \
-                 guardada; si preferís otra, elegila.",
+                "Son idénticas por dentro. Marqué la que conviene dejar; si preferís otra, elegila.",
             )
         }
         Etapa::Hecho(h) if h.total() == 0 => titulo(
