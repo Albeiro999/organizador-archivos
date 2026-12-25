@@ -424,6 +424,48 @@ fn mandar_un_archivo_a_otra_carpeta() {
     assert!(hay(&d, "Casa/Facturas/a.xml") && hay(&d, "Casa/Facturas/b.xml"));
 }
 
+/// Al ordenar todas se ve el total, qué salió mal en otra y un botón que las deshace juntas.
+#[test]
+fn ordenar_todas_y_deshacerlas_juntas() {
+    for (ancho, alto) in [(1180.0, 1000.0), (720.0, 480.0)] {
+        let mut b = Banco::nuevo();
+        let d = ["Descargas", "Escritorio", "Imágenes"];
+        let d = d.map(|n| b.carpeta(n, &["a.jpg", "b.jpg", "c.pdf"]));
+        b.conocida("Descargas", &d[0]);
+        let mut x = Mesa::nueva(b, ancho, alto);
+        x.m().abrir_varias(d.to_vec());
+        x.quieta();
+        x.m().mostrar(Some(0));
+        x.quieta();
+        fs::write(d[1].join("PDF"), "x").unwrap();
+        x.tocar(if ancho < 800.0 {
+            "Ordenar todas"
+        } else {
+            "Ordenar las 3 carpetas"
+        });
+        x.esperar("También se ordenaron Escritorio e Imágenes: 8 archivos en total.");
+        x.esperar("En Escritorio, 1 archivo quedó sin mover");
+        if ancho > 800.0 {
+            x.todo_en_su_lugar("tres carpetas ordenadas");
+        }
+        se_recorre_con_tab(&mut x, "tres carpetas ordenadas");
+        llegar(&mut x, "Ver Escritorio");
+        x.tecla(Modifiers::NONE, Key::Enter);
+        x.esperar("Volver a intentar");
+        x.m().mostrar(Some(0));
+        x.quieta();
+        x.tocar("Deshacer solo esta");
+        x.esperar("3 archivos volvieron a donde estaban");
+        x.m().mostrar(Some(2));
+        x.quieta();
+        x.esperar("También se ordenó Escritorio: 5 archivos en total.");
+        llegar(&mut x, "Deshacer las 2 carpetas");
+        x.tecla(Modifiers::NONE, Key::Enter);
+        x.esperar("5 archivos volvieron a donde estaban");
+        assert!(d.iter().all(|d| hay(d, "a.jpg") && hay(d, "c.pdf")));
+    }
+}
+
 /// Dejar uno quieto para siempre no puede parecerse a borrarlo: se avisa, se encuentra buscándolo
 /// y se vuelve atrás desde los dos lados.
 #[test]

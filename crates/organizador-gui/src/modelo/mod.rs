@@ -36,7 +36,7 @@ use organizador_core::nucleo::{
 };
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::{problema_de_carpeta, Accion as AccionDeRegla, Regla};
-use organizador_core::textos::{archivos_y_carpetas, miles};
+use organizador_core::textos::{archivos_y_carpetas, enumerar, miles};
 use organizador_core::{Error, Resultado};
 
 use crate::ajustes::{self, Ajustes, Lectura, Preferencias};
@@ -48,7 +48,7 @@ use crate::vista::{nombre_de, Vista};
 use automatico::Automatico;
 use carteles::{Accion, Cartel, Tono};
 use copias::{Copias, Donde, Etapa};
-use hecho::{Hecho, Vuelta};
+use hecho::{Hecho, Otra, Vuelta};
 use historial::{Hallado, Historial, Viendo};
 use operacion::{Operacion, Que};
 use pestana::{Estado, Pestana};
@@ -122,6 +122,8 @@ pub struct Pregunta {
     pub total: usize,
     /// Qué pasaría.
     pub ensayo: Ensayo,
+    /// Las carpetas que ahora no se pueden abrir, como se las muestra.
+    pub sin_abrir: Vec<String>,
 }
 
 impl Pregunta {
@@ -1046,18 +1048,48 @@ impl Modelo {
             self.se_rompio();
             return;
         };
+        // De cada una se sabe qué pasó con las demás: la persona ve una sola.
+        let nombre = |id: u64| self.pestanas.iter().find(|p| p.id == id).map(|p| &p.nombre);
+        let todas: Vec<Otra> = hechos
+            .iter()
+            .filter_map(|(id, h)| Some(Otra::nueva(*id, nombre(*id)?, h.as_ref())))
+            .collect();
+        let a_la_vista = self.pestana().map(|p| p.id);
+        if hechos
+            .iter()
+            .any(|(id, h)| h.is_none() && Some(*id) == a_la_vista)
+        {
+            self.contar_las_otras(&todas);
+        }
         for (id, hecho) in hechos {
             let Some(p) = self.pestanas.iter_mut().find(|p| p.id == id) else {
                 continue;
             };
-            if hecho.is_some() {
-                p.hecho = hecho;
+            if let Some(mut h) = hecho {
+                h.otras = todas.iter().filter(|o| o.pestana != id).cloned().collect();
+                p.hecho = Some(h);
             }
             p.sugerencia = None;
             p.reacomodar = Reacomodar::Nada;
             p.mejorables = 0;
         }
         self.despues_de_mover();
+    }
+
+    /// Se detuvo antes de llegar a la carpeta que se está mirando: ahí no hay nada que contar, y
+    /// lo que se ordenó en las otras no se vería.
+    fn contar_las_otras(&mut self, todas: &[Otra]) {
+        let texto = crate::textos::otras_ordenadas(None, todas);
+        let detalle = crate::textos::sin_llegar(todas);
+        let ids = todas.iter().flat_map(|o| o.ids.clone()).collect();
+        if let Some(texto) = texto {
+            self.avisar(
+                Tono::Nota,
+                texto,
+                detalle.into_iter().collect(),
+                vec![("Deshacer".to_string(), Accion::Deshacer(ids))],
+            );
+        }
     }
 
     /// Después de mover archivos cambió todo lo que se estaba mostrando.
@@ -1164,13 +1196,13 @@ impl Modelo {
                         "Se están moviendo archivos: volvé a intentar cuando termine.",
                     ),
                     Some(Ok(p)) if !p.ensayo.disponible => {
-                        let cual = p.carpetas.join(", ");
+                        let cual = enumerar(&p.sin_abrir);
                         m.avisar(
                             Tono::Aviso,
                             format!("Ahora no se puede abrir {cual}."),
                             vec![
-                                "Si es de un pendrive, un disco externo o la red, conectalo y \
-                                  volvé a intentar."
+                                "Si es de un pendrive, un disco externo o la red, conectalo; si le \
+                                 cambiaste el nombre, volvé a ponerle el que tenía."
                                     .into(),
                             ],
                             Vec::new(),
@@ -1278,6 +1310,10 @@ impl Modelo {
                 .is_some_and(|h| h.ids.iter().any(|i| ids.contains(i)))
             {
                 p.hecho = None;
+            }
+            // En las que siguen ordenadas, esas ya no se cuentan ni se deshacen con ellas.
+            if let Some(h) = &mut p.hecho {
+                h.otras.retain(|o| !o.ids.iter().any(|i| ids.contains(i)));
             }
         }
         if let Etapa::Hecho(h) = &self.copias.etapa {
@@ -2130,6 +2166,12 @@ fn preparar_deshacer(ids: Vec<String>, lugares: &[Lugar]) -> Resultado<Pregunta>
             continue;
         }
         let e = nucleo::ensayar_deshacer(&r);
+        if let Some(raiz) = r.raiz.as_deref().filter(|_| !e.disponible) {
+            let nombre = lugares::nombre_de(Path::new(raiz), lugares);
+            if !p.sin_abrir.contains(&nombre) {
+                p.sin_abrir.push(nombre);
+            }
+        }
         p.ensayo.disponible &= e.disponible;
         p.ensayo.vuelven += e.vuelven;
         p.ensayo.ya_estaban += e.ya_estaban;

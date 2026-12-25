@@ -358,7 +358,8 @@ impl Mono {
 
     #[track_caller]
     fn nada_se_perdio(&mut self) {
-        for texto in std::mem::take(&mut *self.b.sistema.papelera.lock().unwrap()) {
+        let mandados = std::mem::take(&mut *self.b.sistema.papelera.lock().unwrap());
+        for texto in mandados {
             self.se_fue(&texto);
         }
         let mut hay: BTreeMap<String, usize> = BTreeMap::new();
