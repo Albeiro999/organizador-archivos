@@ -1,0 +1,78 @@
+//! Si algo se rompe, que quede anotado: `errores.log`, en la carpeta de datos.
+//!
+//! Solo se guarda en esta computadora. No incluye nombres de archivos de la persona salvo
+//! que formen parte del mensaje de error.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+static RUTA: OnceLock<PathBuf> = OnceLock::new();
+
+/// Para que el archivo no crezca sin límite.
+const MAXIMO: u64 = 256 * 1024;
+
+/// Desde ahora, todo error interno se anota en la carpeta `datos`.
+pub fn vigilar(datos: &Path) {
+    if RUTA.set(datos.join("errores.log")).is_err() {
+        return;
+    }
+    let anterior = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let hilo = std::thread::current();
+        anotar(&format!(
+            "error interno en «{}»: {info}",
+            hilo.name().unwrap_or("?")
+        ));
+        anterior(info);
+    }));
+}
+
+/// Agrega una línea. Si no se puede escribir, no pasa nada.
+pub fn anotar(texto: &str) {
+    if let Some(r) = RUTA.get() {
+        let _ = agregar(r, texto);
+    }
+}
+
+/// Dónde se anotan.
+pub fn ruta() -> Option<&'static Path> {
+    RUTA.get().map(PathBuf::as_path)
+}
+
+fn agregar(ruta: &Path, texto: &str) -> std::io::Result<()> {
+    if let Some(d) = ruta.parent() {
+        fs::create_dir_all(d)?;
+    }
+    if fs::metadata(ruta).is_ok_and(|m| m.len() > MAXIMO) {
+        fs::rename(ruta, ruta.with_extension("anterior.log"))?;
+    }
+    let mut f = OpenOptions::new().create(true).append(true).open(ruta)?;
+    writeln!(
+        f,
+        "{} {} {} {}",
+        organizador_core::historial::ahora_iso(),
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        texto.replace('\n', " ")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anota_y_no_crece_sin_limite() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path().join("sub").join("errores.log");
+        agregar(&r, "uno\ndos").unwrap();
+        let s = fs::read_to_string(&r).unwrap();
+        assert!(s.ends_with("uno dos\n") && s.lines().count() == 1);
+        fs::write(&r, vec![b'x'; MAXIMO as usize + 1]).unwrap();
+        agregar(&r, "tres").unwrap();
+        assert!(fs::metadata(&r).unwrap().len() < 200);
+        assert!(r.with_extension("anterior.log").exists());
+    }
+}

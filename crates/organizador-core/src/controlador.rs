@@ -136,14 +136,12 @@ pub fn dependientes(id: &str) -> Resultado<Vec<String>> {
     let Some(desde) = registros.iter().position(|r| r.id.as_deref() == Some(id)) else {
         return Ok(Vec::new());
     };
-    let mut lugares: HashSet<String> = destinos(&registros[desde]).collect();
+    let mut lugares = Dejados::default();
+    lugares.agregar(&registros[desde]);
     let mut ids = Vec::new();
     for r in registros[desde + 1..].iter().filter(|r| !r.deshecha) {
-        if r.movimientos
-            .iter()
-            .any(|m| lugares.contains(&casefold(&m.origen)))
-        {
-            lugares.extend(destinos(r));
+        if r.movimientos.iter().any(|m| lugares.toca(m)) {
+            lugares.agregar(r);
             ids.extend(r.id.clone());
         }
     }
@@ -151,8 +149,33 @@ pub fn dependientes(id: &str) -> Resultado<Vec<String>> {
     Ok(ids)
 }
 
-fn destinos(r: &Registro) -> impl Iterator<Item = String> + '_ {
-    r.movimientos.iter().map(|m| casefold(&m.destino))
+/// Dónde quedó lo que movieron unas operaciones.
+#[derive(Default)]
+struct Dejados {
+    archivos: HashSet<PathBuf>,
+    /// Carpetas que se movieron enteras.
+    carpetas: Vec<PathBuf>,
+}
+
+impl Dejados {
+    fn agregar(&mut self, r: &Registro) {
+        for m in &r.movimientos {
+            let destino = PathBuf::from(casefold(&m.destino));
+            if m.carpeta {
+                self.carpetas.push(destino.clone());
+            }
+            self.archivos.insert(destino);
+        }
+    }
+
+    /// Si `m` volvió a mover algo de lo que hay acá: eso mismo, algo de adentro de una de
+    /// estas carpetas o una carpeta que contiene algo de esto.
+    fn toca(&self, m: &Movido) -> bool {
+        let origen = PathBuf::from(casefold(&m.origen));
+        self.archivos.contains(&origen)
+            || self.carpetas.iter().any(|c| origen.starts_with(c))
+            || (m.carpeta && self.archivos.iter().any(|a| a.starts_with(&origen)))
+    }
 }
 
 /// Resultado de [`deshacer_ids`].
@@ -223,6 +246,7 @@ pub fn deshacer_ids(
     }
     registros.sort_by(|a, b| (&b.fecha, &b.id).cmp(&(&a.fecha, &a.id)));
     let total: usize = registros.iter().map(|r| r.movimientos.len()).sum();
+    let raices: HashSet<Option<String>> = registros.iter().map(|r| r.raiz.clone()).collect();
     let mut hechos = 0;
     for mut registro in registros {
         if res.incompleta || (seguimiento.detener)() {
@@ -274,7 +298,26 @@ pub fn deshacer_ids(
         res.carpetas_recreadas.extend(r.carpetas_recreadas);
         res.carpetas_borradas.extend(r.carpetas_borradas);
     }
+    res.carpetas_borradas.extend(quitar_restos(&raices));
     Ok(res)
+}
+
+/// Si se deshace primero la operación que creó una carpeta y después otra que también la
+/// usó, al terminar la carpeta queda vacía y ya no es de nadie: se quita ahora.
+fn quitar_restos(raices: &HashSet<Option<String>>) -> Vec<String> {
+    let mut quitadas = Vec::new();
+    for mut r in historial::listar().unwrap_or_default() {
+        if !r.deshecha || r.carpetas_creadas.is_empty() || !raices.contains(&r.raiz) {
+            continue;
+        }
+        let q = nucleo::quitar_vacias(&r.carpetas_creadas);
+        if !q.is_empty() {
+            r.carpetas_creadas.retain(|c| !q.contains(c));
+            let _ = historial::actualizar(&r);
+            quitadas.extend(q);
+        }
+    }
+    quitadas
 }
 
 /// Error si quedan operaciones más nuevas de las que depende.

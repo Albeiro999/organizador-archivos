@@ -74,7 +74,7 @@ fn confirma_mueve_y_deshace() {
     let (codigo, out, _) = t.interactivo("deshacer\n\n");
     assert_eq!(codigo, 0);
     assert!(c.join("a.jpg").exists());
-    assert!(out.contains("se restauraron 1 archivo."));
+    assert!(out.contains("volvió 1 archivo."));
 }
 
 #[test]

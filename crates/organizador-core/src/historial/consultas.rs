@@ -10,7 +10,7 @@ use serde::de::{Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde::Deserialize;
 
 use super::{archivos, directorio_historial, id_valido, listar, Corte, TipoOperacion};
-use crate::categorias::categoria_de;
+use crate::categorias::{categoria_de, CARPETAS};
 use crate::error::Resultado;
 use crate::reglas::sin_tildes;
 
@@ -38,8 +38,10 @@ pub struct Resumen {
     pub tipo: TipoOperacion,
     /// En qué quedó.
     pub estado: Estado,
-    /// Cuántos archivos movió en total.
+    /// Cuántos movió en total, contando las carpetas enteras.
     pub total: usize,
+    /// De los que quedan, cuántos son carpetas enteras.
+    pub carpetas: usize,
     /// Cuántos quedan por devolver.
     pub quedan: usize,
     /// Cuántos ya no estaban al deshacer.
@@ -91,6 +93,7 @@ impl<'de> Deserialize<'de> for Cantidad {
 #[derive(Default)]
 struct PorCategoria {
     total: usize,
+    carpetas: usize,
     cuentas: Vec<(&'static str, usize)>,
 }
 
@@ -100,6 +103,8 @@ struct MovidoLigero<'a> {
     destino: Cow<'a, str>,
     #[serde(borrow, default)]
     categoria: Option<Cow<'a, str>>,
+    #[serde(default)]
+    carpeta: bool,
 }
 
 impl<'de> Deserialize<'de> for PorCategoria {
@@ -114,6 +119,10 @@ impl<'de> Deserialize<'de> for PorCategoria {
                 let mut r = PorCategoria::default();
                 while let Some(m) = s.next_element::<MovidoLigero>()? {
                     r.total += 1;
+                    if m.carpeta {
+                        r.carpetas += 1;
+                        continue;
+                    }
                     let c = m
                         .categoria
                         .as_deref()
@@ -184,6 +193,7 @@ pub fn resumenes() -> Resultado<Resumenes> {
                 Estado::Aplicada
             },
             total: l.movimientos.total + l.devueltos + l.no_encontrados.0,
+            carpetas: l.movimientos.carpetas,
             quedan,
             no_encontrados: l.no_encontrados.0,
             fallos: l.fallos.0,
@@ -212,6 +222,8 @@ pub struct Encontrado {
     pub id: String,
     /// Categoría.
     pub categoria: &'static str,
+    /// Es una carpeta entera.
+    pub es_carpeta: bool,
 }
 
 impl Encontrado {
@@ -248,11 +260,14 @@ impl Indice {
                         clave.push('\n');
                         clave.push_str(&sin_tildes(original));
                     }
-                    let categoria = m
-                        .categoria
-                        .as_deref()
-                        .and_then(crate::categorias::por_nombre)
-                        .map_or_else(|| categoria_de(&nombre), |c| c.nombre);
+                    let categoria = if m.carpeta {
+                        CARPETAS
+                    } else {
+                        m.categoria
+                            .as_deref()
+                            .and_then(crate::categorias::por_nombre)
+                            .map_or_else(|| categoria_de(&nombre), |c| c.nombre)
+                    };
                     archivos.push((
                         clave,
                         Encontrado {
@@ -262,6 +277,7 @@ impl Indice {
                             fecha: r.fecha.clone(),
                             id: id.clone(),
                             categoria,
+                            es_carpeta: m.carpeta,
                         },
                     ));
                 }

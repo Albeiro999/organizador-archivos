@@ -24,9 +24,9 @@ pub use consultas::{resumenes, Encontrado, Estado, Indice, Resumen, Resumenes};
 pub(crate) use diario::Diario;
 pub use diario::{recuperar, Interrumpida, Recuperacion};
 
-use crate::disco::escribir_seguro;
+use crate::disco::{escribir_seguro, Bloqueo};
 use crate::error::{Error, Resultado};
-use crate::nucleo::{Fallo, Movido, Reversion};
+use crate::nucleo::{Fallo, Movido, Reversion, ESPERA_BLOQUEO};
 
 /// Qué hizo la operación.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -316,4 +316,27 @@ pub fn dar_por_terminada(id: &str) -> Resultado<()> {
     r.deshecha = true;
     r.fecha_deshecha = Some(ahora_iso());
     actualizar(&r)
+}
+
+/// Borra una operación del historial. Ya no se va a poder deshacer; los archivos no se tocan.
+pub fn olvidar(id: &str) -> Resultado<()> {
+    let _bloqueo = Bloqueo::tomar(&directorio_base()?, ESPERA_BLOQUEO)?;
+    if !id_valido(id) {
+        return Err(no_existe(id));
+    }
+    fs::remove_file(ruta_de(&directorio_historial()?, id)).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => no_existe(id),
+        _ => e.into(),
+    })
+}
+
+/// Borra todo el historial, también lo que está dañado. Devuelve cuántas operaciones eran.
+pub fn olvidar_todo() -> Resultado<usize> {
+    let _bloqueo = Bloqueo::tomar(&directorio_base()?, ESPERA_BLOQUEO)?;
+    let mut n = 0;
+    for ruta in archivos(&directorio_historial()?) {
+        fs::remove_file(ruta)?;
+        n += 1;
+    }
+    Ok(n)
 }

@@ -424,7 +424,7 @@ fn con_el_mismo_nombre(indice: &Indice, enlaces: &mut Enlaces) {
         let es_pelicula = hay_alguno(&[Mkv, Nfo, Subtitulo, Sub, Idx]);
         let es_de_iphone = es_de_iphone(&indice.archivos[inicio].clave);
         for i in iguales() {
-            let candidatos = match clase(i) {
+            let candidatos: &[Clase] = match clase(i) {
                 // El índice de una copia de un CD, no el de un disco de música.
                 Cue if hay_alguno(&[Bin, Img, Iso]) => &[Ccd],
                 Log if !hay_alguno(&[Cue]) => &[],
