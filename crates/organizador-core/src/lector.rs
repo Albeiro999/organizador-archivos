@@ -119,6 +119,64 @@ impl<R: Read + Seek> Lector<R> {
     pub fn largo(&mut self) -> Option<u64> {
         self.r.seek(SeekFrom::End(0)).ok()
     }
+
+    /// El archivo, para dárselo a quien lo lee a su manera. El tope sigue valiendo.
+    pub fn entero(&mut self) -> &mut Tope<R> {
+        &mut self.r
+    }
+}
+
+/// Para las pruebas: un archivo enorme que no ocupa nada y cuenta cuánto se leyó de él.
+#[cfg(test)]
+pub(crate) struct Enorme {
+    /// Lo que tiene escrito y dónde. El resto son ceros.
+    pub partes: Vec<(u64, Vec<u8>)>,
+    pub largo: u64,
+    pub pos: u64,
+    pub leido: usize,
+}
+
+#[cfg(test)]
+impl Enorme {
+    pub fn nuevo(largo: u64, partes: Vec<(u64, Vec<u8>)>) -> Self {
+        Enorme {
+            partes,
+            largo,
+            pos: 0,
+            leido: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Read for Enorme {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.largo.saturating_sub(self.pos).min(buf.len() as u64) as usize;
+        for (i, b) in buf[..n].iter_mut().enumerate() {
+            let p = self.pos + i as u64;
+            *b = self
+                .partes
+                .iter()
+                .find_map(|(d, que)| que.get(usize::try_from(p.checked_sub(*d)?).ok()?))
+                .copied()
+                .unwrap_or(0);
+        }
+        self.pos += n as u64;
+        self.leido += n;
+        Ok(n)
+    }
+}
+
+#[cfg(test)]
+impl Seek for Enorme {
+    fn seek(&mut self, a: SeekFrom) -> io::Result<u64> {
+        self.pos = match a {
+            SeekFrom::Start(p) => p,
+            SeekFrom::End(d) => self.largo.saturating_add_signed(d),
+            SeekFrom::Current(d) => self.pos.saturating_add_signed(d),
+        };
+        Ok(self.pos)
+    }
 }
 
 #[cfg(test)]

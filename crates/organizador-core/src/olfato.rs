@@ -513,7 +513,8 @@ fn largo_de_cuadro(b: &[u8]) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::categorias;
-    use std::io::{Cursor, SeekFrom};
+    use crate::lector::Enorme;
+    use std::io::Cursor;
 
     fn de(ext: &str, b: &[u8]) -> Option<&'static str> {
         reconocer(&mut Lector::nuevo(Cursor::new(b), TOPE), ext)
@@ -889,47 +890,17 @@ mod tests {
         assert!(n > 5000, "{n}");
     }
 
-    /// Un archivo enorme que cuenta cuánto se lee de él.
-    struct Contador {
-        pos: u64,
-        leido: usize,
-        inicio: Vec<u8>,
-    }
-    impl Read for Contador {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            for (i, b) in buf.iter_mut().enumerate() {
-                let p = usize::try_from(self.pos).unwrap() + i;
-                // El final, por si buscan ahí el índice de un .zip.
-                *b = *self.inicio.get(p).unwrap_or(&b"PK\x05\x06"[p % 4]);
-            }
-            self.pos += buf.len() as u64;
-            self.leido += buf.len();
-            Ok(buf.len())
-        }
-    }
-    impl Seek for Contador {
-        fn seek(&mut self, a: SeekFrom) -> std::io::Result<u64> {
-            self.pos = match a {
-                SeekFrom::Start(p) => p,
-                SeekFrom::End(d) => (10u64 << 30).saturating_add_signed(d),
-                SeekFrom::Current(d) => self.pos.saturating_add_signed(d),
-            };
-            Ok(self.pos)
-        }
-    }
-
     #[test]
     fn lee_poco_aunque_pese_mucho() {
+        const LARGO: u64 = 10 << 30;
         for inicio in [&b"PK\x03\x04"[..], b"MZ", b"\0\0", b"%PDF-", b"OggS"] {
             let mut inicio = con(inicio);
             poner(&mut inicio, 60, &0x7000_0000u32.to_le_bytes());
-            let mut c = Contador {
-                pos: 0,
-                leido: 0,
-                inicio,
-            };
-            reconocer(&mut Lector::nuevo(&mut c, TOPE), "");
-            assert!((1..=TOPE).contains(&c.leido), "{}", c.leido);
+            let mut fin = con(b"PK\x05\x06");
+            poner(&mut fin, 16, &0x6000_0000u32.to_le_bytes());
+            let mut a = Enorme::nuevo(LARGO, vec![(0, inicio), (LARGO - 1000, fin)]);
+            reconocer(&mut Lector::nuevo(&mut a, TOPE), "");
+            assert!((1..=TOPE).contains(&a.leido), "{}", a.leido);
         }
     }
 }
