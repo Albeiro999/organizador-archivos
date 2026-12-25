@@ -1,4 +1,5 @@
-//! Pruebas del núcleo (port de `tests/test_nucleo.py`), con las 7 reglas de seguridad.
+//! Pruebas del núcleo: ordenar, no pisar nada, no tocar lo que no hay que tocar y volver
+//! atrás.
 
 mod common;
 
@@ -8,9 +9,12 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use organizador_core::historial;
+use organizador_core::historial::Registro;
 use organizador_core::nucleo::{
-    self, aplicar, aplicar_con, deshacer, motivo_rechazo, planificar, Modo, Opciones, Plan,
+    self, aplicar, aplicar_con, ejecutar, motivo_rechazo, planificar, Ejecucion, Lugares, Modo,
+    Opciones, Plan, Reversion, Seguimiento,
 };
+use organizador_core::protegidos::Motivo;
 use organizador_core::rutas::EstiloRuta;
 use organizador_core::Error;
 
@@ -27,6 +31,26 @@ fn rec() -> Opciones {
         recursivo: true,
         ..Opciones::default()
     }
+}
+
+fn deshacer(r: &Registro) -> Reversion {
+    nucleo::deshacer(r).expect("deshacer")
+}
+
+fn guardando<'a>() -> Ejecucion<'a> {
+    Ejecucion {
+        guardar: true,
+        ..Ejecucion::default()
+    }
+}
+
+/// Nombre y motivo de lo que no se toca, sin lo que está en todas las carpetas.
+fn omitidos(p: &Plan) -> Vec<(String, Motivo)> {
+    p.omitidos
+        .iter()
+        .filter(|o| !o.motivo.discreto())
+        .map(|o| (nombre(&o.ruta), o.motivo))
+        .collect()
 }
 
 fn origenes(p: &Plan) -> Vec<String> {
@@ -401,14 +425,24 @@ fn motivo(ruta: &str) -> Option<String> {
     } else {
         EstiloRuta::Posix
     };
-    motivo_rechazo(ruta, estilo, None)
+    motivo_rechazo(ruta, estilo, &Lugares::default())
+}
+
+fn con_personal(personal: &str) -> Lugares {
+    Lugares {
+        personal: Some(personal.to_string()),
+        ..Lugares::default()
+    }
 }
 
 #[test]
 fn rechaza_raiz_posix() {
     let m = motivo("/").expect("rechazada");
     assert!(m.contains("raíz"));
-    assert_eq!(m, "'/' es la raíz del sistema; no se puede organizar.");
+    assert_eq!(
+        m,
+        "'/' es la raíz del sistema: elegí una carpeta de adentro."
+    );
 }
 
 #[test]
@@ -419,7 +453,7 @@ fn rechaza_raiz_windows() {
     }
     assert_eq!(
         motivo("c:/").unwrap(),
-        "'c:\\' es la raíz del sistema; no se puede organizar."
+        "'c:\\' es la raíz del sistema: elegí una carpeta de adentro."
     );
 }
 
@@ -472,19 +506,71 @@ fn acepta_rutas_normales() {
 
 #[test]
 fn rechaza_home_en_ambos_estilos() {
-    let m = motivo_rechazo("/home/ana", EstiloRuta::Posix, Some("/home/ana/")).unwrap();
-    assert!(m.contains("personal"));
-    assert!(motivo_rechazo("/home/ana/Descargas", EstiloRuta::Posix, Some("/home/ana")).is_none());
-    let m = motivo_rechazo("c:\\users\\ANA", EstiloRuta::Windows, Some("C:/Users/ana")).unwrap();
-    assert!(m.contains("personal"));
+    let posix = |r| motivo_rechazo(r, EstiloRuta::Posix, &con_personal("/home/ana/"));
+    assert!(posix("/home/ana").unwrap().contains("personal"));
+    assert_eq!(posix("/home/ana/Descargas"), None);
+    let win = |r| motivo_rechazo(r, EstiloRuta::Windows, &con_personal("C:/Users/ana"));
+    assert!(win("c:\\users\\ANA").unwrap().contains("personal"));
+    assert_eq!(win("C:\\Users\\ana\\Downloads"), None);
+}
+
+#[test]
+fn rechaza_lo_que_contiene_a_la_carpeta_personal_y_la_de_otros() {
+    let win = |r| motivo_rechazo(r, EstiloRuta::Windows, &con_personal("C:\\Users\\Ana"));
+    assert!(win("C:\\Users").unwrap().contains("personales"));
+    assert!(win("c:\\users\\Beto").unwrap().contains("otra persona"));
+    // `Ana2` no es `Ana`, pero también es de alguien; `Public` es de todos.
+    assert!(win("C:\\Users\\Ana2").unwrap().contains("otra persona"));
+    assert_eq!(win("C:\\Users\\Public"), None);
+    assert_eq!(win("C:\\Users\\Public\\Documents"), None);
+    let posix = |r| motivo_rechazo(r, EstiloRuta::Posix, &con_personal("/home/ana"));
+    assert!(posix("/home").unwrap().contains("personales"));
+    assert!(posix("/home/beto").unwrap().contains("otra persona"));
+}
+
+#[test]
+fn rechaza_donde_los_programas_guardan_lo_suyo() {
+    let mut l = con_personal("C:\\Users\\Ana");
+    l.temporales = Some("C:\\Users\\Ana\\AppData\\Local\\Temp".to_string());
+    l.datos = Some("C:\\Users\\Ana\\.organizador".to_string());
+    let win = |r| motivo_rechazo(r, EstiloRuta::Windows, &l);
+    for r in [
+        "C:\\Users\\Ana\\AppData",
+        "C:\\users\\ana\\appdata\\Roaming\\Zoom",
+        "C:\\Users\\Ana\\.ssh",
+        "C:\\Users\\Ana\\.organizador",
+        "C:\\Users\\Ana\\.organizador\\historial",
+        "D:\\SteamLibrary\\steamapps\\common\\Juego",
+        "D:\\XboxGames",
+        "C:\\Windows.old\\Users",
+        "C:\\ProgramData\\App",
+    ] {
+        assert!(win(r).is_some(), "{r}");
+    }
+    for r in [
+        // Adentro de los temporales sí: ahí se descomprimen cosas.
+        "C:\\Users\\Ana\\AppData\\Local\\Temp\\cosas",
+        "C:\\Users\\Ana\\Desktop",
+        "D:\\",
+        "E:\\Fotos",
+        "\\\\nas\\fotos\\",
+    ] {
+        assert_eq!(win(r), None, "{r}");
+    }
+    let posix = |r| motivo_rechazo(r, EstiloRuta::Posix, &con_personal("/home/ana"));
+    assert!(posix("/home/ana/.config/x").is_some());
+    assert_eq!(posix("/home/ana/Proyectos/.x"), None);
 }
 
 #[test]
 fn rechaza_raiz_real() {
     let env = Entorno::nuevo();
     let _ = &env;
-    let cwd = std::env::current_dir().unwrap();
-    let raiz = cwd.ancestors().last().unwrap().to_path_buf();
+    let raiz = if cfg!(windows) {
+        PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap()))
+    } else {
+        PathBuf::from("/")
+    };
     let e = planificar(&raiz, Modo::Tipo, &Opciones::default()).unwrap_err();
     assert!(e.to_string().contains("raíz"), "{e}");
 }
@@ -556,10 +642,12 @@ fn recursivo_saltea_proyectos_y_avisa() {
     };
     let p = plan(&c, Modo::Tipo, &o);
     assert_eq!(origenes(&p), ["a.jpg"]);
-    assert_eq!(p.avisos.len(), 3);
-    assert!(p.avisos.iter().any(|a| a.contains("proyecto")));
-    assert!(p.avisos[0].starts_with("Se salteó '"));
-    assert!(p.avisos[0].ends_with("': parece un proyecto (contiene .git o node_modules)."));
+    let esperado = |n: &str| (n.to_string(), Motivo::Proyecto);
+    assert_eq!(
+        omitidos(&p),
+        [esperado("proyecto"), esperado("vendor"), esperado("web")]
+    );
+    assert!(p.omitidos.iter().all(|o| o.es_carpeta));
 }
 
 #[test]
@@ -570,7 +658,7 @@ fn no_recursivo_no_mira_proyectos() {
     mk(&c.join("a.jpg"));
     let p = tipo(&c);
     assert_eq!(p.len(), 1);
-    assert!(p.avisos.is_empty());
+    assert!(p.avisos.is_empty() && omitidos(&p).is_empty());
 }
 
 #[test]
@@ -581,7 +669,8 @@ fn recursivo_rechaza_raiz_que_es_proyecto() {
     mk(&c.join("a.jpg"));
     let e = planificar(&c, Modo::Tipo, &rec()).unwrap_err();
     assert!(e.to_string().contains("proyecto"));
-    assert!(e.to_string().ends_with("; no se organiza con --recursivo."));
+    // Los sueltos de esa carpeta sí se pueden ordenar.
+    assert_eq!(origenes(&tipo(&c)), ["a.jpg"]);
 }
 
 // ---------------------------------------- regla 5: fallos a mitad
@@ -604,7 +693,7 @@ fn fallo_a_mitad_sigue_y_registra_solo_lo_movido() {
     mk(&c.join("b.jpg"));
     mk(&c.join("c.jpg"));
     let p = tipo(&c);
-    let reg = aplicar_con(&p, true, &mut falla_con_b, &mut |_, _| {}).unwrap();
+    let reg = aplicar_con(&p, guardando(), &mut falla_con_b).unwrap();
     let movidos: Vec<String> = reg
         .movimientos
         .iter()
@@ -631,7 +720,7 @@ fn si_todo_falla_no_se_guarda_historial_ni_quedan_carpetas() {
     let p = tipo(&c);
     let mut siempre_falla =
         |_: &Path, _: &Path| -> io::Result<()> { Err(io::Error::other("archivo en uso")) };
-    let reg = aplicar_con(&p, true, &mut siempre_falla, &mut |_, _| {}).unwrap();
+    let reg = aplicar_con(&p, guardando(), &mut siempre_falla).unwrap();
     assert!(reg.movimientos.is_empty());
     assert_eq!(reg.fallos.len(), 1);
     assert_eq!(reg.fallos[0].error, "archivo en uso");
@@ -671,10 +760,7 @@ fn origen_desaparecido_es_fallo() {
     let reg = aplicar(&p, true).unwrap();
     assert_eq!(reg.movimientos.len(), 1);
     assert_eq!(reg.fallos.len(), 1);
-    assert_eq!(
-        reg.fallos[0].error,
-        "el archivo ya no existe o no es un archivo regular"
-    );
+    assert_eq!(reg.fallos[0].error, "ya no está en su lugar");
 }
 
 // ------------------------------------------------ regla 6: deshacer
@@ -819,7 +905,7 @@ fn usa_el_mover_una_vez_por_archivo() {
         llamadas.push((s.to_path_buf(), d.to_path_buf()));
         nucleo::mover_archivo(s, d)
     };
-    aplicar_con(&p, true, &mut mover, &mut |_, _| {}).unwrap();
+    aplicar_con(&p, guardando(), &mut mover).unwrap();
     assert_eq!(llamadas.len(), 1);
     assert!(llamadas[0].0.ends_with("a.jpg"));
 }
@@ -835,7 +921,17 @@ fn progreso_se_informa_por_cada_movimiento() {
     mk(&c.join("c.zzz"));
     let p = tipo(&c);
     let mut avances = Vec::new();
-    let reg = nucleo::aplicar_con_progreso(&p, true, &mut |h, t| avances.push((h, t))).unwrap();
+    let reg = ejecutar(
+        &p,
+        Ejecucion {
+            seguimiento: Some(Seguimiento {
+                avance: &mut |h, t| avances.push((h, t)),
+                detener: &|| false,
+            }),
+            ..guardando()
+        },
+    )
+    .unwrap();
     assert_eq!(avances, [(1, 3), (2, 3), (3, 3)]);
     assert_eq!(reg.movimientos.len(), 3);
 }

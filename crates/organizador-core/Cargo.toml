@@ -10,6 +10,7 @@ repository.workspace = true
 name = "organizador_core"
 
 [dependencies]
+organizador-sistema = { path = "../organizador-sistema" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
