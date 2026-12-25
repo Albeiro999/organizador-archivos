@@ -168,7 +168,7 @@ impl Diario {
     pub fn descartar(self) {
         let Diario { archivo, ruta, .. } = self;
         drop(archivo);
-        let _ = fs::remove_file(ruta);
+        let _ = con_paciencia(|| fs::remove_file(&ruta));
     }
 }
 

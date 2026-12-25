@@ -507,7 +507,7 @@ fn cmd_deshacer(args: &[String], es: &mut Es) -> i32 {
             &format!("Aviso: los archivos volvieron, pero no se pudo actualizar el historial: {e}"),
         );
     }
-    if r.fallos.is_empty() && r.pendientes == 0 {
+    if r.completa() && r.no_encontrados.is_empty() {
         0
     } else {
         2
