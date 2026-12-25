@@ -408,6 +408,27 @@ fn ordenar_todas_y_deshacerlas_juntas() {
     }
 }
 
+/// Si la persona ya había sacado de ahí todo lo que se iba a ordenar, no hay nada en rojo ni que
+/// volver a intentar.
+#[test]
+fn lo_que_ya_no_estaba_no_se_vuelve_a_intentar() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "b.pdf"]);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.quieta();
+    for n in ["a.jpg", "b.pdf"] {
+        fs::remove_file(d.join(n)).unwrap();
+    }
+    x.tocar("Ordenar 2 archivos");
+    x.esperar("No se movió nada");
+    assert!(x.dice("2 archivos ya no estaban cuando fui a moverlos."));
+    assert!(!x.dice("Volver a intentar"));
+    x.todo_en_su_lugar("lo que había ya no estaba");
+    x.tocar("Mirar de nuevo");
+    x.esperar("d está en orden");
+}
+
 /// Dejar uno quieto para siempre no puede parecerse a borrarlo: se avisa, se encuentra buscándolo
 /// y se vuelve atrás desde los dos lados.
 #[test]

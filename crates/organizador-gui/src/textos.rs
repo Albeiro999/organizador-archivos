@@ -448,7 +448,7 @@ pub fn tarjeta(c: &Cuanto) -> Tarjeta {
 
 // ---------------------------------------------------------------- en curso
 
-/// Lo que se está haciendo: `Guardando 312 de 1.210` y cuánto falta.
+/// Lo que se está haciendo: `Ordenando 312 de 1.210` y cuánto falta.
 pub fn operacion(o: &Operacion, ahora: Instant) -> Titulo {
     let que = match o.que {
         Que::Ordenar => "Ordenando",
