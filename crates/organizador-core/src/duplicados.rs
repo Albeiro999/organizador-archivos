@@ -317,7 +317,7 @@ impl Busqueda<'_> {
             let (Ok(tipo), Ok(nombre)) = (e.file_type(), e.file_name().into_string()) else {
                 continue;
             };
-            if tipo.is_symlink() {
+            if tipo.is_symlink() || (cfg!(windows) && protegidos::confunde_a_windows(&nombre)) {
                 continue;
             }
             // En Windows ya vienen con el listado: no hace falta otra consulta.

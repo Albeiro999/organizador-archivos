@@ -231,6 +231,9 @@ impl Recolector<'_> {
         let nombre = e.file_name().to_str().map(str::to_string);
         let motivo = match &nombre {
             None => Some(Motivo::NombreRaro),
+            Some(n) if cfg!(windows) && protegidos::confunde_a_windows(n) => {
+                Some(Motivo::NombreRaro)
+            }
             Some(_) if atr.sistema => Some(Motivo::DelSistema),
             Some(n) if (n.starts_with('.') || atr.oculto) && !self.opciones.incluir_ocultos => {
                 Some(Motivo::Oculto)

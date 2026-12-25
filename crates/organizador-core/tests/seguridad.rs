@@ -603,6 +603,40 @@ fn no_deja_deshacer_una_operacion_de_la_que_depende_otra() {
 
 // ------------------------------------------------- archivos difíciles
 
+/// Con el prefijo `\\\\?\\` se pueden crear archivos que después Windows confunde con otros.
+#[cfg(windows)]
+#[test]
+fn los_nombres_que_windows_confunde_se_quedan() {
+    use organizador_core::duplicados;
+    use organizador_core::protegidos::Motivo;
+    let env = Entorno::nuevo();
+    let c = fs::canonicalize(env.carpeta()).unwrap();
+    for n in ["informe.pdf", "informe.pdf ", "foto.jpg.", "aux.txt", "nul"] {
+        fs::write(c.join(n), "igual").unwrap();
+    }
+    fs::create_dir(c.join("sub.")).unwrap();
+    fs::write(c.join("sub.").join("x.jpg"), "x").unwrap();
+    let o = Opciones {
+        juntar_carpetas: true,
+        ..Opciones::default()
+    };
+    let p = planificar(&c, Modo::Tipo, &o).unwrap();
+    assert_eq!(p.len(), 1, "{p:?}");
+    let raros = p.omitidos.iter().filter(|o| o.motivo == Motivo::NombreRaro);
+    assert_eq!(raros.count(), 5);
+    let r = aplicar(&p, true).unwrap();
+    assert!(r.fallos.is_empty());
+    assert_eq!(
+        fs::read(c.join("PDF").join("informe.pdf")).unwrap(),
+        b"igual"
+    );
+    assert!(deshacer_todo(&r).completa());
+    let h = duplicados::buscar(&[env.carpeta()], &mut |_| {}, &|| false).unwrap();
+    assert!(h.grupos.is_empty() && h.sin_leer.is_empty(), "{h:?}");
+    // Los temporales se borran por su nombre completo.
+    fs::remove_dir_all(&c).unwrap();
+}
+
 #[test]
 fn un_archivo_con_el_nombre_de_la_carpeta_de_destino() {
     let env = Entorno::nuevo();
