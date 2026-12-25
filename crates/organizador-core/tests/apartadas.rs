@@ -4,6 +4,7 @@
 mod common;
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -203,8 +204,26 @@ fn se_sigue_a_la_que_se_conservo() {
     apartar(&c);
     let v = pendientes().unwrap();
     assert_eq!(nombres(&v), ["a.pdf", "b.pdf"]);
+    // La que queda no puede ser una que también se va.
+    assert!(v.iter().all(|a| mismo(&a.igual_a, c.join("Casa/c.pdf"))));
     assert_eq!(enviar(&env, &v).enviadas, 2);
     assert_eq!(archivos(&c), ["Casa/c.pdf"]);
+}
+
+/// Se mandó, se volvió a bajar y se apartó de nuevo: es un archivo solo, con dos anotaciones.
+#[test]
+fn cada_una_figura_una_vez() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    crear(&c.join("Casa/a.pdf"), "igual", Some(ts(2020, 1, 1)));
+    for _ in 0..2 {
+        crear(&c.join("a.pdf"), "igual", Some(ts(2024, 1, 1)));
+        apartar(&c);
+        let v = pendientes().unwrap();
+        assert_eq!(v.len(), 1);
+        let e = enviar_con(&v, &|r| fs::remove_file(r));
+        assert_eq!((e.enviadas, e.quedaron.len()), (1, 0));
+    }
 }
 
 #[test]
@@ -243,4 +262,157 @@ fn si_no_se_puede_se_dice_y_se_puede_cortar() {
     ctl::deshacer_ids(&ids, OpcionesDeshacer::default(), &mut s).unwrap();
     assert!(pendientes().unwrap().is_empty());
     assert_eq!(archivos(&c).len(), 3);
+}
+
+// ------------------------------------------------------------ al azar
+
+/// Números al azar que son siempre los mismos.
+struct Azar(u64);
+
+impl Azar {
+    fn hasta(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        ((self.0 >> 16) % n as u64) as usize
+    }
+
+    fn de<T: Clone>(&mut self, v: &[T]) -> Option<T> {
+        (!v.is_empty()).then(|| v[self.hasta(v.len())].clone())
+    }
+}
+
+/// La persona copia, edita, mueve, enlaza, borra y restaura; el programa ordena, aparta y
+/// deshace en cualquier orden. Los contenidos miden todos lo mismo y las fechas se repiten, así
+/// que nada de eso alcanza para reconocerlos. Mandar a la Papelera nunca se lleva el último.
+#[test]
+fn nunca_se_va_el_ultimo() {
+    let de_afuera = |v: &str| std::env::var(v).ok()?.parse::<u64>().ok();
+    let semillas = de_afuera("SEMILLA").map_or(1..=de_afuera("VUELTAS").unwrap_or(25), |s| s..=s);
+    let mandadas: usize = semillas.map(una_vuelta).sum();
+    assert!(mandadas > 25, "casi no se mandó ninguna: {mandadas}");
+}
+
+fn una_vuelta(semilla: u64) -> usize {
+    let mut azar = Azar(semilla.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let env = Entorno::nuevo();
+    let base = fs::canonicalize(env.carpeta()).unwrap();
+    let raices = ["Uno", "Dos"].map(|n| crear(&base.join(n).join(".x"), "", None));
+    let raices = raices.map(|r| r.parent().unwrap().to_path_buf());
+    let papelera = env.home_org.path().join("papelera");
+    fs::create_dir(&papelera).unwrap();
+    // De dónde salió lo que está en la Papelera, para restaurarlo.
+    let mut en_la_papelera: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut viejas = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut mandadas = 0;
+    for paso in 0..60 {
+        let todos: Vec<PathBuf> = archivos(&base).iter().map(|n| base.join(n)).collect();
+        let raiz = azar.de(&raices).unwrap();
+        let carpeta = ["", "Casa", "PDF", "Copias para revisar"][azar.hasta(4)];
+        let nombre = ["a.pdf", "b.pdf", "a (1).pdf"][azar.hasta(3)];
+        let lugar = raiz.join(carpeta).join(nombre);
+        let texto = ["uno", "dos", "tre"][azar.hasta(3)];
+        let fecha = Some(ts(2020 + azar.hasta(2) as i32, 1, 1));
+        let cual = azar.de(&todos);
+        match (azar.hasta(16), cual) {
+            (0..=3, _) if !lugar.exists() => drop(crear(&lugar, texto, fecha)),
+            (4, Some(r)) => fs::remove_file(r).unwrap(),
+            (5, Some(r)) => drop(crear(&r, texto, fecha)),
+            (6 | 7, Some(r)) if !lugar.exists() => {
+                fs::create_dir_all(lugar.parent().unwrap()).unwrap();
+                match azar.hasta(3) {
+                    0 => fs::hard_link(r, &lugar).unwrap(),
+                    _ => fs::rename(r, &lugar).unwrap(),
+                }
+            }
+            (8, _) => {
+                let opciones = Opciones {
+                    recursivo: azar.hasta(2) == 0,
+                    ..Opciones::default()
+                };
+                let plan = planificar(&raiz, Modo::Tipo, &opciones).unwrap();
+                let a = ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
+                ids.extend(a.registros.into_iter().filter_map(|r| r.id));
+            }
+            (9..=11, _) => {
+                // En todas, en una, o en lo que ya se apartó.
+                let donde = match azar.hasta(4) {
+                    0 => vec![raiz.clone()],
+                    1 => vec![raiz.join("Copias para revisar")],
+                    _ => raices.to_vec(),
+                };
+                let Ok(h) = buscar(&donde, &mut |_| {}, &|| false) else {
+                    continue;
+                };
+                let mut sobran: Vec<&Copia> = Vec::new();
+                for g in &h.grupos {
+                    let queda = azar.hasta(g.copias.len());
+                    let otras = g.copias.iter().enumerate().filter(|(i, _)| *i != queda);
+                    sobran.extend(otras.map(|(_, c)| c));
+                }
+                let p = planes(&donde, &h.grupos, &sobran).unwrap();
+                let a = ctl::aplicar_planes(&p, TipoOperacion::Copias, None);
+                ids.extend(a.registros.into_iter().filter_map(|r| r.id));
+            }
+            (12, _) => {
+                let mut s = Seguimiento {
+                    avance: &mut |_, _| {},
+                    detener: &|| false,
+                };
+                let opciones = OpcionesDeshacer {
+                    con_otro_nombre: azar.hasta(2) == 0,
+                };
+                if let Some(id) = azar.de(&ids) {
+                    let _ = ctl::deshacer_ids(&[id], opciones, &mut s);
+                }
+            }
+            (13, _) => {
+                if let Some((de, a)) = en_la_papelera.pop().filter(|(_, a)| !a.exists()) {
+                    fs::create_dir_all(a.parent().unwrap()).unwrap();
+                    fs::rename(de, a).unwrap();
+                }
+            }
+            _ => {
+                let v = pendientes().unwrap();
+                let rutas: BTreeSet<&PathBuf> = v.iter().map(|a| &a.ruta).collect();
+                assert_eq!(rutas.len(), v.len(), "semilla {semilla}: {v:?}");
+                // A veces, con una lista que ya quedó vieja.
+                let v = match azar.hasta(4) {
+                    0 => std::mem::replace(&mut viejas, v),
+                    _ => v,
+                };
+                let que_hay = || -> BTreeSet<String> {
+                    archivos(&base)
+                        .iter()
+                        .map(|n| leer(&base.join(n)))
+                        .collect()
+                };
+                let (antes, llegaron) = (que_hay(), Cell::new(0));
+                let falla = azar.hasta(4) == 0;
+                let nuevas = std::cell::RefCell::new(Vec::new());
+                let e = enviar_con(&v, &|r| {
+                    if falla {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                    let n = llegaron.get();
+                    let ahi = papelera.join(format!("{paso} {n}"));
+                    fs::rename(r, &ahi)?;
+                    nuevas.borrow_mut().push((ahi, r.to_path_buf()));
+                    llegaron.set(n + 1);
+                    Ok(())
+                });
+                assert_eq!(
+                    antes,
+                    que_hay(),
+                    "semilla {semilla}, paso {paso}: {v:?} {e:?}"
+                );
+                assert_eq!(e.enviadas, llegaron.get());
+                assert_eq!(e.enviadas + e.quedaron.len(), v.len());
+                en_la_papelera.append(&mut nuevas.into_inner());
+                mandadas += e.enviadas;
+            }
+        }
+    }
+    mandadas
 }

@@ -4,7 +4,7 @@
 //! estas copias a la Papelera, de donde se puede recuperar. Antes comprueba, byte por byte,
 //! que la otra siga estando.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use organizador_sistema::archivos::{abrir_quieto, identidad};
 use crate::disco::Bloqueo;
 use crate::error::{Error, Resultado};
 use crate::historial::{directorio_base, listar, TipoOperacion};
-use crate::nucleo::{lexists, sigue_igual, Huella, Seguimiento, ESPERA_BLOQUEO};
+use crate::nucleo::{lexists, norm, sigue_igual, Huella, Seguimiento, ESPERA_BLOQUEO};
 use crate::textos::{clase_de, ClaseFallo};
 
 /// De a cuánto se comparan. Entre un bloque y otro se puede cortar.
@@ -58,29 +58,46 @@ pub struct Envio {
     pub quedaron: Vec<(PathBuf, Porque)>,
 }
 
-/// Las que todavía están, de la primera que se apartó a la última. El orden importa al
-/// mandarlas: la que se había conservado de una pudo apartarse después, cuando apareció otra.
+/// Las que todavía están, de la primera que se apartó a la última.
 pub fn pendientes() -> Resultado<Vec<Apartada>> {
     // Adónde fue a parar después lo que estaba en cada lugar.
     let mut despues: HashMap<String, String> = HashMap::new();
-    let mut v = Vec::new();
+    let mut vistas: HashSet<String> = HashSet::new();
+    let mut v: Vec<Apartada> = Vec::new();
     for r in listar()?.into_iter().rev().filter(|r| !r.deshecha) {
         for m in r.movimientos {
             if r.tipo == TipoOperacion::Copias {
                 let ruta = PathBuf::from(&m.destino);
                 let huella = m.huella().filter(|h| sigue_igual(&ruta, h));
                 if let (Some(huella), Some(igual)) = (huella, &m.igual_a) {
-                    v.push(Apartada {
-                        ruta,
-                        huella,
-                        igual_a: seguir(igual, &despues),
-                    });
+                    // Si la anterior se fue y otra igual ocupó su nombre, es un solo archivo.
+                    if vistas.insert(norm(&ruta)) {
+                        v.push(Apartada {
+                            ruta,
+                            huella,
+                            igual_a: seguir(igual, &despues),
+                        });
+                    }
                 }
             }
             despues.insert(m.origen, m.destino);
         }
     }
     v.reverse();
+    // La que se había conservado de una pudo apartarse después, cuando apareció otra más: la que
+    // queda es esa otra.
+    let quedan: HashMap<PathBuf, PathBuf> = v
+        .iter()
+        .map(|a| (a.ruta.clone(), a.igual_a.clone()))
+        .collect();
+    for a in &mut v {
+        for _ in 0..SALTOS {
+            match quedan.get(&a.igual_a) {
+                Some(otra) if *otra != a.ruta => a.igual_a.clone_from(otra),
+                _ => break,
+            }
+        }
+    }
     Ok(v)
 }
 
