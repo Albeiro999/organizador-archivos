@@ -1279,7 +1279,7 @@ impl Modelo {
         self.lanzar(
             "apartar",
             move || {
-                let planes = duplicados::planes(&raices, &r.sobran())?;
+                let planes = duplicados::planes(&raices, &r.hallazgos.grupos, &r.sobran())?;
                 Ok(controlador::aplicar_planes(
                     &planes,
                     TipoOperacion::Copias,
