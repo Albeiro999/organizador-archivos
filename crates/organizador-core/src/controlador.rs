@@ -9,11 +9,12 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use crate::automatico;
 use crate::disco::Bloqueo;
 use crate::error::{Error, Resultado};
 use crate::historial::{self, Corte, Registro, TipoOperacion};
 use crate::nucleo::{
-    self, norm, Ejecucion, Fallo, Movido, OpcionesDeshacer, Plan, Saltado, Seguimiento,
+    self, norm, Ejecucion, Fallo, Movido, OpcionesDeshacer, Plan, Reversion, Saltado, Seguimiento,
     ESPERA_BLOQUEO,
 };
 use crate::unicode::casefold;
@@ -108,6 +109,7 @@ pub fn aplicar_planes(
                     tipo,
                     lote: lote.clone(),
                     seguimiento,
+                    bloqueo: None,
                 },
             )
         };
@@ -248,6 +250,7 @@ pub fn deshacer_ids(
     let total: usize = registros.iter().map(|r| r.movimientos.len()).sum();
     let raices: HashSet<Option<String>> = registros.iter().map(|r| r.raiz.clone()).collect();
     let mut hechos = 0;
+    let mut de_vuelta: Vec<PathBuf> = Vec::new();
     for mut registro in registros {
         if res.incompleta || (seguimiento.detener)() {
             res.incompleta = true;
@@ -282,6 +285,7 @@ pub fn deshacer_ids(
                 continue;
             }
         };
+        de_vuelta.extend(los_que_volvieron(&registro, &r));
         if let Err(e) = historial::marcar_deshecho(&mut registro, &r) {
             res.error_historial = Some(e.to_string());
         }
@@ -299,7 +303,26 @@ pub fn deshacer_ids(
         res.carpetas_borradas.extend(r.carpetas_borradas);
     }
     res.carpetas_borradas.extend(quitar_restos(&raices));
+    automatico::respetar(&de_vuelta);
     Ok(res)
+}
+
+/// Dónde quedaron los archivos que volvieron, también si volvieron en un intento anterior.
+fn los_que_volvieron(registro: &Registro, r: &Reversion) -> Vec<PathBuf> {
+    let otros: HashSet<&str> = r
+        .pendientes
+        .iter()
+        .chain(&r.no_encontrados)
+        .chain(&r.renombrados)
+        .map(|m| m.destino.as_str())
+        .collect();
+    registro
+        .movimientos
+        .iter()
+        .filter(|m| !m.carpeta && !otros.contains(m.destino.as_str()))
+        .chain(&r.renombrados)
+        .map(|m| PathBuf::from(&m.origen))
+        .collect()
 }
 
 /// Si se deshace primero la operación que creó una carpeta y después otra que también la

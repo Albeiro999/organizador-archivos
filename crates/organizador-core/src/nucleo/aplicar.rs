@@ -39,6 +39,8 @@ pub struct Ejecucion<'a> {
     pub lote: Option<String>,
     /// Avance y pedido de detenerse.
     pub seguimiento: Option<Seguimiento<'a>>,
+    /// El bloqueo de las operaciones, si quien llama ya lo tiene tomado.
+    pub bloqueo: Option<&'a Bloqueo>,
 }
 
 /// Ejecuta el plan y devuelve el registro de la operación.
@@ -83,8 +85,8 @@ pub fn aplicar_con(plan: &Plan, e: Ejecucion, mover: &mut Mover<'_>) -> Resultad
         return Ok(registro);
     }
     let (_bloqueo, diario) = if e.guardar {
-        let (b, d) = preparar(plan, &mut registro)?;
-        (Some(b), Some(d))
+        let (b, d) = preparar(plan, &mut registro, e.bloqueo.is_some())?;
+        (b, Some(d))
     } else {
         (None, None)
     };
@@ -102,13 +104,23 @@ pub fn aplicar_con(plan: &Plan, e: Ejecucion, mover: &mut Mover<'_>) -> Resultad
     Ok(obra.terminar())
 }
 
-/// Toma el bloqueo y escribe el diario. Después de esto ya se puede mover.
-fn preparar(plan: &Plan, registro: &mut Registro) -> Resultado<(Bloqueo, Diario)> {
-    let base = historial::directorio_base()?;
-    let bloqueo = Bloqueo::tomar(&base, ESPERA_BLOQUEO).map_err(|e| match e {
-        Error::Io(e) => Error::SinHistorial(strerror(&e)),
-        e => e,
-    })?;
+/// Toma el bloqueo, si no está `tomado`, y escribe el diario. Después de esto ya se puede
+/// mover.
+fn preparar(
+    plan: &Plan,
+    registro: &mut Registro,
+    tomado: bool,
+) -> Resultado<(Option<Bloqueo>, Diario)> {
+    let bloqueo = if tomado {
+        None
+    } else {
+        let base = historial::directorio_base()?;
+        let b = Bloqueo::tomar(&base, ESPERA_BLOQUEO).map_err(|e| match e {
+            Error::Io(e) => Error::SinHistorial(strerror(&e)),
+            e => e,
+        })?;
+        Some(b)
+    };
     let mut previsto = Registro {
         movimientos: plan.iter().map(|m| movido(m, &m.destino)).collect(),
         ..registro.clone()
