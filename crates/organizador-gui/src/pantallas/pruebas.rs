@@ -1,18 +1,25 @@
 //! Las pantallas, usadas como las usa una persona: se busca lo que dice y se aprieta.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::{vec2, Context, Key, Modifiers, Rect, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 
+use organizador_core::automatico::Cuidado;
+use organizador_core::controlador;
+use organizador_core::historial::TipoOperacion;
+use organizador_core::nucleo::{planificar, Modo, Opciones};
+use organizador_core::reglas::{Accion, Regla};
+
 use super::Pantallas;
 use crate::ajustes::Letra;
 use crate::modelo::pruebas::{quieto, Banco};
-use crate::modelo::{Modelo, Seccion};
+use crate::modelo::{Dialogo, Modelo, Seccion};
 use crate::ui;
 
 struct Mesa(Harness<'static, (Pantallas, Banco)>);
@@ -71,11 +78,14 @@ impl Mesa {
         self.nodos().into_iter().map(|n| n.0).collect()
     }
 
-    /// Lo que se lee, el lugar que ocupa y si es algo que se aprieta o se escribe.
+    /// Lo que se lee, el lugar que ocupa y si es algo que se aprieta o se escribe. Con un
+    /// diálogo abierto, solo lo de él.
     fn nodos(&self) -> Vec<(String, Rect, bool)> {
-        use eframe::egui::accesskit::Role;
         let mut v = Vec::new();
-        for n in self.0.root().children_recursive() {
+        let es_dialogo = |n: &Node| n.accesskit_node().role() == Role::AlertDialog;
+        let raiz = self.0.root();
+        let raiz = raiz.children_recursive().find(es_dialogo).unwrap_or(raiz);
+        for n in raiz.children_recursive() {
             let a = n.accesskit_node();
             let texto = a.label().or_else(|| a.value()).unwrap_or_default();
             let sirve = match a.role() {
@@ -102,9 +112,8 @@ impl Mesa {
 
     #[track_caller]
     fn boton<'a>(&'a self, que: &'a str) -> Node<'a> {
-        self.0.get_by(move |n| {
-            n.label().as_deref() == Some(que) && n.role() != eframe::egui::accesskit::Role::Label
-        })
+        self.0
+            .get_by(move |n| n.label().as_deref() == Some(que) && n.role() != Role::Label)
     }
 
     /// Aprieta lo que dice eso y espera.
@@ -131,15 +140,24 @@ impl Mesa {
             })
     }
 
+    /// Dónde está el diálogo abierto.
+    fn dialogo(&self) -> Option<Rect> {
+        self.0
+            .ctx
+            .memory(|m| m.top_modal_layer().and_then(|c| m.area_rect(c.id)))
+    }
+
     /// Nada se encima con otra cosa ni queda cortado por el borde de la ventana.
     #[track_caller]
     fn todo_en_su_lugar(&mut self, donde: &str) {
         self.quieta();
         let ventana = self.0.ctx.content_rect();
+        let ventana = self.dialogo().unwrap_or(ventana);
         let nodos = self.nodos();
+        assert!(nodos.len() > 3, "{donde}: no hay casi nada");
         for (t, r, _) in &nodos {
             assert!(
-                r.left() >= -0.5 && r.right() <= ventana.right() + 0.5,
+                r.left() >= ventana.left() - 0.5 && r.right() <= ventana.right() + 0.5,
                 "{donde}: «{t}» se sale de la ventana: {r:?}"
             );
         }
@@ -523,4 +541,148 @@ fn nada_se_encima_con_letra_grande() {
 #[test]
 fn nada_se_encima_con_letra_mas_grande() {
     revisar_lugares(Letra::MasGrande);
+}
+
+/// Una casa con de todo: carpetas que se cuidan solas, reglas, archivos repetidos e historial.
+fn casa_llena() -> (Banco, PathBuf) {
+    let mut b = Banco::nuevo();
+    let largo = "un nombre que no entra en ningún renglón de la ventana aunque se la agrande \
+                 todo lo que da la pantalla más ancha.pdf";
+    let d = b.carpeta(
+        "Descargas de la computadora del comedor",
+        &["a.jpg", largo, "c.xml", "acceso.lnk", "e.mp3", "f.zip"],
+    );
+    let otra = b.carpeta("Escritorio", &["x.jpg", "y.pdf", "Viaje/z.jpg"]);
+    fs::copy(d.join(largo), otra.join("Viaje/el mismo.pdf")).unwrap();
+    fs::copy(d.join("a.jpg"), otra.join("Viaje/a (1).jpg")).unwrap();
+    fs::copy(d.join("a.jpg"), otra.join("a (2).jpg")).unwrap();
+    b.conocida("Descargas", &d);
+    b.conocida("Escritorio", &otra);
+    // Algo que ya se ordenó solo, de una carpeta con el nombre bien largo.
+    let sola = b.carpeta(
+        "La carpeta donde el escáner deja todo lo que se escanea",
+        &["1.pdf", "2.pdf", "3.jpg"],
+    );
+    let plan = planificar(&sola, Modo::Tipo, &Opciones::default()).unwrap();
+    controlador::aplicar_planes(&[plan], TipoOperacion::Automatico, None);
+    b.arrancar();
+    for r in [
+        Regla {
+            extension: Some(".xml".into()),
+            contiene: None,
+            accion: Accion::Carpeta("Casa/Facturas".into()),
+        },
+        Regla {
+            extension: Some(".blend".into()),
+            contiene: Some("trabajo práctico de la facultad".into()),
+            accion: Accion::NoMover,
+        },
+    ] {
+        b.m().cambiar_ajustes(|a| a.reglas.push(r));
+    }
+    b.m().mantener_ordenada(&d);
+    b.m()
+        .cambiar_automatico(&otra, |v| v.cuidado = Cuidado::Avisar);
+    b.m().mantener_ordenada(&sola);
+    b.hasta("que se sepa cómo está cada una", |m| {
+        m.automatico().situaciones.len() == 3
+    });
+    b.apagar();
+    (b, d)
+}
+
+/// Pasa por todas las pantallas con algo adentro.
+#[track_caller]
+fn recorrer(x: &mut Mesa, d: &Path, mut ver: impl FnMut(&mut Mesa, &str)) {
+    x.quieta();
+    ver(x, "inicio");
+    x.m().abrir(d);
+    ver(x, "una carpeta");
+    x.m().ordenar(false);
+    ver(x, "el resultado");
+    x.m().ir_a(Seccion::Automatico);
+    ver(x, "automático");
+    x.m().ir_a(Seccion::Copias);
+    ver(x, "dónde buscar copias");
+    x.m().buscar_copias();
+    x.hasta("encontrarlas", |x| x.m().copias().resultado().is_some());
+    ver(x, "las copias");
+    x.m().ir_a(Seccion::Historial);
+    ver(x, "el historial");
+    x.m().ir_a(Seccion::Ajustes);
+    ver(x, "los ajustes");
+}
+
+#[track_caller]
+fn revisar_lugares_con_todo(letra: Letra) {
+    for ancho in [720.0, 860.0, 1000.0, 1180.0, 1600.0] {
+        let (b, d) = casa_llena();
+        let mut x = Mesa::nueva(b, ancho, 2400.0);
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        recorrer(&mut x, &d, |x, que| {
+            x.todo_en_su_lugar(&format!("{que}, {ancho} de ancho, letra {letra:?}"));
+        });
+    }
+}
+
+#[test]
+fn nada_se_encima_con_todo_activado() {
+    revisar_lugares_con_todo(Letra::Normal);
+}
+
+#[test]
+fn nada_se_encima_con_todo_activado_y_letra_mas_grande() {
+    revisar_lugares_con_todo(Letra::MasGrande);
+}
+
+#[test]
+fn con_tab_se_llega_a_todo_con_todo_activado() {
+    let (b, d) = casa_llena();
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    recorrer(&mut x, &d, se_recorre_con_tab);
+}
+
+/// Los diálogos entran en la ventana más chica, y donde hay lugar para verlos enteros no se
+/// encima nada.
+#[test]
+fn los_dialogos_entran() {
+    for (letra, ancho, alto) in [
+        (Letra::Normal, 1180.0, 1000.0),
+        (Letra::MasGrande, 720.0, 1300.0),
+        (Letra::Normal, 720.0, 480.0),
+        (Letra::MasGrande, 720.0, 480.0),
+    ] {
+        let (b, d) = casa_llena();
+        let mut x = Mesa::nueva(b, ancho, alto);
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        let revisar = |x: &mut Mesa, que: &str| {
+            let donde = format!("{que}, {ancho} × {alto}, letra {letra:?}");
+            x.hasta(&donde, |x| x.dialogo().is_some());
+            if alto > 480.0 {
+                x.todo_en_su_lugar(&donde);
+            }
+            x.quieta();
+            let (d, ventana) = (x.dialogo().unwrap(), x.0.ctx.content_rect());
+            assert!(ventana.contains_rect(d), "{donde}: {d:?} no entra");
+            x.tecla(Modifiers::NONE, Key::Escape);
+            assert!(x.dialogo().is_none(), "{donde}: Escape no lo cierra");
+        };
+        x.m().ir_a(Seccion::Ajustes);
+        x.quieta();
+        x.boton("Agregar regla").click_accesskit();
+        revisar(&mut x, "una regla");
+        x.m().abrir(&d);
+        x.quieta();
+        x.tocar("Cómo ordenar: Por tipo");
+        x.0.get_by_label_contains("Más opciones para esta carpeta")
+            .click();
+        revisar(&mut x, "las opciones");
+        x.m().ordenar(false);
+        x.quieta();
+        x.m().ir_a(Seccion::Historial);
+        x.m().preguntar(Dialogo::OlvidarTodo);
+        revisar(&mut x, "vaciar el historial");
+        x.m().preguntar(Dialogo::Cerrar);
+        revisar(&mut x, "cerrar");
+    }
 }

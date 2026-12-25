@@ -163,6 +163,7 @@ fn una_carpeta(
     luego: &Luego,
 ) {
     const CUADRO: f32 = 40.0;
+    const AIRE: f32 = 14.0;
     const ENTRE: f32 = 8.0;
     const CONTROLES: f32 = 46.0 + ENTRE + 36.0;
     let t = Tema::de(ui);
@@ -170,7 +171,7 @@ fn una_carpeta(
     let activa = vigilada.is_some_and(|x| x.activa);
     ui.add_space(18.0);
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing = vec2(14.0, 0.0);
+        ui.spacing_mut().item_spacing = vec2(AIRE, 0.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(CUADRO), Sense::hover());
         let (fondo, tinta) = if activa {
             (t.amarillo, t.sobre_amarillo)
@@ -180,13 +181,10 @@ fn una_carpeta(
         ui.painter().rect_filled(rect, 11, fondo);
         iconos::pintar_en(ui.painter(), rect.center(), 22.0, Icono::Carpeta, tinta);
         ui.vertical(|ui| {
-            ui.set_width(ui.available_width() - CONTROLES - 14.0);
+            ui.set_width(ui.available_width() - CONTROLES - AIRE);
             ui.add(Texto::seccion(nombre.as_str()));
             let camino = ruta.display().to_string();
             ui.add(Nombre::nuevo(&camino).letra(Letra::Chica).suave());
-            if let Some(x) = vigilada.filter(|x| x.activa) {
-                como(ui, m, v, &nombre, x, luego);
-            }
         });
         // A la altura del cuadro, aunque el texto ocupe varios renglones.
         let (zona, _) = ui.allocate_exact_size(vec2(CONTROLES, CUADRO), Sense::hover());
@@ -226,6 +224,13 @@ fn una_carpeta(
             }
         });
     });
+    if let Some(x) = vigilada.filter(|x| x.activa) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(CUADRO + AIRE);
+            ui.vertical(|ui| como(ui, m, v, &nombre, x, luego));
+        });
+    }
     ui.add_space(18.0);
 }
 

@@ -607,10 +607,13 @@ pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> S
     if frases.is_empty() {
         frases.push("Todavía no guardó nada.".into());
     }
+    // Lo que hizo y lo que hay ahora, cada cosa en su renglón.
+    let mut texto = frases.join(" ");
     if s.sueltos > 0 {
-        frases.push(sueltos(s));
+        texto.push('\n');
+        texto.push_str(&sueltos(s));
     }
-    frases.join(" ")
+    texto
 }
 
 // ------------------------------------------------------------------ copias
@@ -1055,7 +1058,7 @@ mod tests {
         s.sueltos = 1;
         assert_eq!(
             t(&v, &s),
-            "Guardó 14 archivos esta semana. La última vez, hoy a las 9:20. Hay 1 archivo suelto."
+            "Guardó 14 archivos esta semana. La última vez, hoy a las 9:20.\nHay 1 archivo suelto."
         );
         v.cuidado = Cuidado::Avisar;
         s.sueltos = 7;
