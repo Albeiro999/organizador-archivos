@@ -742,13 +742,14 @@ pub fn situacion(
 }
 
 /// Qué hace «Arrancar al iniciar Windows» y qué pasa si se apaga. `cuales`: las carpetas que se
-/// cuidan.
-pub fn al_iniciar(si: bool, deshabilitado: bool, cuales: &[String]) -> String {
+/// cuidan; `None` si ahora no se sabe.
+pub fn al_iniciar(si: bool, deshabilitado: bool, cuales: Option<&[String]>) -> String {
+    let solo = "Solo arranca si hay alguna carpeta en automático.";
+    let Some(cuales) = cuales else {
+        return solo.into();
+    };
     let ellas = match cuales.len() {
-        0 => {
-            return "Solo arranca si hay alguna carpeta en automático. Ahora no hay ninguna."
-                .into();
-        }
+        0 => return format!("{solo} Ahora no hay ninguna."),
         1..=3 => enumerar(cuales),
         n => format!("las {} carpetas en automático", miles(n)),
     };
@@ -793,7 +794,7 @@ pub fn lista_sin_leer(a: &Automatico) -> Option<Titulo> {
         titulo(
             "Ahora no se puede leer qué carpetas están en automático.",
             format!(
-                "La lista la tiene otro programa o no hay permiso: {e}. Sigue guardada, y en un \
+                "Puede que otro programa la esté usando ({e}). La lista sigue guardada, y en un \
                  rato se vuelve a probar."
             ),
         )
@@ -1482,22 +1483,29 @@ mod tests {
         };
         for n in 0..=4 {
             for (si, no) in [(true, false), (false, false), (false, true)] {
-                revisar(&al_iniciar(si, no, &v(n)));
+                revisar(&al_iniciar(si, no, Some(&v(n))));
             }
         }
         assert_eq!(
-            al_iniciar(true, false, &v(2)),
+            al_iniciar(true, false, Some(&v(2))),
             "Así se cuidan Descargas y Escritorio desde que prendés la computadora, con un ícono \
              al lado del reloj. Si apagás esto, la próxima vez no se cuidan hasta que abras \
              Organizador."
         );
         assert_eq!(
-            al_iniciar(false, false, &v(1)),
+            al_iniciar(false, false, Some(&v(1))),
             "La próxima vez que prendas la computadora no se cuida Descargas hasta que abras \
              Organizador."
         );
-        assert!(al_iniciar(true, false, &v(4)).contains("se cuidan las 4 carpetas en automático"));
-        assert!(al_iniciar(true, false, &[]).starts_with("Solo arranca si hay alguna carpeta"));
+        assert!(
+            al_iniciar(true, false, Some(&v(4))).contains("cuidan las 4 carpetas en automático")
+        );
+        let solo = "Solo arranca si hay alguna carpeta en automático.";
+        assert_eq!(
+            al_iniciar(true, false, Some(&[])),
+            format!("{solo} Ahora no hay ninguna.")
+        );
+        assert_eq!(al_iniciar(true, false, None), solo);
     }
 
     #[test]

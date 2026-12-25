@@ -185,11 +185,16 @@ impl Cuidador {
         self.config.en_pausa(ahora)
     }
 
-    /// Si justo no se puede leer, vale lo que ya se sabía.
+    /// Si justo no se puede leer, vale lo que ya se sabía. Si se dañó, se vuelve a guardar.
     fn leer_config(&mut self) {
-        match Configuracion::consultar() {
-            Some(c) => (self.config, self.sin_config) = (c, false),
-            None => fallos::anotar("no se pudo leer automatico.json"),
+        match Configuracion::leer() {
+            Leida::Bien(c) => (self.config, self.sin_config) = (c, false),
+            Leida::Danada(_) if self.config.carpetas.is_empty() => self.sin_config = false,
+            Leida::Danada(_) => match self.config.guardar() {
+                Ok(()) => self.avisar_ventana(),
+                Err(e) => fallos::anotar(&format!("no se pudo rehacer automatico.json: {e}")),
+            },
+            Leida::SinLeer(e) => fallos::anotar(&format!("no se pudo leer automatico.json: {e}")),
         }
     }
 
@@ -874,29 +879,33 @@ mod tests {
         assert_eq!(c.al(Evento::Tiempo, dentro_de(3)).1, Siguiente::Salir);
     }
 
-    /// La ventana la encontró dañada y la apartó: acá todavía se sabe qué decía.
+    /// La ventana la encontró dañada: acá todavía se sabe qué decía.
     #[test]
-    fn una_lista_danada_no_deja_de_cuidar_lo_que_ya_sabia() {
-        let (mut c, _s, _t, _d) = con(&["a.pdf"], Espera::UnDia);
-        c.trabajando = true;
-        fs::write(datos().join("automatico.json"), "{ roto").unwrap();
-        assert!(matches!(Configuracion::leer(), Leida::Danada(_)));
-        c.al(
-            Evento::Mensaje(Pedido::Configuracion.a_texto()),
-            dentro_de(0),
-        );
+    fn una_lista_danada_se_rehace_si_se_sabe_que_decia() {
+        let (mut c, s, _t, d) = con(&["a.pdf"], Espera::UnDia);
+        let danar = || {
+            fs::write(datos().join("automatico.json"), "{ roto").unwrap();
+            assert!(matches!(Configuracion::leer(), Leida::Danada(_)));
+        };
+        danar();
         c.al(Evento::Menu("pausar".into()), dentro_de(0));
-        assert!(c.config.hay_algo_que_hacer() && c.config.pausado_hasta.is_some());
         assert!(
             matches!(Configuracion::leer(), Leida::Danada(_)),
-            "no la dio por vacía"
+            "no la da por vacía"
         );
-        Configuracion::default().guardar().unwrap();
+        s.tomar();
         c.al(
             Evento::Mensaje(Pedido::Configuracion.a_texto()),
             dentro_de(0),
         );
-        assert!(!c.config.hay_algo_que_hacer(), "eligió no cuidar ninguna");
+        assert_eq!(Configuracion::cargar().carpetas[0].ruta, d);
+        assert!(Configuracion::cargar().pausado_hasta.is_some());
+        assert!(s.tomar().contains(&"ventana Novedades".to_string()));
+        // Al arrancar no hay de dónde sacarla: no se cuida ninguna hasta que se elija otra vez.
+        danar();
+        let mut c = Cuidador::nuevo(datos(), s);
+        assert_eq!(c.al(Evento::Tiempo, dentro_de(1)).1, Siguiente::Salir);
+        assert!(matches!(Configuracion::leer(), Leida::Danada(_)));
     }
 
     #[test]

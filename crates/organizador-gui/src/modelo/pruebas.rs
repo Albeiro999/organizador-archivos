@@ -993,10 +993,18 @@ fn sin_poder_leer_la_lista_de_carpetas_no_se_pierde() {
     b.hasta("que falle", |m| m.automatico.error.is_some());
     b.apagar();
     assert!(ruta.is_dir(), "no se escribió nada");
+    b.sistema.encendidos.lock().unwrap().1 = false; // y nadie las está cuidando
+    b.arrancar();
+    b.hasta("que se sepa", |m| {
+        m.automatico.sin_leer.is_some() && m.revisar_automatico_a.is_some()
+    });
     fs::remove_dir(&ruta).unwrap();
     fs::write(&ruta, guardada).unwrap();
-    b.arrancar();
+    // Se vuelve a probar solo, se mire lo que se mire, y ahí se las vuelve a cuidar.
+    assert_eq!(b.m().seccion(), Seccion::Ordenar);
+    b.m().tick(Instant::now() + Duration::from_secs(60));
     b.hasta("que se lea", |m| prendidas(m) == [d.clone(), otra.clone()]);
+    b.hasta("que ande", |m| m.automatico.en_marcha);
 }
 
 /// Una lista que no se entiende: se dice al abrir y en su pantalla, hasta que la persona vuelva
@@ -1038,8 +1046,15 @@ fn una_lista_de_carpetas_danada_se_cuenta() {
     assert_eq!(aparte, "{ cortado por la mit");
 
     fs::write(&ruta, "otra vez").unwrap();
+    b.sistema.tomar();
     b.arrancar();
     b.hasta("que se sepa", |m| m.automatico.danada.is_some());
+    // Por si el que las cuida todavía sabe qué decía.
+    let pedidos = b.sistema.tomar();
+    assert!(
+        pedidos.contains(&"avisar Configuracion".to_string()),
+        "{pedidos:?}"
+    );
     b.m().empezar_sin_carpetas();
     b.hasta("que se guarde", |m| !m.automatico.cambiando);
     assert_eq!(avisos(&mut b), 0, "ya no viene al caso");
