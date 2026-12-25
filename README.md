@@ -207,7 +207,8 @@ solo hay instalador para Windows. En los otros hay que compilarlo (más abajo).
 
 ## Desde la terminal
 
-`ordenar` usa el mismo motor y el mismo historial que la ventana.
+`ordenar` viene con el programa y usa el mismo motor y el mismo historial que la ventana.
+Al instalarlo en Windows queda en `%LOCALAPPDATA%\Programs\Organizador de archivos`.
 
 ```bash
 ordenar ~/Descargas                       # muestra qué haría, sin mover nada
