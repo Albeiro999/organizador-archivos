@@ -86,8 +86,10 @@ impl PrimerNivel {
 
 /// Cómo se llama una carpeta de destino si su nombre lo tiene un archivo.
 fn con_otro_nombre(nombre: &str) -> String {
-    format!("{nombre} (archivos)")
+    format!("{nombre}{AGREGADO}")
 }
+
+const AGREGADO: &str = " (archivos)";
 
 struct Recolector<'a> {
     modo: Modo,
@@ -310,22 +312,23 @@ impl Recolector<'_> {
     ) -> Option<usize> {
         if nivel == 0 {
             let es_destino = self.destinos.contains(&casefold(nombre))
-                || (self.modo == Modo::Fecha && es_anio(nombre));
-            if es_destino || es_anio(nombre) {
-                self.ya_ordenadas.push((nombre.to_string(), ruta.clone()));
-            }
+                || (self.modo == Modo::Fecha
+                    && es_anio(nombre.strip_suffix(AGREGADO).unwrap_or(nombre)));
             if es_destino {
+                self.ya_ordenadas.push((nombre.to_string(), ruta));
                 return None;
             }
             self.sueltas += 1;
-        }
-        if nivel == 0 {
             let entrar = entrar
                 && self
                     .opciones
                     .subcarpetas
                     .as_ref()
                     .is_none_or(|s| s.iter().any(|x| casefold(x) == casefold(nombre)));
+            // Si se entra, se recorre como cualquier otra: dos veces, no.
+            if !entrar && es_anio(nombre) {
+                self.ya_ordenadas.push((nombre.to_string(), ruta.clone()));
+            }
             let juntar = !entrar && self.opciones.juntar_carpetas && !es_anio(nombre);
             if !entrar && !juntar {
                 return None;
@@ -486,7 +489,7 @@ fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
         .chain(categorias::nombres_simples())
         .chain([COPIAS, CARPETAS, SIN_FECHA])
         .chain(propias)
-        .map(casefold)
+        .flat_map(|c| [casefold(c), casefold(&con_otro_nombre(c))])
         .collect()
 }
 
