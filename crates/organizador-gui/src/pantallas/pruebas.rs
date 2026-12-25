@@ -228,6 +228,64 @@ fn ordenar_y_volver_atras_con_el_mouse() {
     assert!(hay(&d, "a.jpg") && !hay(&d, "PDF"));
 }
 
+/// Imágenes empieza por fecha, que es como se buscan las fotos. Por tipo ya está en orden: no
+/// aparece otra Imágenes adentro, y en el inicio no se promete ordenarla.
+#[test]
+fn las_fotos_ya_estan_en_imagenes() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta(
+        "Pictures",
+        &["IMG-20240416-WA0001.jpg", "IMG-20240417-WA0002.jpg"],
+    );
+    b.conocida("Imágenes", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.esperar("¿Qué carpeta ordenamos?");
+    x.0.get_by_label_contains("Imágenes, 2 archivos sueltos")
+        .click();
+    x.quieta();
+    assert!(x.dice("Quedarían guardados en la carpeta 2024, dentro de Imágenes."));
+    assert!(x.dice("16 de abril de 2024 según su nombre"));
+    x.tocar("Cómo ordenar: Por fecha");
+    assert!(x.dice("Las fotos van por el día en que se sacaron."));
+    x.tocar("Por tipo");
+    x.esperar("Imágenes está en orden");
+    assert!(x.dice("2 archivos ya están en la carpeta de su tipo."));
+    x.m().cerrar_pestana(0);
+    x.esperar("No hay nada para ordenar en tus carpetas de siempre.");
+    assert!(!x.dice("Imágenes, 2 archivos sueltos"));
+    x.tocar("Imágenes");
+    x.tocar("Ver cómo quedaría por fecha");
+    x.tocar("Ordenar 2 archivos");
+    x.esperar("Listo, 2 archivos en su lugar");
+    assert!(hay(&d, "2024/04-Abril/IMG-20240416-WA0001.jpg"));
+}
+
+/// Con algo para mover, lo que ya está se cuenta con lo que se queda, y desde ahí se puede ver
+/// todo por fecha.
+#[test]
+fn en_documentos_solo_se_mueve_lo_demas() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("Documentos", &["a.docx", "b.docx", "c.pdf"]);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.quieta();
+    assert!(x.dice("Quedaría guardado en la carpeta PDF, dentro de Documentos."));
+    assert!(x.dice("2 que ya están en Documentos"));
+    x.tocar("Cómo ordenar: Por tipo");
+    x.tocar("Por tipo y año");
+    x.esperar("Ordenar 3 archivos");
+    assert!(x.dice("Quedarían guardados en 2 carpetas dentro de Documentos."));
+    assert!(!x.dice("Se quedan donde están"));
+    x.tocar("Cómo ordenar: Por tipo y año");
+    x.tocar("Por tipo");
+    x.esperar("Ordenar 1 archivo");
+    llegar(&mut x, "Ver cómo quedaría por fecha");
+    x.tecla(Modifiers::NONE, Key::Enter);
+    x.esperar("Ordenar 3 archivos");
+    assert!(x.dice("Cómo ordenar: Por fecha") && x.dice("modificado el"));
+    assert!(!x.dice("Ver cómo quedaría por fecha"));
+}
+
 #[test]
 fn todo_se_puede_hacer_con_el_teclado() {
     let mut b = Banco::nuevo();

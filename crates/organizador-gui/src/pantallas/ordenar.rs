@@ -265,26 +265,43 @@ fn una_pestana<'a>(p: &'a Pestana, elegida: bool, t: &Tema) -> ui::Pestana<'a> {
 
 /// Los tres criterios y lo demás que se puede elegir para esta carpeta.
 fn como_ordenar(ui: &mut Ui, v: &mut Pantallas, p: &Pestana, luego: &Luego) {
-    const MODOS: [(Modo, &str, &str); 3] = [
-        (Modo::Tipo, "Por tipo", "Imágenes, Documentos, Música…"),
-        (Modo::Fecha, "Por fecha", "2026, y adentro cada mes"),
+    // En la carpeta de un tipo, lo de ese tipo no va a otra igual adentro.
+    let de_tipo = p.vista().is_some_and(|x| x.plan.de_tipo.is_some());
+    let (por_tipo, por_tipo_y_anio) = if de_tipo {
         (
-            Modo::TipoFecha,
-            "Por tipo y fecha",
+            "Lo de otro tipo, a su carpeta",
+            "2026, y lo de otro tipo a su carpeta",
+        )
+    } else {
+        (
+            "Imágenes, Documentos, Música…",
             "Imágenes, y adentro cada año",
-        ),
+        )
+    };
+    let modos = [
+        (Modo::Tipo, "Por tipo", por_tipo),
+        (Modo::Fecha, "Por fecha", "2026, y adentro cada mes"),
+        (Modo::TipoFecha, "Por tipo y año", por_tipo_y_anio),
     ];
     let actual = p.preferencias.modo;
-    let texto = MODOS.iter().find(|x| x.0 == actual).map_or("", |x| x.1);
+    let texto = modos.iter().find(|x| x.0 == actual).map_or("", |x| x.1);
     Desplegable::nuevo(texto)
         .nombre("Cómo ordenar")
         .mostrar(ui, |ui| {
-            for (modo, texto, detalle) in MODOS {
+            for (modo, texto, detalle) in modos {
                 let item = ItemMenu::nuevo(texto).detalle(detalle);
                 if ui.add(item.elegido(modo == actual)).clicked() {
                     luego.hacer(move |m| m.cambiar_preferencias(|p| p.modo = modo));
                 }
             }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.add_space(38.0); // a la altura de los textos de arriba
+                let que_fecha = "Las fotos van por el día en que se sacaron.";
+                ui.add(Texto::nuevo(que_fecha).letra(Letra::Detalle).suave());
+                ui.add_space(12.0);
+            });
+            ui.add_space(4.0);
             ItemMenu::separador(ui);
             let mas = ItemMenu::nuevo("Más opciones para esta carpeta").icono(Icono::Ajustes);
             if ui.add(mas).clicked() {
@@ -506,6 +523,16 @@ fn carpetas(
                             elegida = Some(x.grupos.len());
                         }
                         filas.push(r.fila.id);
+                    }
+                    if ordenada && suya.is_none() && x.ya_estan() > 0 {
+                        ui.horizontal(|ui| {
+                            ui.multiply_opacity(sin_mover);
+                            ui.add_space(54.0); // a la altura de los textos de las filas
+                            let enlace = Enlace::nuevo("Ver cómo quedaría por fecha");
+                            if ui.add(enlace.suave().letra(Letra::Detalle)).clicked() {
+                                luego.hacer(|m| m.cambiar_preferencias(|p| p.modo = Modo::Fecha));
+                            }
+                        });
                     }
                     if let Some(id) = filas.get(actual).filter(|_| con_lista) {
                         let pasos = Pasos {
@@ -929,7 +956,8 @@ fn uno_quieto(
     r
 }
 
-/// `3,4 MB, 15 de agosto de 2024`, y antes que eso lo que la persona no espera.
+/// `3,4 MB, 15 de agosto de 2024`, y antes que eso lo que la persona no espera. Si la carpeta se
+/// eligió por la fecha, cuál fue.
 fn detalle(x: &Vista, m: &Movimiento, hoy: NaiveDate) -> String {
     let mut partes = Vec::new();
     let nuevo = nombre_de(&m.destino);
@@ -941,7 +969,10 @@ fn detalle(x: &Vista, m: &Movimiento, hoy: NaiveDate) -> String {
     } else {
         tamano(m.huella.tamano)
     });
-    partes.extend(fecha_de_archivo(m.huella.mtime_ms).map(|f| dia(f, hoy)));
+    partes.extend(match m.fecha {
+        Some(f) => Some(textos::fecha_usada(m, f, x.acompana_a(m).map(nombre), hoy)),
+        None => fecha_de_archivo(m.huella.mtime_ms).map(|f| dia(f, hoy)),
+    });
     partes.extend(de_subcarpeta(&x.plan, m).map(|s| format!("en {s}")));
     partes.join(", ")
 }

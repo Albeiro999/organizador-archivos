@@ -382,12 +382,12 @@ impl Galeria {
         });
         en(ui, cabeza, Layout::right_to_left(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            Desplegable::nuevo(["Por tipo", "Por fecha", "Por tipo y fecha"][self.agrupar])
+            Desplegable::nuevo(["Por tipo", "Por fecha", "Por tipo y año"][self.agrupar])
                 .nombre("Cómo ordenar")
                 .elegir(
                     ui,
                     &mut self.agrupar,
-                    &[(0, "Por tipo"), (1, "Por fecha"), (2, "Por tipo y fecha")],
+                    &[(0, "Por tipo"), (1, "Por fecha"), (2, "Por tipo y año")],
                 );
             ui.add(Segmentos::nuevo(
                 "Qué se muestra",

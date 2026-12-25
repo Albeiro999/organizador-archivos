@@ -800,6 +800,9 @@ impl Modelo {
         }
         p.cambio(self.ahora, PRONTO);
         self.ajustes.poner_preferencias(p.preferencias.clone());
+        // El inicio cuenta lo que se ordenaría, y eso cambió.
+        self.contadas = None;
+        self.contar_otra_vez |= self.contando;
         self.guardar_pronto();
     }
 

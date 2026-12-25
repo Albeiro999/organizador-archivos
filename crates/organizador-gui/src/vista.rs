@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use organizador_core::categorias::{self, CARPETAS, OTROS};
-use organizador_core::nucleo::{Modo, Movimiento, Plan};
+use organizador_core::nucleo::{Modo, Movimiento, Plan, Razon};
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::sin_tildes;
 
@@ -70,6 +70,8 @@ pub struct Vista {
     claves_quietas: Vec<(u32, String)>,
     /// De cada archivo, su grupo.
     de_grupo: Vec<u32>,
+    /// De los que van juntos, el que decide adónde.
+    principales: HashMap<u32, u32>,
 }
 
 impl Vista {
@@ -79,7 +81,11 @@ impl Vista {
         let mut grupos: Vec<Grupo> = Vec::new();
         let mut de_grupo = Vec::with_capacity(plan.len());
         let mut claves = Vec::with_capacity(plan.len());
+        let mut principales = HashMap::new();
         for (i, m) in plan.iter().enumerate() {
+            if let Some(juntos) = m.grupo.filter(|_| m.razon != Razon::Acompana) {
+                principales.insert(juntos, i as u32);
+            }
             let carpeta = plan.carpeta_de(m);
             let g = match por_nombre.get(carpeta) {
                 Some(g) => *g,
@@ -111,7 +117,7 @@ impl Vista {
         let mut orden: Vec<usize> = (0..grupos.len()).collect();
         orden.sort_by_cached_key(|&g| {
             let x = &grupos[g];
-            let es_fecha = plan.modo == Modo::Fecha && x.nombre.parse::<u16>().is_ok();
+            let es_fecha = plan.modo != Modo::Tipo && x.nombre.parse::<u16>().is_ok();
             (
                 match x.nombre.as_str() {
                     OTROS => 2,
@@ -172,6 +178,7 @@ impl Vista {
             claves,
             claves_quietas,
             de_grupo,
+            principales,
         }
     }
 
@@ -191,6 +198,20 @@ impl Vista {
     /// Si no hay nada para mover.
     pub fn is_empty(&self) -> bool {
         self.plan.is_empty()
+    }
+
+    /// Cuántos no se mueven porque la carpeta ya es la de su tipo.
+    pub fn ya_estan(&self) -> usize {
+        let v = self.quietos.iter();
+        v.filter(|q| matches!(q.motivo, Motivo::YaEsta(_)))
+            .map(|q| q.rutas.len())
+            .sum()
+    }
+
+    /// El archivo al que `m` acompaña: van a la misma carpeta, la que le toca a él.
+    pub fn acompana_a(&self, m: &Movimiento) -> Option<&Movimiento> {
+        let juntos = m.grupo.filter(|_| m.razon == Razon::Acompana)?;
+        Some(self.movimiento(*self.principales.get(&juntos)?))
     }
 
     /// El movimiento número `i`.
@@ -430,6 +451,55 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    /// En Imágenes, por tipo y año, las fotos van directo a su año.
+    #[test]
+    fn por_anio_en_la_carpeta_de_un_tipo() {
+        let v = Vista::nueva(plan(
+            Modo::TipoFecha,
+            &[
+                ("a.pdf", "PDF/2026"),
+                ("b.pdf", "PDF/2025"),
+                ("c.pdf", "PDF/2025"),
+                ("d.jpg", "2024"),
+                ("e.jpg", "2026"),
+            ],
+        ));
+        let grupos: Vec<_> = v.grupos.iter().map(|g| g.nombre.as_str()).collect();
+        assert_eq!(grupos, ["2026", "2024", "PDF"]);
+    }
+
+    #[test]
+    fn a_quien_acompana_y_cuantos_ya_estan() {
+        let mut p = plan(
+            Modo::Fecha,
+            &[
+                ("a.srt", "2020/06-Junio"),
+                ("a.mkv", "2020/06-Junio"),
+                ("b.srt", "2024/06-Junio"),
+            ],
+        );
+        for m in &mut p.movimientos[..2] {
+            m.grupo = Some(7);
+        }
+        p.movimientos[0].razon = Razon::Acompana;
+        for (n, motivo) in [
+            ("a.jpg", Motivo::YaEsta("Imágenes")),
+            ("b.jpg", Motivo::YaEsta("Imágenes")),
+            ("c.jpg", Motivo::Regla),
+        ] {
+            let ruta = p.raiz.join(n);
+            p.omitidos.push(Omitido {
+                ruta,
+                motivo,
+                es_carpeta: false,
+            });
+        }
+        let v = Vista::nueva(p);
+        let de = |i| v.acompana_a(v.movimiento(i)).map(nombre);
+        assert_eq!([de(0), de(1), de(2)], [Some("a.mkv"), None, None]);
+        assert_eq!((v.ya_estan(), v.quietos.len()), (2, 2));
     }
 
     #[test]
