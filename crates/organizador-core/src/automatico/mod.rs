@@ -111,6 +111,10 @@ pub struct Vigilante {
     en_disco: Vec<u8>,
     /// Carpetas para las que la persona dijo que sí.
     permitidas: HashSet<String>,
+    /// Las que son otra manera de escribir una que está antes.
+    repetidas: HashSet<String>,
+    /// Había otra operación: lo que tocaba hacer quedó sin hacer.
+    ocupado: bool,
     /// Hace cuánto está encendida la computadora.
     encendida: Option<Duration>,
     /// El reloj y lo anterior, en la última revisión.
@@ -152,12 +156,17 @@ impl Vigilante {
         }
         // Mirar puede tardar (un disco de red): todavía no se le cierra el paso a nadie.
         let activas = config.carpetas.iter().filter(|v| v.activa);
-        let miradas: Vec<_> = activas.map(|v| (v, Mirada::nueva(v, como))).collect();
+        let mut miradas: Vec<_> = activas.map(|v| (v, Mirada::nueva(v, como))).collect();
         let base = directorio_base();
         let bloqueo = match base.and_then(|b| Bloqueo::tomar(&b, PACIENCIA)) {
-            Err(Error::Ocupado) => return Vec::new(),
+            Err(Error::Ocupado) => {
+                self.ocupado = true;
+                return Vec::new();
+            }
             r => r,
         };
+        self.ocupado = false;
+        self.sin_repetir(&mut miradas);
         self.releer();
         let hora = self.poner_en_hora(ahora);
         self.olvidar(config);
@@ -178,10 +187,10 @@ impl Vigilante {
     /// Cuánto esperar hasta la próxima revisión.
     pub fn proxima(&self, config: &Configuracion, ahora: SystemTime) -> Duration {
         let hora = segundos(ahora) - self.memoria.desfase;
-        let pendiente = !self.permitidas.is_empty(); // no se pudo: había otra operación
-        let mut falta = if pendiente { MINUTO } else { 15 * MINUTO };
+        let mut falta = if self.ocupado { MINUTO } else { 15 * MINUTO };
         for v in &config.carpetas {
-            if !v.activa || v.cuidado != Cuidado::Ordenar {
+            let repetida = self.repetidas.contains(&norm(&v.ruta));
+            if !v.activa || v.cuidado != Cuidado::Ordenar || repetida {
                 continue;
             }
             let Some(r) = self.memoria.de(&v.ruta) else {
@@ -193,8 +202,9 @@ impl Vigilante {
             } else if r.juntos.is_none() {
                 let espera = v.espera.segundos();
                 let sueltos = r.vistos.values().filter(|x| !x.respetar);
-                let proximo = sueltos.map(|x| (x.desde + espera).max(x.no_antes) - hora);
-                falta = falta.min(proximo.min().unwrap_or(falta));
+                let faltan = sueltos.map(|x| (x.desde + espera).max(x.no_antes) - hora);
+                // Si ya era hora y siguen ahí, hay algo que lo impide: no hay apuro.
+                falta = falta.min(faltan.filter(|f| *f > 0).min().unwrap_or(falta));
             }
         }
         Duration::from_secs(falta.max(MINUTO) as u64)
@@ -236,6 +246,23 @@ impl Vigilante {
             }
         };
         config.carpetas.iter().map(una).collect()
+    }
+
+    /// La misma carpeta puede estar dos veces, escrita distinto (un disco de red, un acceso
+    /// directo del sistema). Vale la primera: la otra movería lo que la persona sacó de esta.
+    fn sin_repetir(&mut self, miradas: &mut Vec<(&Vigilada, Mirada)>) {
+        let mut raices = HashSet::new();
+        self.repetidas.clear();
+        miradas.retain(|(v, m)| {
+            let unica = match m {
+                Mirada::Hay(m) => raices.insert(norm(&m.0.raiz)),
+                _ => true,
+            };
+            if !unica {
+                self.repetidas.insert(norm(&v.ruta));
+            }
+            unica
+        });
     }
 
     // ------------------------------------------------------------- memoria
