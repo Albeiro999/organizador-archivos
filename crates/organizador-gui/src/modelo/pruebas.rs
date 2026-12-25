@@ -963,7 +963,8 @@ fn sin_poder_leer_la_lista_de_carpetas_no_se_pierde() {
     tomarla();
     b.m().mantener_ordenada(&otra);
     b.hasta("que se sepa", |m| m.automatico.sin_leer.is_some());
-    assert_eq!(prendidas(b.m()), [d.clone()], "vale lo que se sabía");
+    let como_antes = std::slice::from_ref(&d);
+    assert_eq!(prendidas(b.m()), como_antes, "vale lo que se sabía");
     assert!(b
         .m()
         .automatico()
