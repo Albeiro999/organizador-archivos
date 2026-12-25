@@ -231,10 +231,14 @@ pub fn categoria_de(nombre: &str) -> &'static str {
     OTROS
 }
 
-/// `.r00`, `.z01`, `.s15`: partes de un `.rar` o un `.zip` dividido.
+/// `.r00`, `.z01`, `.s15`: partes de un `.rar` o un `.zip` dividido. Más allá de la `u` haría
+/// falta que fueran más de 400, y `Contrato.v02` es otra cosa.
 fn es_volumen(ext: &str) -> bool {
     let b = ext.as_bytes();
-    b.len() == 4 && matches!(b[1], b'r'..=b'z') && b[2].is_ascii_digit() && b[3].is_ascii_digit()
+    b.len() == 4
+        && matches!(b[1], b'r'..=b'u' | b'z')
+        && b[2].is_ascii_digit()
+        && b[3].is_ascii_digit()
 }
 
 /// Quita lo que algunas descargas agregan después de la extensión: ` (1)`, `_`, espacios.
@@ -363,6 +367,10 @@ mod tests {
             ("peli.z01", "Comprimidos"),
             ("copia.7z.001", "Comprimidos"),
             ("raro.001", "Otros"),
+            ("peli.s15", "Comprimidos"),
+            // Versiones, no partes.
+            ("Contrato.v01", "Otros"),
+            ("Tesis.x64", "Otros"),
             // Nuevas en la 2.0.
             ("factura.xml", "Documentos"),
             ("pagina.html", "Documentos"),

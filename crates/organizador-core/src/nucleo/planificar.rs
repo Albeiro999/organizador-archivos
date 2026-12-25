@@ -36,8 +36,8 @@ struct Hallazgo {
     ruta: PathBuf,
     /// Archivos que se podrían mover.
     entradas: Vec<Entrada>,
-    /// Archivos que se quedan porque la persona lo pidió, o porque son este programa. Los que
-    /// los acompañan tampoco se mueven.
+    /// Archivos que se quedan porque la persona lo pidió, porque son este programa o porque se
+    /// están bajando. Los que los acompañan tampoco se mueven.
     quietos: Vec<(String, Motivo)>,
     /// Lo que ya estaba en `Otros`: se mueve solo si ahora tiene una carpeta mejor.
     de_otros: bool,
@@ -272,7 +272,13 @@ impl Recolector<'_> {
         };
         if let Some(m) = self.motivo(&nombre, meta.len(), atr, v) {
             self.omitir(ruta, m, false);
-            return Visto::Queda;
+            return match m {
+                // Lo que la acompaña la espera.
+                Motivo::DescargaSinTerminar => {
+                    Visto::Quieto(protegidos::al_terminar(&nombre).to_string(), m)
+                }
+                _ => Visto::Queda,
+            };
         }
         Visto::Archivo(Entrada {
             huella: Huella::de(&meta),
@@ -677,6 +683,13 @@ impl Armador<'_> {
         }
         let mut salida = Vec::with_capacity(grupos.len());
         for g in grupos {
+            // Si no se pueden separar y una regla deja quieto a uno, se quedan todos.
+            if g.rigido && self.hay_uno_quieto(h, &g) {
+                for e in g.miembros.iter().filter_map(|m| h.entradas.get(m.indice)) {
+                    self.omitir(e, Motivo::Regla);
+                }
+                continue;
+            }
             let mut primero = true;
             let (aparte, mut juntos): (Vec<Miembro>, Vec<Miembro>) =
                 g.miembros.into_iter().partition(|m| {
@@ -708,6 +721,19 @@ impl Armador<'_> {
             }
         }
         salida
+    }
+
+    /// Si una regla dice que no se mueva alguno, y la persona no eligió otra cosa para el grupo.
+    fn hay_uno_quieto(&self, h: &Hallazgo, g: &Grupo) -> bool {
+        let mut suyos = g.miembros.iter().map(|m| h.entradas.get(m.indice));
+        let Some(Some(principal)) = suyos.clone().next() else {
+            return false;
+        };
+        !self.opciones.elegidas.contains_key(&principal.ruta)
+            && suyos.any(|e| {
+                e.and_then(|e| reglas::elegir(&self.opciones.reglas, &e.nombre))
+                    .is_some_and(|r| r.accion == Accion::NoMover)
+            })
     }
 
     fn grupo(&mut self, h: &Hallazgo, g: &Grupo) {

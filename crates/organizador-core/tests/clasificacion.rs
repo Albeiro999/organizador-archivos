@@ -494,6 +494,40 @@ fn lo_que_decidio_la_persona_vale_para_el_grupo() {
     assert_eq!(d["peli.srt"], "Videos/peli.srt");
     let d = destinos(&con(&[], vec![regla(".mkv", Accion::NoMover)]));
     assert_eq!(d.len(), 2);
+    // Lo mismo con una regla: si el `.bin` se queda, el `.cue` también.
+    let p = con(&[], vec![regla(".bin", Accion::NoMover)]);
+    assert!(!destinos(&p).contains_key("disco.cue"));
+    let quietos = p.omitidos.iter().filter(|o| o.motivo == Motivo::Regla);
+    assert_eq!(quietos.count(), 2);
+}
+
+/// Si una parte todavía se está bajando, las demás la esperan.
+#[test]
+fn lo_que_acompana_a_una_descarga_la_espera() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in [
+        "disco.cue",
+        "disco.bin.crdownload",
+        "juego.exe",
+        "juego-1.bin",
+        "juego-1.bin.part",
+        "peli.srt",
+        "peli.mkv.!qB",
+        "otra.mkv",
+        "otra.srt.part",
+        "suelto.pdf",
+    ] {
+        mk(&c.join(n));
+    }
+    let p = plan(&c, Modo::Tipo, &Opciones::default());
+    let d: Vec<String> = destinos(&p).into_keys().collect();
+    assert_eq!(d, ["otra.mkv", "suelto.pdf"]);
+    assert_eq!(p.omitidos.len(), 8);
+    assert!(p
+        .omitidos
+        .iter()
+        .all(|o| o.motivo == Motivo::DescargaSinTerminar));
 }
 
 // ------------------------------------------------------------------ carpetas que son una unidad

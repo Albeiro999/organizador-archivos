@@ -243,6 +243,18 @@ pub fn motivo_archivo(
     None
 }
 
+/// Cómo se va a llamar una descarga a medias cuando termine: `peli.mkv` para
+/// `peli.mkv.crdownload`.
+pub fn al_terminar(nombre: &str) -> &str {
+    DESCARGAS
+        .iter()
+        .find_map(|e| {
+            let (base, fin) = nombre.split_at_checked(nombre.len().checked_sub(e.len())?)?;
+            fin.eq_ignore_ascii_case(e).then_some(base)
+        })
+        .unwrap_or(nombre)
+}
+
 /// Si `n` es el lugar reservado de una descarga en curso: Firefox deja un archivo
 /// vacío con el nombre final mientras baja el contenido en otro que termina en `.part`.
 fn descarga_al_lado(n: &str, tamano: u64, vecinos: &Vecinos) -> bool {
@@ -513,17 +525,21 @@ const EXT_DE_EDICION: &[&str] = &[
     ".iam",
 ];
 
+/// Lo que solo tiene un documento de LaTeX, o deja el programa que lo convierte en PDF.
+const DE_LATEX: &[&str] = &[".bib", ".sty", ".cls", ".bst", ".aux", ".bbl", ".toc"];
+
 /// Alcanzan para decir que es un programa, aunque el `.exe` esté en otra carpeta.
 const SEGURAS_DE_PROGRAMA: &[&str] = &[
     "steam_api.dll",
     "steam_api64.dll",
     "unityplayer.dll",
-    "autorun.inf",
     "app.asar",
 ];
-/// Lo que un programa tiene al lado.
-const EXT_DE_PIEZAS: &[&str] = &[".dll", ".pak", ".asar", ".ocx", ".so", ".dylib", ".wad"];
-/// Lo mismo, pero solo si se llama como él: Godot, Java, juegos viejos.
+/// Lo que solo sirve adentro de un programa.
+const EXT_DE_PIEZAS: &[&str] = &[".dll", ".asar", ".ocx", ".so", ".dylib"];
+/// Los datos de un juego. Sin él son un archivo más: hay quien junta mapas o mods.
+const EXT_DE_DATOS: &[&str] = &[".pak", ".wad"];
+/// Lo mismo, pero solo si se llama como el programa: Godot, Java, juegos viejos.
 const EXT_CON_SU_NOMBRE: &[&str] = &[".pck", ".jar", ".dat"];
 const CARPETAS_DE_UN_PROGRAMA: &[&str] = &[
     "bin",
@@ -688,7 +704,9 @@ impl Nivel<'_> {
         }
         let c = self.contar();
         let propios = marcas + self.cuantos(COMPANIA_DE_CODIGO) + c.codigo.min(5);
-        let ajenos = c.varios + c.pdf + c.medios + c.sonidos + c.exe;
+        // Una página puede tener fotos al lado; cien son las de las vacaciones.
+        let muchas_fotos = (c.fotos + c.dibujos) / 10;
+        let ajenos = c.varios + c.pdf + c.medios + c.sonidos + c.exe + muchas_fotos;
         if propios == 1 {
             // Un solo archivo no dice nada si está entre otras cosas.
             return ajenos + c.fotos + c.dibujos == 0;
@@ -706,9 +724,13 @@ impl Nivel<'_> {
         let medios = c.fotos + c.dibujos;
         let (propios, ajenos) = if edicion > 0 {
             (medios + c.medios + c.sonidos, c.varios + c.pdf + c.exe)
-        } else {
-            // Un documento de LaTeX, con sus figuras y el PDF que sale de él.
+        } else if self.es_un_latex() {
+            // Con sus figuras, que también pueden ser PDF.
             (medios + c.pdf, c.varios + c.exe + c.medios)
+        } else if elegida {
+            return false; // un `.tex` perdido
+        } else {
+            (medios, c.varios + c.exe + c.medios + c.pdf)
         };
         let propios = edicion + tex + propios.min(10);
         if elegida {
@@ -718,18 +740,26 @@ impl Nivel<'_> {
         }
     }
 
+    /// Si al lado de un `.tex` está el PDF que sale de él, o algo más que lo delate.
+    fn es_un_latex(&self) -> bool {
+        self.marcas(DE_LATEX) > 0
+            || self.archivos.iter().any(|n| {
+                n.strip_suffix(".tex").is_some_and(|base| {
+                    let suyo = |x: &Cow<str>| x.strip_suffix(".pdf") == Some(base);
+                    self.archivos.iter().any(suyo)
+                })
+            })
+    }
+
     fn es_programa(&self, elegida: bool) -> bool {
         let exe: Vec<&str> = self
             .archivos
             .iter()
             .filter_map(|n| n.strip_suffix(".exe"))
             .collect();
-        // Muchos pendrives tienen un `autorun.inf` en la raíz y no son un programa.
-        let seguras = self
-            .archivos
-            .iter()
-            .filter(|n| SEGURAS_DE_PROGRAMA.contains(&n.as_ref()) && !(elegida && *n == "autorun.inf"))
-            .count()
+        let seguras = self.cuantos(SEGURAS_DE_PROGRAMA)
+            // Muchos pendrives tienen un `autorun.inf` en la raíz y no son un programa.
+            + usize::from(!elegida && !exe.is_empty() && self.archivos.iter().any(|n| n == "autorun.inf"))
             + exe.iter().filter(|n| n.starts_with("unins")).count()
             // `Juego.exe` y `Juego_Data`: Unity.
             + self
@@ -747,6 +777,7 @@ impl Nivel<'_> {
             .iter()
             .filter(|n| {
                 termina_en(n, EXT_DE_PIEZAS)
+                    || (!exe.is_empty() && termina_en(n, EXT_DE_DATOS))
                     || (termina_en(n, EXT_CON_SU_NOMBRE)
                         && n.rsplit_once('.').is_some_and(|(b, _)| exe.contains(&b)))
             })
@@ -763,7 +794,8 @@ impl Nivel<'_> {
         let c = self.contar();
         let mut ajenos = c.varios + c.pdf + c.medios + c.fotos;
         if exe.is_empty() && seguras == 0 {
-            return ajenos == 0 && (es_un_arbol || (sueltas > 1 && c.dibujos == 0));
+            let nada_mas = ajenos + c.sonidos == 0;
+            return nada_mas && (es_un_arbol || (sueltas > 1 && c.dibujos == 0));
         }
         // Muchos programas con pocas piezas son una colección de instaladores.
         ajenos += exe.len().saturating_sub(piezas + 2);
@@ -1016,6 +1048,7 @@ mod tests {
             "tema.rpp voz.wav",
             "charla.aup3",
             "tesis.tex tesis.pdf tesis.bib figura1.png figura2.jpg portada.cls",
+            "main.tex refs.bib figura1.pdf figura2.pdf",
             "Mundo.uproject Content/ Config/",
             "App.xcodeproj/ App/",
         ] {
@@ -1096,6 +1129,7 @@ mod tests {
             "data/",
             "bin/ lib/",
             "optifine.jar",
+            "a.pak b.pak",
         ] {
             let cosas = format!("{COMUN} {perdido}");
             assert_eq!(nivel("cosas", &cosas), (None, None), "{perdido}");
@@ -1107,8 +1141,26 @@ mod tests {
             "Makefile a.docx b.docx",
             "Robot.ino foto.jpg informe.pdf",
             "index.html foto.jpg",
+            // Lo que dejan algunos pendrives y las mochilas de mods.
+            "autorun.inf a.pdf b.pdf c.docx d.jpg",
+            "autorun.inf foto.jpg",
+            "a.pak b.pak c.wad leeme.txt",
+            "bin/ data/ a.ogg b.ogg",
+            // Libros, con un `.tex` que quedó por ahí.
+            "a.pdf b.pdf c.pdf d.pdf apunte.tex",
         ] {
             assert_eq!(nivel("cosas", cosas), (None, None), "{cosas}");
+        }
+        // Muchas fotos no son las figuras de un trabajo ni las de una página.
+        let fotos: String = (0..60).map(|i| format!("IMG_{i}.jpg ")).collect();
+        for perdido in [
+            ".vscode/",
+            "package.json license.txt",
+            "index.html estilo.css",
+            "apunte.tex",
+        ] {
+            let cosas = format!("{fotos}{perdido}");
+            assert_eq!(nivel("cosas", &cosas).1, None, "{perdido}");
         }
     }
 
