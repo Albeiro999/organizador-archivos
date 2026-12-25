@@ -291,7 +291,7 @@ fn si_la_de_creacion_tampoco_sirve_vale_la_del_ultimo_cambio() {
         hoy.month(),
         MESES[hoy.month0() as usize]
     );
-    let dias = |n| std::time::Duration::from_secs(n * 86_400);
+    let dias = |n: u64| std::time::Duration::from_secs(n * 86_400);
     let de_1970 = std::time::UNIX_EPOCH;
     for (n, t) in [
         ("de 1980.pdf", de_1970 + dias(3_652)),
