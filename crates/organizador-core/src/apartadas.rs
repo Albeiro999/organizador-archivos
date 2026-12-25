@@ -4,17 +4,17 @@
 //! estas copias a la Papelera, de donde se puede recuperar. Antes comprueba, byte por byte,
 //! que la otra siga estando.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use organizador_sistema::archivos::identidad;
+use organizador_sistema::archivos::{abrir_quieto, identidad};
 
 use crate::disco::Bloqueo;
 use crate::error::{Error, Resultado};
 use crate::historial::{directorio_base, listar, TipoOperacion};
-use crate::nucleo::{lexists, sigue_igual, Huella, Seguimiento, ESPERA_BLOQUEO};
+use crate::nucleo::{lexists, norm, sigue_igual, Huella, Seguimiento, ESPERA_BLOQUEO};
 use crate::textos::{clase_de, ClaseFallo};
 
 /// De a cuánto se comparan. Entre un bloque y otro se puede cortar.
@@ -58,29 +58,46 @@ pub struct Envio {
     pub quedaron: Vec<(PathBuf, Porque)>,
 }
 
-/// Las que todavía están, de la primera que se apartó a la última. El orden importa al
-/// mandarlas: la que se había conservado de una pudo apartarse después, cuando apareció otra.
+/// Las que todavía están, de la primera que se apartó a la última.
 pub fn pendientes() -> Resultado<Vec<Apartada>> {
     // Adónde fue a parar después lo que estaba en cada lugar.
     let mut despues: HashMap<String, String> = HashMap::new();
-    let mut v = Vec::new();
+    let mut vistas: HashSet<String> = HashSet::new();
+    let mut v: Vec<Apartada> = Vec::new();
     for r in listar()?.into_iter().rev().filter(|r| !r.deshecha) {
         for m in r.movimientos {
             if r.tipo == TipoOperacion::Copias {
                 let ruta = PathBuf::from(&m.destino);
                 let huella = m.huella().filter(|h| sigue_igual(&ruta, h));
                 if let (Some(huella), Some(igual)) = (huella, &m.igual_a) {
-                    v.push(Apartada {
-                        ruta,
-                        huella,
-                        igual_a: seguir(igual, &despues),
-                    });
+                    // Si la anterior se fue y otra igual ocupó su nombre, es un solo archivo.
+                    if vistas.insert(norm(&ruta)) {
+                        v.push(Apartada {
+                            ruta,
+                            huella,
+                            igual_a: seguir(igual, &despues),
+                        });
+                    }
                 }
             }
             despues.insert(m.origen, m.destino);
         }
     }
     v.reverse();
+    // La que se había conservado de una pudo apartarse después, cuando apareció otra más: la que
+    // queda es esa otra.
+    let quedan: HashMap<PathBuf, PathBuf> = v
+        .iter()
+        .map(|a| (a.ruta.clone(), a.igual_a.clone()))
+        .collect();
+    for a in &mut v {
+        for _ in 0..SALTOS {
+            match quedan.get(&a.igual_a) {
+                Some(otra) if *otra != a.ruta => a.igual_a.clone_from(otra),
+                _ => break,
+            }
+        }
+    }
     Ok(v)
 }
 
@@ -110,9 +127,15 @@ pub fn mandar(
         (s.avance)(n, cuales.len());
         let no_se_pudo = |e: &io::Error| Some(Porque::NoSePudo(clase_de(e)));
         let porque = match revisar(a, s.detener) {
-            Ok(Some(p)) => Some(p),
-            Ok(None) => match papelera(&a.ruta) {
-                Ok(()) => None,
+            Ok(Err(p)) => Some(p),
+            // La otra sigue abierta hasta que esta se fue: Windows puede preguntar algo, y hasta
+            // que la persona contesta pasa cualquier cosa.
+            Ok(Ok(_otra)) => match papelera(&a.ruta) {
+                Ok(()) => {
+                    e.enviadas += 1;
+                    e.bytes += a.huella.tamano;
+                    None
+                }
                 Err(e) if e.kind() == io::ErrorKind::Unsupported => Some(Porque::SinPapelera),
                 Err(e) => no_se_pudo(&e),
             },
@@ -120,38 +143,35 @@ pub fn mandar(
             Err(Error::Io(e)) => no_se_pudo(&e),
             Err(e) => return Err(e),
         };
-        match porque {
-            Some(p) => e.quedaron.push((a.ruta.clone(), p)),
-            None => {
-                e.enviadas += 1;
-                e.bytes += a.huella.tamano;
-            }
-        }
+        e.quedaron.extend(porque.map(|p| (a.ruta.clone(), p)));
     }
     Ok(e)
 }
 
-/// Si hay que dejarla donde está, por qué.
-fn revisar(a: &Apartada, detener: &dyn Fn() -> bool) -> Resultado<Option<Porque>> {
+/// La otra, abierta para que nadie la toque, o por qué hay que dejar a esta donde está.
+fn revisar(a: &Apartada, detener: &dyn Fn() -> bool) -> Resultado<Result<File, Porque>> {
     if detener() {
         return Err(Error::Cancelado);
     }
     if !sigue_igual(&a.ruta, &a.huella) {
-        return Ok(Some(Porque::Cambio));
+        return Ok(Err(Porque::Cambio));
     }
-    match iguales(&a.ruta, &a.igual_a, detener) {
-        Ok(true) => Ok(None),
-        Ok(false) => Ok(Some(Porque::EsLaUnica)),
-        Err(Error::Io(e)) if clase_de(&e) == ClaseFallo::NoEsta => Ok(Some(Porque::EsLaUnica)),
+    let otra = abrir_quieto(&a.igual_a).map_err(Error::from);
+    match otra.and_then(|mut otra| Ok((iguales(&a.ruta, &mut otra, detener)?, otra))) {
+        // Comparar pudo llevar un rato.
+        Ok((true, _)) if !sigue_igual(&a.ruta, &a.huella) => Ok(Err(Porque::Cambio)),
+        Ok((true, otra)) => Ok(Ok(otra)),
+        Ok((false, _)) => Ok(Err(Porque::EsLaUnica)),
+        Err(Error::Io(e)) if clase_de(&e) == ClaseFallo::NoEsta => Ok(Err(Porque::EsLaUnica)),
         Err(e) => Err(e),
     }
 }
 
 /// Si son dos archivos distintos con lo mismo adentro.
-fn iguales(a: &Path, b: &Path, detener: &dyn Fn() -> bool) -> Resultado<bool> {
-    let (mut a, mut b) = (File::open(a)?, File::open(b)?);
+fn iguales(a: &Path, b: &mut File, detener: &dyn Fn() -> bool) -> Resultado<bool> {
+    let mut a = File::open(a)?;
     // El mismo archivo con dos nombres no son dos copias.
-    let mismo = identidad(&a)?.is_some_and(|x| identidad(&b).ok().flatten() == Some(x));
+    let mismo = identidad(&a)?.is_some_and(|x| identidad(b).ok().flatten() == Some(x));
     let (ma, mb) = (a.metadata()?, b.metadata()?);
     if mismo || !mb.is_file() || ma.len() != mb.len() {
         return Ok(false);
@@ -162,11 +182,12 @@ fn iguales(a: &Path, b: &Path, detener: &dyn Fn() -> bool) -> Resultado<bool> {
             return Err(Error::Cancelado);
         }
         let n = llenar(&mut a, &mut x)?;
-        if llenar(&mut b, &mut y)? != n || x[..n] != y[..n] {
+        if llenar(b, &mut y)? != n || x[..n] != y[..n] {
             return Ok(false);
         }
         if n < BLOQUE {
-            return Ok(true);
+            // Que no la hayan cambiado mientras se la leía.
+            return Ok(Huella::de(&b.metadata()?) == Huella::de(&mb));
         }
     }
 }

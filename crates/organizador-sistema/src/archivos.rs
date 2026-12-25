@@ -59,6 +59,18 @@ pub fn en_uso(e: &io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
+/// Abre un archivo para leerlo. En Windows, además, nadie lo puede cambiar, mover ni borrar
+/// mientras siga abierto; si alguien ya lo está escribiendo, falla con [`en_uso`].
+pub fn abrir_quieto(ruta: &Path) -> io::Result<fs::File> {
+    let mut opciones = fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opciones.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ);
+    }
+    opciones.read(true).open(ruta)
+}
+
 /// Forma de la ruta que no tiene el límite de 260 caracteres de Windows (`\\?\C:\…`).
 /// En los demás sistemas la devuelve igual.
 pub fn ruta_extendida(ruta: &Path) -> PathBuf {
@@ -377,6 +389,24 @@ mod tests {
         assert!(ultimo_cambio(t.path()).is_ok(), "las carpetas también");
         let e = ultimo_cambio(&t.path().join("no está")).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lo_abierto_quieto_no_se_toca() {
+        let t = tempfile::tempdir().unwrap();
+        let (a, b) = (t.path().join("a.txt"), t.path().join("b.txt"));
+        fs::write(&a, "igual").unwrap();
+        let abierto = abrir_quieto(&a).unwrap();
+        assert!(en_uso(&fs::write(&a, "otra cosa").unwrap_err()));
+        assert!(en_uso(&fs::remove_file(&a).unwrap_err()));
+        assert!(en_uso(&mover_sin_pisar(&a, &b).unwrap_err()));
+        assert_eq!(fs::read_to_string(&a).unwrap(), "igual");
+        drop(abierto);
+        let escribiendo = fs::File::options().append(true).open(&a).unwrap();
+        assert!(en_uso(&abrir_quieto(&a).unwrap_err()));
+        drop(escribiendo);
+        mover_sin_pisar(&a, &b).unwrap();
     }
 
     #[cfg(windows)]
