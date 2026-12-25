@@ -194,6 +194,10 @@ impl Mosaico {
         }
     }
 
+    pub fn grupos(&self) -> &[Grupo] {
+        &self.grupos
+    }
+
     /// Cuántos archivos representa cada cuadradito.
     pub fn archivos_por_cuadradito(&self) -> usize {
         self.por_ficha
