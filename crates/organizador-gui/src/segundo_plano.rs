@@ -180,7 +180,11 @@ impl Cuidador {
     fn pedido(&mut self, p: Pedido) {
         match p {
             Pedido::Configuracion => {
-                self.config = Configuracion::cargar();
+                // Si justo no se puede leer, vale lo que ya se sabía.
+                match Configuracion::consultar() {
+                    Some(c) => self.config = c,
+                    None => fallos::anotar("no se pudo leer automatico.json"),
+                }
                 self.ajustes = Ajustes::consultar(&self.datos);
                 self.cuanto_antes();
             }
@@ -225,13 +229,17 @@ impl Cuidador {
     }
 
     fn pausar(&mut self, hasta: Option<i64>) {
-        // La ventana también escribe este archivo: se parte de lo que haya ahora.
-        let mut c = Configuracion::cargar();
-        c.pausado_hasta = hasta;
-        if let Err(e) = c.guardar() {
+        // La ventana también escribe este archivo: se parte de lo que haya ahora. Si no se
+        // puede leer, la pausa vale igual pero no se pisa lo que haya elegido la persona.
+        let leida = Configuracion::consultar();
+        let se_leyo = leida.is_some();
+        self.config = leida.unwrap_or_else(|| self.config.clone());
+        self.config.pausado_hasta = hasta;
+        if !se_leyo {
+            fallos::anotar("no se pudo guardar la pausa: no se pudo leer automatico.json");
+        } else if let Err(e) = self.config.guardar() {
             fallos::anotar(&format!("no se pudo guardar la pausa: {e}"));
         }
-        self.config = c;
         self.cuanto_antes();
         self.avisar_ventana();
     }
@@ -378,8 +386,7 @@ impl Cuidador {
             })),
             Novedad::Demasiados { carpeta, cantidad } => m.push(Muestra::Aviso(Aviso {
                 titulo: format!(
-                    "{} {} en {}",
-                    segun(cantidad, "Apareció", "Aparecieron"),
+                    "Hay {} para guardar en {}",
                     plural(cantidad, "archivo", "archivos"),
                     self.nombre(&carpeta)
                 ),
@@ -401,7 +408,7 @@ impl Cuidador {
                 m.push(Muestra::Aviso(Aviso {
                     titulo: format!("No se pudo ordenar {}", self.nombre(&carpeta)),
                     texto: error,
-                    accion: "automatico".into(),
+                    accion: con_ruta("automatico", &carpeta),
                     botones: Vec::new(),
                 }));
             }
@@ -444,7 +451,7 @@ impl Cuidador {
                     self.nombre(&r)
                 ),
                 texto: que_se_guardo(&ids),
-                accion: "historial".into(),
+                accion: con_ruta("historial", &r),
                 botones: vec![
                     ("Deshacer".into(), format!("deshacer:{}", ids.join(","))),
                     ("Abrir carpeta".into(), con_ruta("abrir", &r)),
@@ -501,6 +508,8 @@ impl Cuidador {
     }
 }
 
+/// Lleva la carpeta aunque no se use: un aviso reemplaza a otro que tenga la misma acción, y
+/// el de una carpeta taparía al de otra con su «Deshacer».
 fn con_ruta(que: &str, r: &Path) -> String {
     format!("{que}:{}", r.display())
 }
@@ -745,7 +754,7 @@ mod tests {
             titulos,
             [
                 "Descargas tiene 38 archivos sueltos",
-                "Aparecieron 320 archivos en Descargas",
+                "Hay 320 archivos para guardar en Descargas",
                 "No se pudo ordenar Descargas"
             ],
             "el mismo problema se cuenta una vez"
@@ -769,6 +778,50 @@ mod tests {
         c.al(Evento::Aviso("permitir:/casa/Con: dos puntos".into()), t0);
         assert_eq!(c.permitidas, [PathBuf::from("/casa/Con: dos puntos")]);
         assert_eq!(c.proxima, UNIX_EPOCH, "revisa apenas puede");
+    }
+
+    /// Windows pone un aviso en el lugar de otro que tenga la misma acción.
+    #[test]
+    fn el_aviso_de_una_carpeta_no_tapa_al_de_otra() {
+        let (mut c, s, _t) = cuidador();
+        let otra = |n: Novedad| match n {
+            Novedad::Guardados { id, movidos, .. } => Novedad::Guardados {
+                carpeta: "/casa/Escritorio".into(),
+                id,
+                movidos,
+            },
+            n => n,
+        };
+        let n = vec![guardados("a", 1), otra(guardados("b", 2))];
+        let m = contarle(&mut c, n, dentro_de(0));
+        let a = avisos(&m);
+        assert_eq!(a.len(), 2);
+        assert_ne!(a[0].accion, a[1].accion);
+        c.trabajando = true;
+        s.tomar();
+        c.al(Evento::Aviso(a[0].accion.clone()), dentro_de(0));
+        assert!(s.tomar()[0].contains("Historial"));
+    }
+
+    /// Que no se pueda leer un momento no es que la persona haya sacado todas las carpetas.
+    #[test]
+    fn sin_poder_leer_que_cuidar_sigue_con_lo_que_sabia() {
+        let (mut c, _s, _t, _d) = con(&["a.pdf"], Espera::UnDia);
+        c.trabajando = true;
+        let ruta = datos().join("automatico.json");
+        let guardado = fs::read(&ruta).unwrap();
+        fs::remove_file(&ruta).unwrap();
+        fs::create_dir(&ruta).unwrap(); // una carpeta no se puede leer
+        let t0 = dentro_de(0);
+        c.al(Evento::Mensaje(Pedido::Configuracion.a_texto()), t0);
+        assert!(c.config.hay_algo_que_hacer());
+        c.al(Evento::Menu("pausar".into()), t0);
+        assert!(c.config.hay_algo_que_hacer() && c.config.pausado_hasta.is_some());
+        fs::remove_dir(&ruta).unwrap();
+        fs::write(&ruta, guardado).unwrap();
+        c.al(Evento::Menu("seguir".into()), t0);
+        assert_eq!(c.config, Configuracion::cargar());
+        assert!(c.config.hay_algo_que_hacer());
     }
 
     #[test]
@@ -896,7 +949,7 @@ mod tests {
         let (mut c, _s, _t, d) = con(&nombres, Espera::AlMomento);
         c.hasta_terminar(Evento::Tiempo, dentro_de(0));
         let a = c.hasta_terminar(Evento::Tiempo, dentro_de(1)).remove(0);
-        assert_eq!(a.titulo, "Aparecieron 205 archivos en Descargas");
+        assert_eq!(a.titulo, "Hay 205 archivos para guardar en Descargas");
         assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(2)).is_empty());
         assert_eq!(a.botones[0].0, "Ordenarlos");
         // Aunque lo diga justo cuando está revisando, le hace caso enseguida.

@@ -1243,8 +1243,14 @@ fn meses_de_uso_al_azar() {
         assert_eq!(total, vivos, "paso {paso}: se perdió o se duplicó algo");
     }
     assert!(guardadas > 30 && devueltas > 5, "{guardadas} {devueltas}");
-    for q in carpetas.iter().flat_map(|c| sueltos_en(c)) {
-        assert!(sueltos[&quien(&q)].devuelto, "quedó sin guardar: {q:?}");
+    // No queda nada sin guardar, salvo lo devuelto y lo que lo acompaña (`peli.mkv`, `peli.jpg`).
+    let quedan: Vec<PathBuf> = carpetas.iter().flat_map(|c| sueltos_en(c)).collect();
+    let devuelto = |p: &PathBuf| sueltos[&quien(p)].devuelto;
+    for p in &quedan {
+        let mut juntos = quedan
+            .iter()
+            .filter(|x| x.with_extension("") == p.with_extension(""));
+        assert!(juntos.any(devuelto), "quedó sin guardar: {p:?}");
     }
 
     // Todo lo que sigue guardado por una operación se puede devolver.

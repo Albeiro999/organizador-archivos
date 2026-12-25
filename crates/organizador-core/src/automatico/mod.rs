@@ -24,7 +24,7 @@ use crate::nucleo::{
     Plan, Reacomodar,
 };
 use crate::protegidos::Motivo;
-use crate::textos::{strerror, ClaseFallo};
+use crate::textos::{segun, strerror, ClaseFallo};
 
 pub use configuracion::{Cada, Configuracion, Cuidado, Espera, Vigilada};
 use memoria::{grupos_con, Juntos, Memoria, Recuerdo};
@@ -564,12 +564,20 @@ fn de_que_se_queja(fallos: &[Fallo]) -> Option<(&'static str, String)> {
         | ClaseFallo::Desconectado => return None,
     };
     let n = fallos.iter().filter(|f| f.clase == Some(clase)).count();
-    let mut texto = format!("{}.", clase.contar(n.max(1)));
+    Some((clave, contar_problema(clase, n.max(1))))
+}
+
+/// `3 archivos no entran en el disco. Liberá lugar y se guardan solos.`: en un aviso hay que
+/// decir de qué se habla, y nadie tiene que volver a intentar nada.
+fn contar_problema(clase: ClaseFallo, n: usize) -> String {
+    let que = segun(n, " archivo ", " archivos ");
+    let mut texto = format!("{}.", clase.contar(n).replacen(' ', que, 1));
     if let Some(q) = clase.que_hacer() {
+        let solos = segun(n, "y se guarda solo", "y se guardan solos");
         texto.push(' ');
-        texto.push_str(q);
+        texto.push_str(&q.replace("y volvé a intentar", solos));
     }
-    Some((clave, texto))
+    texto
 }
 
 fn sin_historial(e: &Error) -> String {
@@ -642,4 +650,26 @@ fn recordar(cambiar: impl Fn(&mut Recuerdo)) {
 fn segundos(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn los_problemas_se_entienden_en_un_aviso() {
+        assert_eq!(
+            contar_problema(ClaseFallo::Espacio, 1),
+            "1 archivo no entra en el disco. Liberá lugar y se guarda solo."
+        );
+        assert_eq!(
+            contar_problema(ClaseFallo::RutaLarga, 3),
+            "3 archivos quedarían con un nombre demasiado largo. Acortá el nombre y se guardan \
+             solos."
+        );
+        assert_eq!(
+            contar_problema(ClaseFallo::Otro, 2),
+            "2 archivos no se pudieron mover."
+        );
+    }
 }

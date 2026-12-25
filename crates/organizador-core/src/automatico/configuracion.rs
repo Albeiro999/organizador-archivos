@@ -136,6 +136,16 @@ impl Configuracion {
         })
     }
 
+    /// Lo mismo, sin tocar nada. `None`: hay algo guardado, pero ahora no se puede leer. No es
+    /// lo mismo que no cuidar ninguna carpeta.
+    pub fn consultar() -> Option<Configuracion> {
+        match leer(&directorio_base().ok()?.join(ARCHIVO)) {
+            Ok(Some(texto)) => serde_json::from_slice(&texto).ok(),
+            Ok(None) => Some(Configuracion::default()),
+            Err(_) => None,
+        }
+    }
+
     /// Guarda la configuración.
     pub fn guardar(&self) -> Resultado<()> {
         let ruta = directorio_base()?.join(ARCHIVO);
