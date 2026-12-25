@@ -754,6 +754,8 @@ fn un_archivo_con_el_nombre_de_la_carpeta_no_la_bloquea() {
     let reg = aplicar(&tipo(&c), true).unwrap();
     assert!(reg.fallos.is_empty(), "{:?}", reg.fallos);
     assert!(c.join("PDF").is_dir() && c.join("PDF/x.pdf").is_file());
+    // Es un PDF, pero no puede ir adentro de una carpeta con su mismo nombre.
+    assert!(c.join("PDF (archivos)/PDF").is_file());
     assert!(c.join("Imágenes").is_dir());
     let e = nucleo::ensayar_deshacer(&reg);
     assert_eq!((e.vuelven, e.ocupados), (antes.len(), 0));

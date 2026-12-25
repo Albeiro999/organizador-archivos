@@ -72,11 +72,16 @@ impl PrimerNivel {
             Some(reales) if !reales.iter().any(|r| r == nombre) => reales[0].clone(),
             Some(_) => nombre.to_string(),
             None if self.archivos.contains(&clave) && !self.se_corren.contains(&clave) => {
-                format!("{nombre} (archivos)")
+                con_otro_nombre(nombre)
             }
             None => nombre.to_string(),
         }
     }
+}
+
+/// Cómo se llama una carpeta de destino si su nombre lo tiene un archivo.
+fn con_otro_nombre(nombre: &str) -> String {
+    format!("{nombre} (archivos)")
 }
 
 struct Recolector<'a> {
@@ -570,7 +575,7 @@ struct Armador<'a> {
 
 impl Armador<'_> {
     /// Un archivo suelto que se llama igual que una carpeta de destino (`PDF`, sin extensión)
-    /// no deja crearla. Si él también se va a otra carpeta, tiene que salir primero.
+    /// no deja crearla. Si él también se va, tiene que salir primero.
     fn correr_estorbos(
         &mut self,
         hallazgos: &[Hallazgo],
@@ -588,7 +593,10 @@ impl Armador<'_> {
             }
             let d = clasificar(e, self.opciones);
             let va = self.subruta(e, &d).and_then(|s| primera(&s));
-            let libre = va.is_some_and(|v| !self.primer_nivel.archivos.contains(&casefold(&v)));
+            let libre = va.is_some_and(|v| {
+                let v = casefold(&v);
+                v == casefold(&e.nombre) || !self.primer_nivel.archivos.contains(&v)
+            });
             if libre && !d.quieto {
                 self.primer_nivel.se_corren.insert(casefold(&e.nombre));
                 primero.push((0, i));
@@ -683,8 +691,17 @@ impl Armador<'_> {
             }
             return;
         };
-        let carpeta = self.plan.raiz.join(self.con_nombre_real(&sub));
+        let mut real = self.con_nombre_real(&sub);
         let padre = principal.ruta.parent().unwrap_or(Path::new(""));
+        // Un PDF que se llama «PDF» no puede ir adentro de una carpeta con su propio nombre
+        // mientras él lo ocupa: va a otra, y así los demás van a la de siempre.
+        if let Some(p) = primera(&real)
+            .filter(|p| padre == self.plan.raiz && casefold(p) == casefold(&principal.nombre))
+        {
+            real = Path::new(&con_otro_nombre(&p))
+                .join(real.components().skip(1).collect::<PathBuf>());
+        }
+        let carpeta = self.plan.raiz.join(real);
         if norm(padre) == norm(&carpeta) {
             return; // ya está donde corresponde
         }
