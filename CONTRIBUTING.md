@@ -13,8 +13,8 @@ cargo test --workspace
 cargo run -p organizador-gui
 ```
 
-En Linux, la ventana necesita lo mismo que cualquier programa gráfico (en Debian y
-Ubuntu: `libxkbcommon-x11-0` y `libgtk-3-dev`).
+En Linux no hace falta instalar nada para compilar. Para abrir la ventana alcanza con lo
+que trae cualquier escritorio; en uno mínimo puede faltar `libxkbcommon-x11-0`.
 
 Para no tocar tus carpetas mientras probás, `ORGANIZADOR_HOME` cambia dónde se guardan
 el historial y los ajustes. Todas las piezas de la ventana, juntas y en cada estado, se

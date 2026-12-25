@@ -72,8 +72,8 @@ Consequences: Usa el mismo motor, el mismo historial y los mismos bloqueos, así
 ## ADR-012: Las copias se apartan, no se borran
 Status: accepted (2026-12-25)
 Context: Un buscador de repetidos que borra puede equivocarse una sola vez.
-Decision: Compara el contenido entero, vuelve a comprobar antes de mover y lleva las que sobran a «Copias para revisar». Borrarlas es cosa de la persona.
-Consequences: No libera espacio por sí solo, y la ventana lo dice.
+Decision: Compara el contenido entero, vuelve a comprobar antes de mover y lleva las que sobran a «Copias para revisar». Desde ahí, si la persona lo pide, van a la Papelera de Windows: antes de mandar cada una se la compara otra vez con la que se conserva. Si una no entra en la Papelera, Windows lo pregunta; si se le dice que no, queda donde está.
+Consequences: No libera espacio por sí solo, y la ventana lo dice. El motor no sabe borrar: recibe la función que manda a la Papelera, así que la decisión de qué sobra se prueba sin Windows.
 
 ## ADR-013: Instalador por persona y sin firma digital
 Status: accepted (2026-12-25)

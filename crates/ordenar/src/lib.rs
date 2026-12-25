@@ -4,6 +4,8 @@
 //! pudieron mover. La entrada y las salidas se inyectan ([`Es`]) para poder probar todo en
 //! proceso.
 
+#![forbid(unsafe_code)]
+
 pub mod argparse;
 
 use std::io::{BufRead, Write};

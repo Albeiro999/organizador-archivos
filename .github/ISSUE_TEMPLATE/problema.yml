@@ -18,7 +18,7 @@ body:
     id: datos
     attributes:
       label: Datos técnicos
-      description: En Ajustes, abajo de todo, tocá «Copiar datos técnicos» y pegalos acá.
+      description: En Ajustes, tocá «Copiar datos técnicos» y pegalos acá.
       render: text
   - type: dropdown
     id: perdido

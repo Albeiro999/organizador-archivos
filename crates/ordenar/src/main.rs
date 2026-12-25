@@ -1,5 +1,7 @@
 //! Comando `ordenar`.
 
+#![forbid(unsafe_code)]
+
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 

@@ -57,7 +57,19 @@ pub fn para_ayuda(equipo: &str) -> String {
             t.push('\n');
         }
     }
-    t
+    match std::env::home_dir() {
+        Some(casa) => sin_la_casa(&t, &casa),
+        None => t,
+    }
+}
+
+/// El texto puede terminar en una página pública: la carpeta personal suele tener el nombre
+/// de la persona.
+fn sin_la_casa(texto: &str, casa: &Path) -> String {
+    match casa.to_string_lossy().trim_end_matches(['/', '\\']) {
+        "" => texto.to_string(),
+        c => texto.replace(c, "~"),
+    }
 }
 
 /// Dónde se anotan.
@@ -98,5 +110,15 @@ mod tests {
         agregar(&r, "tres").unwrap();
         assert!(fs::metadata(&r).unwrap().len() < 200);
         assert!(r.with_extension("anterior.log").exists());
+    }
+
+    #[test]
+    fn el_nombre_de_la_persona_no_sale() {
+        let casa = Path::new("/home/ana paz");
+        assert_eq!(
+            sin_la_casa("falló /home/ana paz/x.txt", casa),
+            "falló ~/x.txt"
+        );
+        assert_eq!(sin_la_casa("falló /x", Path::new("/")), "falló /x");
     }
 }
