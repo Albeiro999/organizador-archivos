@@ -135,9 +135,13 @@ pub fn aplicar_planes(
 /// apartar copias). Hay que deshacerlas antes: si no, esos archivos no se encontrarían.
 /// Devuelve los IDs, de la más nueva a la más vieja.
 pub fn dependientes(id: &str) -> Resultado<Vec<String>> {
-    let registros = historial::listar()?;
+    Ok(dependientes_en(&historial::listar()?, id))
+}
+
+/// Lo mismo, con el historial ya leído y en orden.
+fn dependientes_en(registros: &[Registro], id: &str) -> Vec<String> {
     let Some(desde) = registros.iter().position(|r| r.id.as_deref() == Some(id)) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
     let mut lugares = Dejados::default();
     lugares.agregar(&registros[desde]);
@@ -149,7 +153,7 @@ pub fn dependientes(id: &str) -> Resultado<Vec<String>> {
         }
     }
     ids.reverse();
-    Ok(ids)
+    ids
 }
 
 /// Dónde quedó lo que movieron unas operaciones.
@@ -260,6 +264,8 @@ pub fn deshacer_ids(
     registros.sort_by(|a, b| (&b.fecha, &b.id).cmp(&(&a.fecha, &a.id)));
     let total: usize = registros.iter().map(|r| r.movimientos.len()).sum();
     let raices: HashSet<Option<String>> = registros.iter().map(|r| r.raiz.clone()).collect();
+    // Leerlo de nuevo para cada una tardaría: puede haber miles.
+    let mut todas = historial::listar()?;
     let mut hechos = 0;
     let mut de_vuelta: Vec<PathBuf> = Vec::new();
     for mut registro in registros {
@@ -269,7 +275,7 @@ pub fn deshacer_ids(
             continue;
         }
         let id = registro.id.clone().unwrap_or_default();
-        if let Some(e) = bloqueada(&id) {
+        if let Some(e) = bloqueada(&todas, &id) {
             res.pendientes += registro.movimientos.len();
             res.errores.push((id, e));
             continue;
@@ -301,6 +307,9 @@ pub fn deshacer_ids(
         de_vuelta.extend(los_que_volvieron(&registro, &r));
         if let Err(e) = historial::marcar_deshecho(&mut registro, &r) {
             res.error_historial = Some(e.to_string());
+        }
+        if let Some(t) = todas.iter_mut().find(|t| t.id == registro.id) {
+            *t = registro;
         }
         res.ids.push(id);
         res.restaurados += r.restaurados.len();
@@ -357,8 +366,8 @@ fn quitar_restos(raices: &HashSet<Option<String>>) -> Vec<String> {
 }
 
 /// Error si quedan operaciones más nuevas de las que depende.
-fn bloqueada(id: &str) -> Option<Error> {
-    let otras = dependientes(id).ok()?;
+fn bloqueada(registros: &[Registro], id: &str) -> Option<Error> {
+    let otras = dependientes_en(registros, id);
     let ultima = otras.first()?;
     Some(Error::OperacionInvalida(format!(
         "Una operación más nueva volvió a mover algunos de estos archivos. Deshacé primero la \
