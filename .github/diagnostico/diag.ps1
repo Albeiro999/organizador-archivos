@@ -44,6 +44,7 @@ function Clic($x, $y, [switch]$Derecho) {
 }
 function Mover($x, $y) { [W]::SetCursorPos($x - 6, $y - 3) | Out-Null; foreach ($k in 1..6) { [W]::mouse_event(1, 1, 1, 0, 0); Start-Sleep -Milliseconds 60 }; [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 1500 }
 function Tecla-Win($k) { [W]::keybd_event(0x5B, 0, 0, 0); [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); [W]::keybd_event(0x5B, 0, 2, 0) }
+function Teclas($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 700 }
 function Procesos { Get-CimInstance Win32_Process -Filter "Name='organizador.exe'" | ForEach-Object { "  pid $($_.ProcessId): $($_.CommandLine)" } }
 function Fondo { (Get-CimInstance Win32_Process -Filter "Name='organizador.exe'" | Where-Object { $_.CommandLine -match 'segundo-plano' } | Select-Object -First 1).ProcessId }
 function Ventanas { [W]::De(0) | Where-Object { [W]::Texto($_) -eq 'Organizador de archivos' -and [W]::IsWindowVisible($_) } }
@@ -210,6 +211,8 @@ if ($i) {
   # Con el menú abierto: un mensaje no lo rompe, y responde igual.
   & $probar enviar C:\diag\home '{"que":"revisar"}'; Start-Sleep 1
   if ($m) { $r2 = $m.Current.BoundingRectangle; [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 1; $m = Buscar 'Ver lo que se guardó' 2; "sigue abierto: $([bool]$m)"; if (-not $m) { Clic $cx $cy -Derecho; Start-Sleep 1 }; Clic ([int]($r2.X + 20)) ([int]($r2.Y + $r2.Height / 2)); Start-Sleep 3; "al elegir se abrió la ventana: $(-not [W]::IsIconic($h)) adelante: $([W]::GetForegroundWindow() -eq $h)" }
+  Teclas '{ESC}'; [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 1; Clic $cx $cy -Derecho; Start-Sleep 1; Teclas '{DOWN}'; Teclas '{DOWN}'; Teclas '{ENTER}'; Start-Sleep 3
+  "elegir «ver lo que se guardó», ventana minimizada: $([W]::IsIconic($h)) adelante: $([W]::GetForegroundWindow() -eq $h)"
   [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 1; Clic $cx $cy; Start-Sleep 3
   "clic en el ícono, ventana minimizada: $([W]::IsIconic($h)) adelante: $([W]::GetForegroundWindow() -eq $h)"
   [W]::SetCursorPos(300, 300) | Out-Null
@@ -231,8 +234,14 @@ Start-Sleep 4
 Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object { $x = Get-ItemProperty $_.PSPath; if ($x.ExecutablePath -match 'probar') { Set-ItemProperty $_.PSPath IsPromoted 1 -Type DWord } }
 Start-Sleep 2; $i = Icono $p2.Id; "icono: $i"
 $b = Buscar 'Botón dos' 5; "botón dos: $([bool]$b)"; if ($b) { $q = $b.Current.BoundingRectangle; Clic ([int]($q.X + 20)) ([int]($q.Y + 10)); Start-Sleep 1 }
-if ($i) { $r = $i.Split(',') | ForEach-Object { [int]$_ }; Mover ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)); Captura '10b-textos'; Clic ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)) -Derecho; Start-Sleep 1; Captura '10c-menu'; $m = Buscar 'a & b && c' 3; "renglón con &: $([bool]$m)"; if ($m) { $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 10)) ([int]($q.Y + 8)) } }
+if ($i) { $r = $i.Split(',') | ForEach-Object { [int]$_ }; Mover ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)); Captura '10b-textos'; Clic ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)) -Derecho; Start-Sleep 1; Captura '10c-menu'; Teclas '{DOWN}'; Teclas '{ENTER}' }
 $p2.WaitForExit(40000) | Out-Null; Get-Content C:\diag\sal\residente.txt
+
+Seccion 'salir desde el menú, y matar de golpe'
+$i = Icono $f; $r = $i.Split(',') | ForEach-Object { [int]$_ }; Clic ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)) -Derecho; Start-Sleep 1; Teclas '{UP}'; Teclas '{ENTER}'; Start-Sleep 2
+"queda: $(Fondo)"; Start-Process $exe -ArgumentList '--segundo-plano'; Start-Sleep 3; $f = Fondo; "otra vez: $f"
+Stop-Process -Id $f -Force; Start-Sleep 1; Start-Process $exe -ArgumentList '--segundo-plano'; Start-Sleep 3; $f = Fondo; "después de matarlo: $f, icono $(Icono $f)"
+$x = Start-Process $exe -ArgumentList '--segundo-plano' -PassThru -Wait; "uno de más sale con $($x.ExitCode)"
 
 Seccion 'cerrar'
 [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 1; Procesos
