@@ -2,7 +2,7 @@ name: Pruebas
 
 on:
   push:
-    branches: [main, v2-trabajo, v2-instalador]
+    branches: [main, v2-trabajo]
   pull_request:
   workflow_call:
 
