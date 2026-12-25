@@ -1,9 +1,15 @@
-//! Utilidades de Unicode para igualar el comportamiento de `str` de Python.
+//! Comparar textos como los ve una persona.
+
+use std::borrow::Cow;
+
+use unicode_normalization::UnicodeNormalization;
 
 use crate::unicode_datos::{CASEFOLD_EXTRA, DECIMAL_INICIOS};
 
-/// Equivalente a `str.casefold()` de Python (plegado completo de mayúsculas).
+/// Para comparar sin distinguir mayúsculas (como `str.casefold()` de Python) ni cómo está
+/// guardada la tilde: las carpetas que vienen de una Mac escriben «á» como «a» más «´».
 pub fn casefold(s: &str) -> String {
+    let s = componer(s);
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if c.is_ascii() {
@@ -15,6 +21,14 @@ pub fn casefold(s: &str) -> String {
         }
     }
     out
+}
+
+fn componer(s: &str) -> Cow<'_, str> {
+    if s.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
+        Cow::Owned(s.nfc().collect())
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 
 /// Equivalente a `str.lower()` de Python (incluye la sigma final contextual).
@@ -44,6 +58,7 @@ mod tests {
         assert_eq!(casefold("Straße"), "strasse");
         assert_eq!(casefold("ΣΑΣ"), "σασ");
         assert_eq!(casefold("FOTO.JPG"), "foto.jpg");
+        assert_eq!(casefold("Ima\u{301}genes"), casefold("IMÁGENES"));
     }
 
     #[test]

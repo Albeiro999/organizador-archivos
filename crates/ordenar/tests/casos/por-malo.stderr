@@ -1,4 +1,5 @@
 uso: ordenar [-h] [--aplicar] [--por {tipo,fecha,tipo-fecha}] [--recursivo]
-             [--incluir-ocultos] [--excluir PATRON] [--version]
+             [--juntar-carpetas] [--incluir-ocultos] [--excluir PATRON]
+             [--igual] [--version]
              [CARPETA ...]
 ordenar: error: argumento --por: valor inválido: 'color' (opciones válidas: 'tipo', 'fecha', 'tipo-fecha')
