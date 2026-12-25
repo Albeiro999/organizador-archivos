@@ -10,6 +10,9 @@ repository.workspace = true
 name = "organizador_core"
 
 [dependencies]
+# `pure`: sin compilador de C ni ensamblador; alcanza y sobra para comparar archivos.
+blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
+kamadak-exif = "0.6"
 organizador-sistema = { path = "../organizador-sistema" }
 serde.workspace = true
 serde_json.workspace = true

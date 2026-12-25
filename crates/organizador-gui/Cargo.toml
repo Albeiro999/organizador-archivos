@@ -12,7 +12,9 @@ path = "src/main.rs"
 
 [dependencies]
 dirs = "7.0.0"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 organizador-core = { path = "../organizador-core" }
+organizador-sistema = { path = "../organizador-sistema", features = ["escritorio"] }
 rfd = "0.18.0"
 serde.workspace = true
 serde_json.workspace = true
@@ -21,7 +23,7 @@ serde_json.workspace = true
 # DirectX 12 trae un renderizador por software (WARP), así que abre incluso en
 # equipos sin placa de video, máquinas virtuales y escritorio remoto.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "glow", "default_fonts", "accesskit"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "glow", "accesskit", "clipboard", "system_fonts"] }
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
@@ -30,9 +32,10 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "x11", "wayland"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "accesskit", "clipboard", "system_fonts", "x11", "wayland"] }
 
 [dev-dependencies]
+egui_kittest = "0.38"
 tempfile.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]

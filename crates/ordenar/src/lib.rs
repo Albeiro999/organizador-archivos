@@ -146,6 +146,8 @@ fn analizar(parser: &Parser, args: &[String], es: &mut Es) -> Result<Parseado, i
 }
 
 fn err(es: &mut Es, texto: &str) {
+    // La salida normal va con memoria intermedia: sin esto, el error aparecería antes.
+    let _ = es.stdout.flush();
     let _ = writeln!(es.stderr, "{texto}");
 }
 
@@ -305,6 +307,7 @@ fn cmd_ordenar(args: &[String], es: &mut Es) -> i32 {
             };
             mostrar_registro(es, &registro, &plan.raiz);
             mostrar_avisos(es, &plan);
+            let _ = es.stdout.flush();
             hubo_fallos = hubo_fallos || !registro.fallos.is_empty();
         } else {
             mostrar_vista_previa(es, &plan);
