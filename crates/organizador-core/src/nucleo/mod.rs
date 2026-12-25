@@ -457,6 +457,14 @@ pub struct Fallo {
     pub clase: Option<ClaseFallo>,
 }
 
+impl Fallo {
+    /// La persona lo movió o lo borró antes de que le tocara: no hay nada que arreglar ni que
+    /// volver a intentar.
+    pub fn ya_no_estaba(&self) -> bool {
+        self.clase == Some(ClaseFallo::NoEsta) && self.destino.is_none()
+    }
+}
+
 /// Un movimiento que se saltó al deshacer, con el motivo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saltado {

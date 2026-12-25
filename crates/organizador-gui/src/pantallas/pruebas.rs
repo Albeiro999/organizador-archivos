@@ -213,10 +213,10 @@ fn ordenar_y_volver_atras_con_el_mouse() {
     x.0.get_by_label_contains("Descargas, 4 archivos sueltos")
         .click();
     x.quieta();
-    assert!(x.dice("4 archivos sueltos") && x.dice("Quedarían guardados en 3 carpetas"));
+    assert!(x.dice("4 archivos sueltos") && x.dice("Quedarían ordenados en 3 carpetas"));
     assert!(!hay(&d, "PDF"), "mirar no mueve nada");
     x.tocar("Ordenar 4 archivos");
-    x.esperar("Listo, 4 archivos en su lugar");
+    x.esperar("Listo, 4 archivos ordenados");
     assert!(hay(&d, "Imágenes/a.jpg") && hay(&d, "PDF/b.pdf"));
     // Un doble clic no aprieta lo que queda debajo del mouse.
     let boton = x.boton("Abrir Descargas").rect().center();
@@ -303,10 +303,10 @@ fn todo_se_puede_hacer_con_el_teclado() {
     let nada = Modifiers::NONE;
     llegar(&mut x, "Descargas, 3");
     x.tecla(nada, Key::Enter);
-    x.esperar("Quedarían guardados");
+    x.esperar("Quedarían ordenados");
     llegar(&mut x, "Ordenar 3 archivos");
     x.tecla(nada, Key::Space);
-    x.esperar("Listo, 3 archivos en su lugar");
+    x.esperar("Listo, 3 archivos ordenados");
     assert!(hay(&d, "Imágenes/a.jpg"));
     x.tecla(Modifiers::COMMAND, Key::Z);
     x.esperar("3 archivos volvieron");

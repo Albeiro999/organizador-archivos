@@ -16,6 +16,7 @@ use organizador_core::nucleo::{
 };
 use organizador_core::protegidos::Motivo;
 use organizador_core::rutas::EstiloRuta;
+use organizador_core::textos::ClaseFallo;
 use organizador_core::Error;
 
 fn plan(c: &Path, modo: Modo, o: &Opciones) -> Plan {
@@ -792,8 +793,9 @@ fn una_carpeta_con_nombre_de_anio_se_recorre_una_sola_vez() {
     assert_eq!(origenes(&plan(&c, Modo::Tipo, &o)), ["a.pdf"]);
 }
 
+/// La persona movió o borró uno entre la vista previa y ordenar: se anota, pero no es una falla.
 #[test]
-fn origen_desaparecido_es_fallo() {
+fn origen_desaparecido_se_anota_aparte() {
     let env = Entorno::nuevo();
     let c = env.carpeta();
     let a = mk(&c.join("a.jpg"));
@@ -804,6 +806,69 @@ fn origen_desaparecido_es_fallo() {
     assert_eq!(reg.movimientos.len(), 1);
     assert_eq!(reg.fallos.len(), 1);
     assert_eq!(reg.fallos[0].error, "ya no está en su lugar");
+    assert!(reg.fallos[0].ya_no_estaba() && reg.corte.is_none());
+    let filas = historial::resumenes().unwrap().filas;
+    assert_eq!((filas[0].total, filas[0].fallos), (1, 0));
+}
+
+/// Los que iban con él y siguen ahí no se fueron: esos sí quedaron sin mover.
+#[test]
+fn el_que_iba_con_uno_que_ya_no_esta() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    let video = mk(&c.join("peli.mkv"));
+    mk(&c.join("peli.srt"));
+    mk(&c.join("otra.jpg"));
+    let p = tipo(&c);
+    assert!(p.iter().filter(|m| m.grupo.is_some()).count() == 2);
+    fs::remove_file(video).unwrap();
+    let reg = aplicar(&p, true).unwrap();
+    assert_eq!(archivos(&c), ["Imágenes/otra.jpg", "peli.srt"]);
+    let (idos, fallas): (Vec<_>, Vec<_>) = reg.fallos.iter().partition(|f| f.ya_no_estaba());
+    assert_eq!((idos.len(), fallas.len()), (1, 1));
+    assert!(idos[0].origen.ends_with("peli.mkv"));
+    assert_eq!(fallas[0].clase, Some(ClaseFallo::Cambio));
+    assert_eq!(fallas[0].error, "va junto con otro que ya no está");
+    assert_eq!(historial::resumenes().unwrap().filas[0].fallos, 1);
+}
+
+/// Con el disco desconectado tampoco están los archivos, pero eso sí hay que decirlo.
+#[test]
+fn si_falta_la_carpeta_entera_se_desconecto_el_disco() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"] {
+        mk(&c.join(n));
+    }
+    let otro = c.with_file_name("desconectado");
+    let mut n = 0;
+    let mut mover = |o: &Path, d: &Path| -> io::Result<()> {
+        nucleo::mover_archivo(o, d)?;
+        n += 1;
+        if n == 2 {
+            fs::rename(&c, &otro).unwrap();
+        }
+        Ok(())
+    };
+    let reg = aplicar_con(&tipo(&c), guardando(), &mut mover).unwrap();
+    assert_eq!((reg.movimientos.len(), reg.fallos.len()), (2, 1));
+    assert_eq!(reg.corte, Some(historial::Corte::Interrumpida));
+    assert!(!reg.fallos[0].ya_no_estaba());
+    assert_eq!(reg.fallos[0].clase, Some(ClaseFallo::Desconectado));
+    assert_eq!(reg.fallos[0].error, "se desconectó el disco o la red");
+    fs::rename(&otro, &c).unwrap();
+}
+
+/// Si el archivo está y lo que no aparece es otra cosa, no se puede decir que ya no estaba.
+#[test]
+fn no_encontrar_adonde_moverlo_es_una_falla() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    let mut mover = |_: &Path, _: &Path| -> io::Result<()> { Err(io::ErrorKind::NotFound.into()) };
+    let reg = aplicar_con(&tipo(&c), guardando(), &mut mover).unwrap();
+    assert_eq!(reg.fallos[0].clase, Some(ClaseFallo::Otro));
+    assert_eq!(reg.fallos[0].error, "no se encontró adónde moverlo");
 }
 
 // ------------------------------------------------ regla 6: deshacer

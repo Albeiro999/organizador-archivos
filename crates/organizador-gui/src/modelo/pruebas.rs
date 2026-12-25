@@ -1331,9 +1331,34 @@ fn ordenar_con_la_vista_previa_vieja() {
     assert!(hay(&d, "Imágenes/igual.jpg") && hay(&d, "nuevo.jpg") && hay(&d, "cambiado.jpg"));
     let p = b.m().pestana().unwrap();
     let h = p.hecho.as_ref().unwrap();
-    assert_eq!(h.titulo(), "Se guardó 1 archivo y 2 quedaron sin mover");
-    assert!(h.lista_de_problemas().contains("borrado.jpg"), "{h:?}");
+    assert_eq!(h.titulo(), "Se ordenó 1 archivo y 1 quedó sin mover");
+    let problemas = h.lista_de_problemas();
+    assert!(problemas.contains("cambiado.jpg"), "{h:?}");
+    // El que borró la persona se cuenta aparte: no es algo que haya fallado.
+    assert!(!problemas.contains("borrado.jpg"), "{h:?}");
+    assert_eq!(h.ya_no_estaban, 1);
     assert_eq!(p.cuenta().total(), 2);
+}
+
+#[test]
+fn si_uno_ya_no_estaba_salio_todo_bien() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "b.jpg", "c.pdf"]);
+    b.arrancar();
+    b.abrir(&d);
+    fs::remove_file(d.join("b.jpg")).unwrap();
+    b.m().ordenar(false);
+    b.quieto();
+    let h = b.m().pestana().unwrap().hecho.clone().unwrap();
+    let t = crate::textos::hecho(&h, "d");
+    assert_eq!(t.titulo, "Listo, 2 archivos ordenados");
+    assert_eq!(
+        t.bajada,
+        "Quedaron en 2 carpetas dentro de d. 1 archivo ya no estaba cuando fui a moverlo."
+    );
+    assert!(h.completo() && h.problemas.is_empty());
+    let filas = b.m().historial().filas.clone().unwrap();
+    assert_eq!((filas[0].total, filas[0].fallos), (2, 0));
 }
 
 /// Varias carpetas de un disco de red que no contesta no demoran a la que se quiere ver.
