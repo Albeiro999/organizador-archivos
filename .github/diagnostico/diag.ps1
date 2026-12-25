@@ -1,77 +1,5 @@
 $ErrorActionPreference = 'Continue'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
-Add-Type @'
-using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class W {
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
-  [StructLayout(LayoutKind.Sequential)] public struct NII { public uint cb; public IntPtr hWnd; public uint uID; public Guid g; }
-  delegate bool P(IntPtr h, IntPtr l);
-  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
-  [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref NII n, out RECT r);
-  public static string Icono(IntPtr h) {
-    for (uint i = 1; i < 12; i++) { var n = new NII { hWnd = h, uID = i }; n.cb = (uint)Marshal.SizeOf(n); RECT r;
-      if (Shell_NotifyIconGetRect(ref n, out r) == 0) return r.L + "," + r.T + "," + r.R + "," + r.B; }
-    return ""; }
-  public static List<IntPtr> De(int pid) { var v = new List<IntPtr>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (pid == 0 || p == pid) v.Add(h); return true; }, IntPtr.Zero); return v; }
-  public static string Clase(IntPtr h) { var s = new StringBuilder(200); GetClassName(h, s, 200); return s.ToString(); }
-  public static string Texto(IntPtr h) { var s = new StringBuilder(200); GetWindowText(h, s, 200); return s.ToString(); }
-}
-'@
-function Seccion($t) { "`n===== $t ($(Get-Date -Format HH:mm:ss))" }
-function Captura($n) {
-  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-  $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-  [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Left, $b.Top, 0, 0, $i.Size)
-  $i.Save("C:\diag\sal\$n.png")
-}
-function Clic($x, $y, [switch]$Derecho) {
-  [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
-  if ($Derecho) { [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0) } else { [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0) }
-}
-function Mover($x, $y) { [W]::SetCursorPos($x - 6, $y - 3) | Out-Null; foreach ($k in 1..6) { [W]::mouse_event(1, 1, 1, 0, 0); Start-Sleep -Milliseconds 60 }; [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 1500 }
-function Tecla-Win($k) { [W]::keybd_event(0x5B, 0, 0, 0); [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); [W]::keybd_event(0x5B, 0, 2, 0) }
-function Teclas($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds 700 }
-function Procesos { Get-CimInstance Win32_Process -Filter "Name='organizador.exe'" | ForEach-Object { "  pid $($_.ProcessId): $($_.CommandLine)" } }
-function Fondo { (Get-CimInstance Win32_Process -Filter "Name='organizador.exe'" | Where-Object { $_.CommandLine -match 'segundo-plano' } | Select-Object -First 1).ProcessId }
-function Ventanas { [W]::De(0) | Where-Object { [W]::Texto($_) -eq 'Organizador de archivos' -and [W]::IsWindowVisible($_) } }
-function Icono($p) { foreach ($h in [W]::De($p)) { if ([W]::Clase($h) -eq 'tray_icon_app') { return [W]::Icono($h) } } }
-function Buscar($nombre, $segundos = 10) {
-  $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $nombre
-  $fin = (Get-Date).AddSeconds($segundos)
-  do {
-    foreach ($w in @([W]::FindWindow('Windows.UI.Core.CoreWindow', 'New notification'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Notification Center'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Action center'), [W]::FindWindow('#32768', [NullString]::Value)) + @([W]::De(0) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Clase($_) -match 'CoreWindow|32768|ControlCenter|XamlExplorer' })) {
-      if ($w -eq [IntPtr]::Zero) { continue }
-      try { $e = [System.Windows.Automation.AutomationElement]::FromHandle($w).FindFirst('Descendants', $c) } catch { $e = $null }
-      if ($e) { return $e }
-    }
-    Start-Sleep -Milliseconds 300
-  } while ((Get-Date) -lt $fin)
-}
-function Leer-Ventana($h) {
-  $e = [System.Windows.Automation.AutomationElement]::FromHandle($h)
-  $e.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "    [$($_.Current.ControlType.ProgrammaticName)] $($_.Current.Name)" } | Where-Object { $_ -notmatch '\] $' }
-}
-function Cpu($p, $s) {
-  $a = Get-Process -Id $p; $c = $a.TotalProcessorTime.TotalMilliseconds
-  $h = { (Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter "IDProcess=$p" | Measure-Object ContextSwitchesPersec -Sum).Sum }
-  $x = & $h; Start-Sleep $s; $a.Refresh(); $y = & $h
-  "  en $s s: cpu $([math]::Round($a.TotalProcessorTime.TotalMilliseconds - $c, 1)) ms, despertares $($y - $x), memoria $([math]::Round($a.WorkingSet64/1MB,1)) MB (privada $([math]::Round($a.PrivateMemorySize64/1MB,1)) MB), hilos $($a.Threads.Count), manijas $($a.HandleCount)"
-}
-
+. $PSScriptRoot/comun.ps1
 $env:ORGANIZADOR_HOME = 'C:\diag\home'
 $dir = 'C:\diag\Mi programa, ñ & cia'; $exe = "$dir\organizador.exe"
 $d1 = 'C:\diag\Descargas'; $d2 = 'C:\diag\Año 2024, fotos & videos 100%'
@@ -84,12 +12,7 @@ Seccion 'equipo'
 "$((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version) $env:PROCESSOR_ARCHITECTURE sesion $((Get-Process -Id $PID).SessionId)"
 & $probar zona
 Get-Service WpnService, WpnUserService* | Format-Table Name, Status | Out-String
-Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer EnableAutoTray 0 -Type DWord
-Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications -ErrorAction SilentlyContinue | Out-String
-New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE | Out-Null
-Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE DisablePrivacyExperience 1 -Type DWord
-Get-Process WWAHost, CloudExperienceHost*, UserOOBE*, SystemSettings, FirstLogonAnim*, msoobe -ErrorAction SilentlyContinue | ForEach-Object { "  cierro $($_.Name)"; $_ | Stop-Process -Force }
-Stop-Process -Name explorer -Force; Start-Sleep 5; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep 4 }
+Preparar-Equipo
 
 Seccion 'pruebas'
 Push-Location prueba
@@ -176,25 +99,25 @@ Leer-Ventana $h; Procesos
 if ([Environment]::OSVersion.Version.Build -ge 22000) { 'saco el modo no molestar'; Stop-Process -Name wsl -Force -ErrorAction SilentlyContinue; Tecla-Win 0x4E; Start-Sleep 3; Captura '04b-centro'; Clic 911 33; Start-Sleep 1; Captura '04c-centro'; Tecla-Win 0x4E; Start-Sleep 2 }
 
 Seccion 'segundo plano, como lo arranca Windows'
-$env:DIAG_CARPETA = $d2
+Set-Content C:\diag\home\automatico.json (@{ carpetas = @(@{ ruta = $d2; activa = $true; cuidado = 'ordenar'; espera = 'al-momento'; desde = [DateTimeOffset]::Now.ToUnixTimeSeconds() }) } | ConvertTo-Json -Depth 5)
 $orden = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).OrganizadorDeArchivos
 "orden: $orden"
 (New-Object -ComObject WScript.Shell).Run($orden) | Out-Null
 Start-Sleep 5; Procesos; $f = Fondo
+Start-Sleep 24; & $probar enviar C:\diag\home '{"que":"revisar"}'; Start-Sleep 5; Get-ChildItem -Recurse $d2 | ForEach-Object FullName
 Captura '05-aviso'
 if ([W]::FindWindow('Windows.UI.Core.CoreWindow', 'New notification') -eq [IntPtr]::Zero) { 'el aviso no se muestra solo: abro el centro de avisos'; Tecla-Win 0x4E; Start-Sleep 4; Captura '05b-centro' }
 "icono: $(Icono $f)"
 reg query 'HKCU\Software\Classes\AppUserModelId\OrganizadorDeArchivos.App'
 [W]::De(0) | Where-Object { [W]::IsWindowVisible($_) } | ForEach-Object { "  $([W]::Clase($_)) | $([W]::Texto($_))" }
-$b = Buscar 'Ordenarlos' 12
+$b = Buscar 'Deshacer' 12
 if ($b) {
   "botón en $($b.Current.BoundingRectangle) clase $($b.Current.ClassName)"
   $r = $b.Current.BoundingRectangle; Clic ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
-  Start-Sleep 4; Captura '06-aviso-siguiente'
-  $b = Buscar 'Ver cómo quedaría' 8
-  if ($b) { $r = $b.Current.BoundingRectangle; [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 1; Clic ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)); Start-Sleep 4 } else { 'NO LLEGÓ EL SEGUNDO AVISO' }
-  Captura '07-aviso-abre'
-  "la ventana quedó minimizada: $([W]::IsIconic($h)) adelante: $([W]::GetForegroundWindow() -eq $h)"
+  Start-Sleep 4; 'después de Deshacer:'; Get-ChildItem -Recurse $d2 | ForEach-Object FullName; Captura '06-aviso-siguiente'
+  Set-Content "$d2\nueva.png" 'x'; & $probar enviar C:\diag\home '{"que":"revisar"}'; Start-Sleep 24; & $probar enviar C:\diag\home '{"que":"revisar"}'
+  $b = Buscar 'Abrir carpeta' 15
+  if ($b) { $r = $b.Current.BoundingRectangle; Captura '06b-segundo-aviso'; Clic ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)); Start-Sleep 4; $sh.Windows() | ForEach-Object { "  abierta: $($_.LocationURL)" }; Captura '07-aviso-abre'; $sh.Windows() | ForEach-Object { $_.Quit() } } else { 'NO LLEGÓ EL SEGUNDO AVISO' }
 } else { 'NO SE VE EL BOTÓN DEL AVISO' }
 if (Test-Path C:\diag\home\errores.log) { Get-Content C:\diag\home\errores.log }
 

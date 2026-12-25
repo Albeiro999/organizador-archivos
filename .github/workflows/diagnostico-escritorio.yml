@@ -25,7 +25,6 @@ jobs:
         run: |
           mkdir -p crates/organizador-sistema/examples bin
           cp .github/diagnostico/probar.rs crates/organizador-sistema/examples/
-          python .github/diagnostico/simular.py
           cargo build --release -p organizador-gui -p organizador-sistema --features organizador-sistema/escritorio --bins
           cargo build --release -p organizador-sistema --features escritorio --example probar
           cp target/release/organizador.exe bin/
@@ -45,8 +44,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-2022, windows-11-arm]
+        que: [diag, recorrido]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v7
@@ -56,12 +56,12 @@ jobs:
       - shell: pwsh
         run: |
           New-Item -ItemType Directory prueba | Out-Null
-          & .github/diagnostico/diag.ps1 *>&1 | Tee-Object C:\diag-registro.txt
+          & .github/diagnostico/${{ matrix.que }}.ps1 *>&1 | Tee-Object C:\diag-registro.txt
       - if: always()
         shell: pwsh
         run: New-Item -ItemType Directory -Force C:\diag\sal | Out-Null; Copy-Item C:\diag-registro.txt C:\diag\sal\ -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: sal-${{ matrix.os }}
+          name: sal-${{ matrix.que }}-${{ matrix.os }}
           path: C:\diag\sal
