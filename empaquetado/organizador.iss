@@ -25,6 +25,7 @@
 #define Url "https://github.com/Albeiro999/organizador-archivos"
 #define MenuCarpeta "Software\Classes\Directory\shell\" + Id
 #define MenuFondo "Software\Classes\Directory\Background\shell\" + Id
+#define ClaveRun "Software\Microsoft\Windows\CurrentVersion\Run"
 
 [Setup]
 AppId={{#Guid}
@@ -111,8 +112,11 @@ Root: HKCU; Subkey: "{#MenuFondo}"; ValueType: string; ValueData: "{cm:OrdenarCo
 Root: HKCU; Subkey: "{#MenuFondo}"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\organizador.exe"",0"; Tasks: menucontextual
 Root: HKCU; Subkey: "{#MenuFondo}\command"; ValueType: string; ValueData: """{app}\organizador.exe"" ""%V\."""; Tasks: menucontextual
 ; Esto lo pone el programa cuando la persona activa algo o recibe un aviso: acá solo se limpia.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
+; Salvo que ya arrancara con Windows la versión portable: desde ahora arranca la instalada.
+Root: HKCU; Subkey: "{#ClaveRun}"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "{#ClaveRun}"; ValueType: string; ValueName: "{#Id}"; ValueData: """{app}\organizador.exe"" --segundo-plano"; Check: ArrancaConWindows
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\RunNotification"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#IdApp}"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{#IdApp}"; Flags: dontcreatekey uninsdeletekey
 
@@ -124,6 +128,7 @@ const
   Desinstalador = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Guid}_is1';
   MutexVentana = '{#Id}.Ventana';
   MutexSegundoPlano = '{#Id}.SegundoPlano';
+  IconosDelReloj = 'Control Panel\NotifyIconSettings';
 
 var
   { La versión que ya estaba instalada, o nada. }
@@ -180,6 +185,11 @@ end;
 function ProgramaInstalado: String;
 begin
   Result := AddBackslash(InstaladoEn('InstallLocation')) + 'organizador.exe';
+end;
+
+function ArrancaConWindows: Boolean;
+begin
+  Result := RegValueExists(HKCU, '{#ClaveRun}', '{#Id}');
 end;
 
 { Si las tareas vienen en la línea de comandos, no hay nada que elegir. }
@@ -265,7 +275,8 @@ var
   Avance: TOutputMarqueeProgressWizardPage;
 begin
   Result := '';
-  if (Anterior = '') or not EstaAbierto then
+  { Si no está el instalado, lo que está abierto es la portable: no molesta para copiar. }
+  if not EstaAbierto or not FileExists(ProgramaInstalado) then
     Exit;
   Cuidaba := Cuidaba or CheckForMutexes(MutexSegundoPlano);
   Avance := nil;
@@ -279,6 +290,16 @@ begin
   finally
     if Avance <> nil then
       Avance.Hide;
+  end;
+end;
+
+{ La portable puede seguir abierta. Hay una sola ventana y un solo proceso que cuida las
+  carpetas, así que con ella andando la instalada nunca se abriría. }
+procedure CurStepChanged(Paso: TSetupStep);
+begin
+  if (Paso = ssPostInstall) and EstaAbierto then begin
+    Cuidaba := Cuidaba or CheckForMutexes(MutexSegundoPlano);
+    Cerrar(ExpandConstant('{app}\organizador.exe'), nil);
   end;
 end;
 
@@ -311,6 +332,10 @@ begin
     PonerImagenFinal;
     if Boton = CustomMessage('ActualizarBoton') then
       WizardForm.FinishedHeadingLabel.Caption := CustomMessage('ActualizarFinal');
+    { Si ya lo usaba, puede tener carpetas que se ordenan solas: no se le dice que nada se
+      mueve sin que lo pida. }
+    if Anterior <> '' then
+      WizardForm.FinishedLabel.Caption := SetupMessage(msgFinishedLabel);
   end;
 end;
 
@@ -331,6 +356,21 @@ end;
 
 { ----- Desinstalar ----- }
 
+{ Windows 11 anota cada ícono que apareció al lado del reloj, y no se olvida solo. }
+procedure OlvidarIcono;
+var
+  Claves: TArrayOfString;
+  Programa: String;
+  I: Integer;
+begin
+  if not RegGetSubkeyNames(HKCU, IconosDelReloj, Claves) then
+    Exit;
+  for I := 0 to GetArrayLength(Claves) - 1 do
+    if RegQueryStringValue(HKCU, IconosDelReloj + '\' + Claves[I], 'ExecutablePath', Programa) and
+      SameText(Programa, ExpandConstant('{app}\organizador.exe')) then
+      RegDeleteKeyIncludingSubkeys(HKCU, IconosDelReloj + '\' + Claves[I]);
+end;
+
 procedure CurUninstallStepChanged(Paso: TUninstallStep);
 var
   Datos: String;
@@ -339,6 +379,7 @@ begin
     if not CerrarOAvisar(ExpandConstant('{app}\organizador.exe'), nil) then
       Abort;
   end else if Paso = usPostUninstall then begin
+    OlvidarIcono;
     Datos := ExpandConstant('{%USERPROFILE}\.organizador');
     { En silencio no se pregunta y se conserva. }
     if DirExists(Datos) and not UninstallSilent and

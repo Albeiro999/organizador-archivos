@@ -80,7 +80,12 @@ if (-not $iscc) { throw 'No está Inno Setup 6.' }
 Correr $iscc @('/Qp', "/DVersion=$version", "/DOrigen=$Origen", "/O$Salida", 'empaquetado\organizador.iss')
 if ($Anterior) {
   $Anterior = (New-Item -ItemType Directory -Force $Anterior).FullName
-  Correr $iscc @('/Q', '/DVersion=1.9.0', "/DOrigen=$Origen", "/O$Anterior", 'empaquetado\organizador.iss')
+  # Con un poco de más al final los programas andan igual, y se nota si la actualización los cambió.
+  $viejo = "$Origen-viejo"
+  Copy-Item -Recurse $Origen $viejo
+  foreach ($exe in Get-ChildItem $viejo -Filter *.exe) { [IO.File]::AppendAllText($exe.FullName, 'versión anterior') }
+  Correr $iscc @('/Q', '/DVersion=1.9.0', "/DOrigen=$viejo", "/O$Anterior", 'empaquetado\organizador.iss')
+  Remove-Item -Recurse -LiteralPath $viejo
 }
 
 # ----- La versión portable y las sumas -----
