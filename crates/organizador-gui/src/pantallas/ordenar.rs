@@ -1191,7 +1191,7 @@ fn pie_de_carpeta(
 ) {
     let otra_cosa = m.operacion().is_some() && suya.is_none();
     if let Some(o) = suya {
-        let frase = "Podés detenerlo: lo que ya se movió queda en su lugar y se puede deshacer.";
+        let frase = "Podés detenerlo: lo que ya se movió queda así y se puede deshacer.";
         return pie(ui, zona, frase, |ui| {
             let texto = if o.deteniendo() {
                 "Deteniendo"

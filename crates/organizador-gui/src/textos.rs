@@ -102,7 +102,7 @@ pub fn carpeta(p: &Pestana) -> Titulo {
                 "Lo único suelto es lo que conviene dejar donde está.",
             ),
             n => titulo(
-                "Los archivos sueltos ya están en su lugar",
+                "Los archivos sueltos ya están ordenados",
                 format!(
                     "{} {} sin tocar.",
                     segun(n, "Queda", "Quedan"),
@@ -113,7 +113,7 @@ pub fn carpeta(p: &Pestana) -> Titulo {
     }
     let cuantos = if v.plan.recursivo {
         format!(
-            "{} para guardar",
+            "{} para ordenar",
             archivos_y_carpetas(de_archivos, de_carpetas)
         )
     } else {
@@ -124,27 +124,27 @@ pub fn carpeta(p: &Pestana) -> Titulo {
     }
     let c = p.cuenta();
     let sin_elegir = v.len() - c.total();
-    let guardados = match (c.archivos, c.carpetas) {
+    let ordenados = match (c.archivos, c.carpetas) {
         (0, 0) => return titulo(cuantos, "No hay nada elegido para ordenar."),
         (a, b) if sin_elegir > 0 => format!(
             "{} {}",
-            segun(a + b, "Se guardaría", "Se guardarían"),
+            segun(a + b, "Se ordenaría", "Se ordenarían"),
             miles(a + b)
         ),
-        (1, 0) => "Quedaría guardado".into(),
-        (0, 1) => "Quedaría guardada".into(),
-        (0, _) => "Quedarían guardadas".into(),
-        _ => "Quedarían guardados".into(),
+        (1, 0) => "Quedaría ordenado".into(),
+        (0, 1) => "Quedaría ordenada".into(),
+        (0, _) => "Quedarían ordenadas".into(),
+        _ => "Quedarían ordenados".into(),
     };
     let mut bajada = match c.destinos {
         1 => {
             let unico = c.por_grupo.iter().position(|n| *n > 0).unwrap_or(0);
             format!(
-                "{guardados} en la carpeta {}, dentro de {nombre}.",
+                "{ordenados} en la carpeta {}, dentro de {nombre}.",
                 v.grupos[unico].nombre
             )
         }
-        n => format!("{guardados} en {} carpetas dentro de {nombre}.", miles(n)),
+        n => format!("{ordenados} en {} carpetas dentro de {nombre}.", miles(n)),
     };
     if c.se_vacian > 0 {
         bajada.push_str(&format!(
@@ -215,6 +215,7 @@ pub fn hecho(h: &Hecho, nombre: &str) -> Titulo {
             ),
         });
     }
+    frases.extend(ya_no_estaban(h));
     if h.quitadas > 0 {
         frases.push(format!(
             "Se {} {} que {} {}.",
@@ -230,6 +231,19 @@ pub fn hecho(h: &Hecho, nombre: &str) -> Titulo {
         ));
     }
     titulo(h.titulo(), frases.join(" "))
+}
+
+/// Los que la persona movió o borró entre que los vio y que les tocaba. No es una falla.
+fn ya_no_estaban(h: &Hecho) -> Option<String> {
+    let n = h.ya_no_estaban;
+    (n > 0).then(|| {
+        format!(
+            "{} ya no {} cuando fui a {}.",
+            archivos(n),
+            estaba(n),
+            segun(n, "moverlo", "moverlos")
+        )
+    })
 }
 
 /// Las otras carpetas que se ordenaron a la vez. El total cuenta también lo que se movió en la
@@ -437,7 +451,7 @@ pub fn tarjeta(c: &Cuanto) -> Tarjeta {
 /// Lo que se está haciendo: `Guardando 312 de 1.210` y cuánto falta.
 pub fn operacion(o: &Operacion, ahora: Instant) -> Titulo {
     let que = match o.que {
-        Que::Ordenar => "Guardando",
+        Que::Ordenar => "Ordenando",
         Que::Deshacer => "Devolviendo",
         Que::Apartar => "Apartando",
         Que::Papelera => "Mandando a la Papelera",
@@ -487,7 +501,7 @@ pub fn dialogo(d: &Dialogo, o: Option<&Operacion>) -> TextoDeDialogo {
         Dialogo::Cerrar => TextoDeDialogo {
             titulo: "Todavía se están moviendo archivos".into(),
             parrafos: vec![format!(
-                "{}Lo que ya se movió queda en su lugar nuevo y se puede deshacer.",
+                "{}Lo que ya se movió queda así y se puede deshacer.",
                 o.map(|o| format!("Van {} de {}. ", miles(o.hechos()), miles(o.total())))
                     .unwrap_or_default()
             )],
@@ -556,10 +570,10 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     }
     if e.no_estan > 0 {
         parrafos.push(format!(
-            "{} ya no {} donde se {}: {}. {} no {}.",
+            "{} ya no {} donde {} quedado: {}. {} no {}.",
             archivos(e.no_estan),
             segun(e.no_estan, "está", "están"),
-            segun(e.no_estan, "guardó", "guardaron"),
+            segun(e.no_estan, "había", "habían"),
             segun(
                 e.no_estan,
                 "se movió o se borró",
@@ -783,14 +797,13 @@ pub fn copias(c: &Copias) -> Titulo {
         }
         Etapa::Hecho(h) if h.total() == 0 => titulo(
             "No se pudo apartar nada",
-            h.error.clone().unwrap_or_default(),
+            h.error
+                .clone()
+                .or_else(|| ya_no_estaban(h))
+                .unwrap_or_default(),
         ),
-        Etapa::Hecho(h) => titulo(
-            format!(
-                "{} en su propia carpeta",
-                plural(h.total(), "copia", "copias")
-            ),
-            match c.ocupan() {
+        Etapa::Hecho(h) => {
+            let mut frases = vec![match c.ocupan() {
                 (_, 0) => "Están en «Copias para revisar».".to_string(),
                 (n, bytes) => format!(
                     "{} en «Copias para revisar» y todavía {} {}.",
@@ -798,8 +811,16 @@ pub fn copias(c: &Copias) -> Titulo {
                     segun(n, "ocupa", "ocupan"),
                     tamano(bytes)
                 ),
-            },
-        ),
+            }];
+            frases.extend(ya_no_estaban(h));
+            titulo(
+                format!(
+                    "{} en su propia carpeta",
+                    plural(h.total(), "copia", "copias")
+                ),
+                frases.join(" "),
+            )
+        }
         Etapa::Problema(e) => titulo("No se pudo buscar", e.clone()),
     }
 }
@@ -1082,21 +1103,21 @@ mod tests {
             t(1210, 0),
             (
                 "1.210 archivos sueltos".into(),
-                "Quedarían guardados en 3 carpetas dentro de Descargas.".into()
+                "Quedarían ordenados en 3 carpetas dentro de Descargas.".into()
             )
         );
         assert_eq!(
             t(1, 0),
             (
                 "1 archivo suelto".into(),
-                "Quedaría guardado en la carpeta Imágenes, dentro de Descargas.".into()
+                "Quedaría ordenado en la carpeta Imágenes, dentro de Descargas.".into()
             )
         );
         assert_eq!(
             t(0, 1),
             (
                 "1 carpeta suelta".into(),
-                "Quedaría guardada en la carpeta Carpetas, dentro de Descargas.".into()
+                "Quedaría ordenada en la carpeta Carpetas, dentro de Descargas.".into()
             )
         );
         assert_eq!(
@@ -1129,8 +1150,8 @@ mod tests {
         assert_eq!(
             titulos(&p),
             (
-                "4 archivos para guardar".into(),
-                "Quedarían guardados en 3 carpetas dentro de Descargas. 1 carpeta queda vacía y \
+                "4 archivos para ordenar".into(),
+                "Quedarían ordenados en 3 carpetas dentro de Descargas. 1 carpeta queda vacía y \
                  se quita."
                     .into()
             )
@@ -1161,7 +1182,7 @@ mod tests {
         assert_eq!(
             titulos(&pestana(vacio)),
             (
-                "Los archivos sueltos ya están en su lugar".into(),
+                "Los archivos sueltos ya están ordenados".into(),
                 "Quedan 5 carpetas tuyas sin tocar.".into()
             )
         );
@@ -1187,7 +1208,7 @@ mod tests {
             ..Hecho::default()
         };
         let t = hecho(&h, "Descargas");
-        assert_eq!(t.titulo, "Listo, 1.210 archivos en su lugar");
+        assert_eq!(t.titulo, "Listo, 1.210 archivos ordenados");
         assert_eq!(
             t.bajada,
             "Quedaron en 2 carpetas dentro de Descargas. Se quitó 1 carpeta que quedó vacía."
@@ -1203,6 +1224,22 @@ mod tests {
         assert!(hecho(&h, "Descargas")
             .bajada
             .contains("Quedaron 7 archivos sin mover"));
+        let mut h = Hecho {
+            ya_no_estaban: 1,
+            ..h
+        };
+        h.corte = None;
+        assert_eq!(
+            hecho(&h, "Descargas").titulo,
+            "Listo, 1.210 archivos ordenados"
+        );
+        assert!(hecho(&h, "Descargas")
+            .bajada
+            .contains(" 1 archivo ya no estaba cuando fui a moverlo. "));
+        h.ya_no_estaban = 1200;
+        assert!(hecho(&h, "Descargas")
+            .bajada
+            .contains(" 1.200 archivos ya no estaban cuando fui a moverlos. "));
         let mal = Hecho {
             error: Some("Está ocupado.".into()),
             ..Hecho::default()
@@ -1258,7 +1295,7 @@ mod tests {
             [
                 "Vuelve 1 archivo a donde estaba.",
                 "1 archivo cambió desde que se ordenó. Vuelve como está ahora.",
-                "1 archivo ya no está donde se guardó: se movió o se borró. Ese no vuelve.",
+                "1 archivo ya no está donde había quedado: se movió o se borró. Ese no vuelve.",
                 "1 archivo no puede volver con su nombre: en su lugar ya hay otro archivo.",
                 "Deshacer y devolver ese con otro nombre",
                 "También se deshace 1 cosa que se hizo después, porque movió algunos de los \

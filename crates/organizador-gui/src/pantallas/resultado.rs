@@ -192,7 +192,13 @@ fn bloques(
             aire(ui, 14.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                if ui.add(Boton::nuevo("Volver a intentar")).clicked() {
+                // Si lo que había ya no estaba, no hay nada que intentar otra vez.
+                let texto = if h.completo() {
+                    "Mirar de nuevo"
+                } else {
+                    "Volver a intentar"
+                };
+                if ui.add(Boton::nuevo(texto)).clicked() {
                     luego.hacer(|m| m.actualizar());
                 }
                 if !h.problemas.is_empty()

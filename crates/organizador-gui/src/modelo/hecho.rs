@@ -4,7 +4,7 @@ use organizador_core::categorias::{self, categoria_de, CARPETAS, OTROS};
 use organizador_core::controlador::{Aplicacion, Devolucion};
 use organizador_core::historial::{Corte, Encontrado, Registro};
 use organizador_core::nucleo::{Fallo, Movido};
-use organizador_core::textos::{archivos_y_carpetas, plural, segun, ClaseFallo};
+use organizador_core::textos::{archivos_y_carpetas, miles, plural, segun, ClaseFallo};
 
 use crate::vista::{Quietos, Vista};
 
@@ -79,6 +79,8 @@ pub struct Hecho {
     pub destinos: Vec<Destino>,
     /// Lo que no se pudo mover, por motivo.
     pub problemas: Vec<Problemas>,
+    /// Los que la persona movió o borró antes de que les tocara. No es una falla.
+    pub ya_no_estaban: usize,
     /// Si no se llegó al final, por qué, y cuántos faltaron.
     pub corte: Option<(Corte, usize)>,
     /// Carpetas que se quitaron porque quedaron vacías.
@@ -155,7 +157,11 @@ impl Hecho {
         for d in &mut self.destinos {
             d.mezcla.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
         }
-        agrupar(&mut self.problemas, &r.fallos);
+        self.ya_no_estaban += r.fallos.iter().filter(|f| f.ya_no_estaba()).count();
+        agrupar(
+            &mut self.problemas,
+            r.fallos.iter().filter(|f| !f.ya_no_estaba()),
+        );
         self.quitadas += r.carpetas_borradas.len();
         if let Some(c) = r.corte {
             let faltan =
@@ -189,18 +195,22 @@ impl Hecho {
         if n == 0 {
             return "No se movió nada".into();
         }
+        let ordenados = match (self.archivos, self.carpetas) {
+            (1, 0) => "ordenado",
+            (0, 1) => "ordenada",
+            (0, _) => "ordenadas",
+            _ => "ordenados",
+        };
         match self.corte {
-            Some((Corte::Detenida, _)) => format!("Detenido, con {cuantos} en su lugar"),
-            Some((Corte::Interrumpida, _)) => {
-                format!("Se cortó, con {cuantos} en su lugar")
-            }
-            None if self.problemas.is_empty() => format!("Listo, {cuantos} en su lugar"),
+            Some((Corte::Detenida, _)) => format!("Detenido, con {cuantos} {ordenados}"),
+            Some((Corte::Interrumpida, _)) => format!("Se cortó, con {cuantos} {ordenados}"),
+            None if self.problemas.is_empty() => format!("Listo, {cuantos} {ordenados}"),
             None => format!(
-                "{} {cuantos} y {} quedaron sin mover",
-                segun(n, "Se guardó", "Se guardaron"),
-                self.fallidos()
-            )
-            .replace(" y 1 quedaron", " y 1 quedó"),
+                "{} {cuantos} y {} {} sin mover",
+                segun(n, "Se ordenó", "Se ordenaron"),
+                miles(self.fallidos()),
+                segun(self.fallidos(), "quedó", "quedaron")
+            ),
         }
     }
 
@@ -224,7 +234,7 @@ impl Hecho {
     }
 }
 
-fn agrupar(problemas: &mut Vec<Problemas>, fallos: &[Fallo]) {
+fn agrupar<'a>(problemas: &mut Vec<Problemas>, fallos: impl IntoIterator<Item = &'a Fallo>) {
     for f in fallos {
         let clase = f.clase.unwrap_or(ClaseFallo::Otro);
         let nombre = ultima_parte(&f.origen).to_string();
@@ -308,16 +318,18 @@ impl Vuelta {
         let n = d.renombrados.len();
         if n > 0 {
             v.detalles.push(format!(
-                "{n} {} con otro nombre, porque su lugar estaba ocupado.",
+                "{} {} con otro nombre, porque su lugar estaba ocupado.",
+                miles(n),
                 segun(n, "volvió", "volvieron")
             ));
         }
         let n = d.no_encontrados.len();
         if n > 0 {
             v.detalles.push(format!(
-                "{n} ya no {} donde {}: {}.",
+                "{} ya no {} donde {} quedado: {}.",
+                miles(n),
                 segun(n, "estaba", "estaban"),
-                segun(n, "se había guardado", "se habían guardado"),
+                segun(n, "había", "habían"),
                 segun(n, "se movió o se borró", "se movieron o se borraron")
             ));
         }
@@ -329,7 +341,7 @@ impl Vuelta {
         if v.ocupados > 0 {
             v.detalles.push(format!(
                 "{} no {} volver: en su lugar hay {} con el mismo nombre.",
-                v.ocupados,
+                miles(v.ocupados),
                 segun(v.ocupados, "pudo", "pudieron"),
                 segun(v.ocupados, "otro", "otros")
             ));
@@ -412,7 +424,7 @@ mod tests {
         };
         let h = Hecho::nuevo(Some(&r), None);
         assert_eq!((h.archivos, h.carpetas, h.total()), (6, 1, 7));
-        assert_eq!(h.titulo(), "Listo, 6 archivos y 1 carpeta en su lugar");
+        assert_eq!(h.titulo(), "Listo, 6 archivos y 1 carpeta ordenados");
         assert!(h.completo());
         let d: Vec<_> = h
             .destinos
@@ -442,7 +454,7 @@ mod tests {
         ];
         let h = Hecho::nuevo(Some(&r), None);
         assert!(!h.completo());
-        assert_eq!(h.titulo(), "Se guardó 1 archivo y 3 quedaron sin mover");
+        assert_eq!(h.titulo(), "Se ordenó 1 archivo y 3 quedaron sin mover");
         assert_eq!(
             h.lista_de_problemas(),
             "2 están abiertos en otro programa\n  Informe.docx\n  Tesis.docx\n\
@@ -451,14 +463,14 @@ mod tests {
         r.fallos.truncate(1);
         assert_eq!(
             Hecho::nuevo(Some(&r), None).titulo(),
-            "Se guardó 1 archivo y 1 quedó sin mover"
+            "Se ordenó 1 archivo y 1 quedó sin mover"
         );
         r.fallos.clear();
         r.corte = Some(Corte::Detenida);
         r.planificados = 10;
         let h = Hecho::nuevo(Some(&r), None);
         assert_eq!(h.corte, Some((Corte::Detenida, 9)));
-        assert_eq!(h.titulo(), "Detenido, con 1 archivo en su lugar");
+        assert_eq!(h.titulo(), "Detenido, con 1 archivo ordenado");
         assert!(!h.completo());
         assert_eq!(Hecho::default().titulo(), "No se movió nada");
     }
@@ -498,7 +510,7 @@ mod tests {
         assert_eq!(
             v.detalles,
             [
-                "1 ya no estaba donde se había guardado: se movió o se borró.",
+                "1 ya no estaba donde había quedado: se movió o se borró.",
                 "1 no pudo volver: en su lugar hay otro con el mismo nombre.",
                 "1 está abierto en otro programa.",
                 "Cerrá el programa que lo usa y volvé a intentar.",
