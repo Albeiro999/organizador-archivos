@@ -6,6 +6,9 @@
 ; LICENCIAS-DE-TERCEROS.txt. Los argumentos del instalador ya hecho son los de siempre de Inno
 ; Setup (/VERYSILENT, /TASKS="escritorio,menucontextual"...).
 
+#if Ver < EncodeVer(6, 7, 0)
+  #error Hace falta Inno Setup 6.7 o más nuevo
+#endif
 #ifndef Version
   #error Falta la versión: /DVersion=2.0.0
 #endif

@@ -77,9 +77,6 @@ $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6
   "$env:LOCALAPPDATA\Programs\Inno Setup 6" |
   ForEach-Object { Join-Path $_ 'ISCC.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'No está Inno Setup 6.' }
-$inno = [version](Get-Item $iscc).VersionInfo.ProductVersion.Trim()
-"Inno Setup $inno"
-if ($inno -lt [version]'6.7') { throw "Inno Setup $inno es muy viejo: hace falta 6.7 o más nuevo." }
 Correr $iscc @('/Qp', "/DVersion=$version", "/DOrigen=$Origen", "/O$Salida", 'empaquetado\organizador.iss')
 if ($Anterior) {
   $Anterior = (New-Item -ItemType Directory -Force $Anterior).FullName
