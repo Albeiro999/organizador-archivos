@@ -13,6 +13,11 @@ de todas formas.
 Tu historial y tus ajustes se guardan en la carpeta .organizador, dentro de tu
 carpeta de usuario. Si la borrás, ya no vas a poder deshacer lo que ordenaste.
 
+Para dejar de usarla: en Automático apagá las carpetas y en Ajustes apagá
+"Ordenar desde el Explorador". Después cerrá el programa y borrá esta carpeta.
+Si te pasás al instalador no hace falta: sigue con tu historial y tus ajustes,
+y esta carpeta ya se puede borrar.
+
 ordenar.exe es lo mismo para quien usa la terminal: ordenar.exe --help
 
 Página del programa: https://github.com/Albeiro999/organizador-archivos
