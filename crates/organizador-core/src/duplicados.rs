@@ -51,6 +51,8 @@ pub struct Copia {
 pub struct Repetido {
     /// Los archivos: el que conviene conservar primero.
     pub copias: Vec<Copia>,
+    /// Por qué conviene ese.
+    pub ventaja: Ventaja,
     /// Tamaño de cada uno.
     pub tamano: u64,
     /// Categoría, para mostrar su color y su ícono.
@@ -62,6 +64,24 @@ impl Repetido {
     pub fn sobrante(&self) -> u64 {
         self.tamano * (self.copias.len() as u64).saturating_sub(1)
     }
+}
+
+/// Por qué conviene conservar un archivo y no otro igual: lo primero que lo distingue de alguno.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Ventaja {
+    /// Está en una carpeta que hizo la persona.
+    CarpetaPropia,
+    /// No está en Descargas ni en el Escritorio.
+    FueraDePaso,
+    /// Está en una de las carpetas que arma el programa.
+    Guardado,
+    /// No tiene nombre de copia, como `foto (1).jpg`, ni está en una carpeta que lo tenga.
+    Original,
+    /// Es más viejo que todos los demás.
+    MasViejo,
+    /// Da lo mismo cualquiera.
+    #[default]
+    Ninguna,
 }
 
 /// Resultado de [`buscar`].
@@ -664,18 +684,16 @@ impl Busqueda<'_> {
             g.sort_by_cached_key(|&i| self.preferencia(i));
             let categoria = categoria_de(&self.archivos[g[0]].nombre);
             // Con archivos grandes pasó un rato: que no aparezcan los que ya no están.
-            let copias: Vec<Copia> = g
-                .iter()
-                .map(|&i| Copia {
+            g.retain(|&i| sigue_igual(&self.ruta(i), &self.archivos[i].huella));
+            if g.len() > 1 {
+                let copia = |&i: &usize| Copia {
                     ruta: self.ruta(i),
                     huella: self.archivos[i].huella,
-                })
-                .filter(|c| sigue_igual(&c.ruta, &c.huella))
-                .collect();
-            if copias.len() > 1 {
+                };
                 self.hallazgos.grupos.push(Repetido {
-                    tamano: copias[0].huella.tamano,
-                    copias,
+                    tamano: self.archivos[g[0]].huella.tamano,
+                    copias: g.iter().map(copia).collect(),
+                    ventaja: self.ventaja(&g),
                     categoria,
                 });
             }
@@ -694,16 +712,48 @@ impl Busqueda<'_> {
     /// nombre original y el más viejo.
     fn preferencia(&self, i: usize) -> impl Ord {
         let a = &self.archivos[i];
+        let (ajena, de_paso, guardado, es_copia) = self.donde_esta(i);
+        (
+            ajena,
+            de_paso,
+            guardado,
+            es_copia,
+            a.huella.mtime_ms,
+            a.nombre.len(),
+            self.ruta(i),
+        )
+    }
+
+    /// Los primeros criterios de [`Self::preferencia`], en orden.
+    fn donde_esta(&self, i: usize) -> (bool, bool, Guardado, bool) {
+        let a = &self.archivos[i];
         let c = &self.carpetas[a.carpeta];
         (
             c.guardado != Guardado::PorLaPersona,
             c.de_paso,
             c.guardado,
             c.es_copia || parece_copia(&a.nombre),
-            a.huella.mtime_ms,
-            a.nombre.len(),
-            self.ruta(i),
         )
+    }
+
+    /// Qué tiene el primero de un grupo, ya en orden, que a alguno de los otros le falta.
+    fn ventaja(&self, g: &[usize]) -> Ventaja {
+        let primero = self.donde_esta(g[0]);
+        let otros: Vec<_> = g[1..].iter().map(|&i| self.donde_esta(i)).collect();
+        let fecha = |i: usize| self.archivos[i].huella.mtime_ms;
+        if otros.iter().any(|o| o.0 != primero.0) {
+            Ventaja::CarpetaPropia
+        } else if otros.iter().any(|o| o.1 != primero.1) {
+            Ventaja::FueraDePaso
+        } else if otros.iter().any(|o| o.2 != primero.2) {
+            Ventaja::Guardado
+        } else if otros.iter().any(|o| o.3 != primero.3) {
+            Ventaja::Original
+        } else if g[1..].iter().all(|&i| fecha(i) > fecha(g[0])) {
+            Ventaja::MasViejo
+        } else {
+            Ventaja::Ninguna
+        }
     }
 }
 

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeDelta};
 use organizador_core::apartadas::{Envio, Porque};
 use organizador_core::automatico::{Cada, Cuidado, Espera, Problema, Situacion, Turno, Vigilada};
+use organizador_core::duplicados::Ventaja;
 use organizador_core::fechas::{Fecha, Fuente};
 use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
 use organizador_core::nucleo::Movimiento;
@@ -14,7 +15,9 @@ use organizador_core::reglas::{Accion, Regla};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
 use organizador_core::unicode::casefold;
 
-use crate::formato::{dia, leer_momento, momento, momento_corto, momento_que_viene, tamano};
+use crate::formato::{
+    dia, leer_momento, mayuscula, momento, momento_corto, momento_que_viene, tamano,
+};
 use crate::modelo::automatico::{Automatico, Marcha};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
 use crate::modelo::hecho::{Destino, Hecho, Otra};
@@ -358,7 +361,7 @@ pub fn quietos(q: &[Quietos]) -> String {
 
 /// Por qué se queda uno de los que se encontraron buscando. `escrito`: lo que hay en «No mover
 /// nunca» que lo alcanza.
-pub fn se_queda(nombre: &str, motivo: Motivo, escrito: &[String]) -> String {
+pub fn no_se_mueve(nombre: &str, motivo: Motivo, escrito: &[String]) -> String {
     let varios = que_alcanza_a_otros(nombre, escrito);
     let por = match motivo {
         Motivo::Excluido if escrito.is_empty() => "va junto con otro que pediste no mover",
@@ -935,6 +938,27 @@ pub fn lista_sin_leer(a: &Automatico) -> Option<Titulo> {
 
 // ------------------------------------------------------------------ copias
 
+/// Por qué se queda una de las copias de un grupo. `ya_dice`: al lado ya se lee «Se queda».
+pub fn se_queda(r: &Resultado, grupo: usize, ya_dice: bool) -> String {
+    if !r.apartar[grupo] {
+        return "Se queda".into();
+    }
+    let por_que = match r.hallazgos.grupos[grupo].ventaja {
+        _ if r.se_queda[grupo] != 0 => "la elegiste vos",
+        Ventaja::CarpetaPropia => "está en una carpeta tuya",
+        Ventaja::FueraDePaso => "no está en Descargas ni en el Escritorio",
+        Ventaja::Guardado => "ya está en su carpeta",
+        Ventaja::Original => "no tiene nombre de copia",
+        Ventaja::MasViejo => "es la más antigua",
+        Ventaja::Ninguna => "da igual cuál, son idénticas",
+    };
+    if ya_dice {
+        mayuscula(por_que)
+    } else {
+        format!("Se queda: {por_que}")
+    }
+}
+
 /// Lo que encabeza la pantalla de copias.
 pub fn copias(c: &Copias) -> Titulo {
     match &c.etapa {
@@ -959,8 +983,7 @@ pub fn copias(c: &Copias) -> Titulo {
             let n: usize = r.hallazgos.grupos.iter().map(|g| g.copias.len() - 1).sum();
             titulo(
                 format!("Hay {} de más", plural(n, "copia", "copias")),
-                "Son idénticas por dentro, aunque tengan otro nombre. Marqué la que está mejor \
-                 guardada; si preferís otra, elegila.",
+                "Son idénticas por dentro. Marqué la que conviene dejar; si preferís otra, elegila.",
             )
         }
         Etapa::Hecho(h) if h.total() == 0 => titulo(
@@ -1169,7 +1192,7 @@ mod tests {
     fn por_que_se_queda_cada_uno() {
         let dice = |n: &str, m, x: &[&str]| {
             let x: Vec<String> = x.iter().map(|x| x.to_string()).collect();
-            (se_queda(n, m, &x), volver_a_mover(n, &x))
+            (no_se_mueve(n, m, &x), volver_a_mover(n, &x))
         };
         let e = Motivo::Excluido;
         assert_eq!(

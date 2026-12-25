@@ -11,7 +11,7 @@ use common::*;
 use organizador_core::categorias::COPIAS;
 use organizador_core::controlador::{self as ctl, Aplicacion};
 use organizador_core::duplicados::{
-    buscar, buscar_con, planes, Avance, Copia, Hallazgos, Repetido,
+    buscar, buscar_con, planes, Avance, Copia, Hallazgos, Repetido, Ventaja,
 };
 use organizador_core::historial::{self, TipoOperacion};
 use organizador_core::nucleo::{
@@ -456,6 +456,68 @@ fn lo_que_esta_en_descargas_se_aparta_primero() {
             "Downloads/DSC_1.jpg",
         ]]
     );
+}
+
+/// Lo que se dice de la que se queda tiene que ser cierto, no solo la regla que desempató.
+#[test]
+fn por_que_conviene_conservar_una() {
+    let env = Entorno::nuevo();
+    let base = env.tmp.path();
+    let caso = |archivos: &[(&str, i32)]| {
+        let c = base.join(nombre_unico());
+        let raices = ["Descargas", "Fotos"].map(|n| c.join(n));
+        raices.iter().for_each(|r| fs::create_dir_all(r).unwrap());
+        for (n, anio) in archivos {
+            crear(&c.join(n), "igual", Some(ts(*anio, 1, 1)));
+        }
+        let raices = raices.map(|r| validar_carpeta(&r).unwrap());
+        let de_paso = [raices[0].clone()];
+        let h = buscar_con(&raices, &de_paso, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(h.grupos.len(), 1, "{archivos:?}");
+        h.grupos[0].ventaja
+    };
+    for (archivos, esperado) in [
+        (
+            &[("Fotos/Viaje/a.jpg", 2024), ("Fotos/a.jpg", 2020)][..],
+            Ventaja::CarpetaPropia,
+        ),
+        // Las dos primeras son de la persona: gana la más vieja, pero la más vieja de todas es
+        // la tercera.
+        (
+            &[
+                ("Fotos/Viaje/a.jpg", 2022),
+                ("Fotos/Playa/a.jpg", 2024),
+                ("Descargas/a.jpg", 2020),
+            ],
+            Ventaja::CarpetaPropia,
+        ),
+        (
+            &[("Fotos/a.jpg", 2024), ("Descargas/a.jpg", 2020)],
+            Ventaja::FueraDePaso,
+        ),
+        (
+            &[("Fotos/Imágenes/a.jpg", 2024), ("Fotos/a.jpg", 2020)],
+            Ventaja::Guardado,
+        ),
+        (
+            &[("Fotos/a.jpg", 2024), ("Fotos/a (1).jpg", 2020)],
+            Ventaja::Original,
+        ),
+        (
+            &[("Fotos/a.jpg", 2024), ("Fotos/b.jpg", 2020)],
+            Ventaja::MasViejo,
+        ),
+        (
+            &[
+                ("Fotos/a.jpg", 2020),
+                ("Fotos/bb.jpg", 2020),
+                ("Fotos/c.jpg", 2024),
+            ],
+            Ventaja::Ninguna,
+        ),
+    ] {
+        assert_eq!(caso(archivos), esperado, "{archivos:?}");
+    }
 }
 
 fn nombre_unico() -> String {

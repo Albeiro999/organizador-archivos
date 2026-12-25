@@ -91,6 +91,8 @@ impl Mesa {
             let sirve = match a.role() {
                 Role::Label | Role::Heading | Role::Status => false,
                 Role::GenericContainer | Role::Window | Role::Image => continue,
+                // Dicen de qué son las que tienen adentro.
+                Role::TabList | Role::ListBox => continue,
                 _ => true,
             };
             if !texto.is_empty() && !a.is_hidden() && a.raw_bounds().is_some() {
@@ -172,6 +174,10 @@ impl Mesa {
         let nodos = self.nodos();
         assert!(nodos.len() > 3, "{donde}: no hay casi nada");
         for (t, r, _) in &nodos {
+            // La tira de carpetas abiertas se desplaza de costado.
+            if r.bottom() <= 70.0 && r.left() < ventana.right() {
+                continue;
+            }
             assert!(
                 r.left() >= ventana.left() - 0.5 && r.right() <= ventana.right() + 0.5,
                 "{donde}: «{t}» se sale de la ventana: {r:?}"
@@ -741,10 +747,16 @@ fn la_carpeta_de_destino_se_elige_con_las_flechas() {
     assert!(hay(&d, &format!("{destino}/c.pdf")), "{destino}");
 }
 
+/// Los anchos en que se revisa cada pantalla. Con la letra más grande entra menos: agrandarla es
+/// lo mismo que achicar la ventana.
+fn anchos(letra: Letra) -> [f32; 5] {
+    [720.0, 860.0, 1000.0, 1180.0, 1600.0].map(|a| (a / letra.escala()).floor())
+}
+
 /// Las pantallas en ventanas de distinto ancho: nada se encima ni se corta.
 #[track_caller]
 fn revisar_lugares(letra: Letra) {
-    for ancho in [720.0, 860.0, 1000.0, 1180.0, 1600.0] {
+    for ancho in anchos(letra) {
         let mut b = Banco::nuevo();
         let largo = "un nombre que no entra en ningún renglón de la ventana aunque se la agrande \
                      todo lo que da la pantalla más ancha.pdf";
@@ -864,6 +876,60 @@ fn una_regla_se_hace_y_se_cambia() {
     assert!(!guardar(&x));
 }
 
+/// De cada copia se lee en qué carpeta está, aunque la ventana sea angosta y las rutas largas, y
+/// de la que se queda, por qué.
+#[test]
+fn se_sabe_cual_es_cada_copia() {
+    for (ancho, alto) in [(554.0, 1200.0), (720.0, 1200.0), (1180.0, 760.0)] {
+        let mut b = Banco::nuevo();
+        let largo = "Capturas de pantalla de las reuniones del segundo semestre";
+        let propia = format!("Documentos/{largo}/Para la presentación/a.png");
+        let d = b.carpeta(
+            "Descargas",
+            &[
+                &*propia,
+                "a.png",
+                "Fotos del viaje/a (1).png",
+                "Fotos del viaje/sola.png",
+            ],
+        );
+        for otra in ["a.png", "Fotos del viaje/a (1).png"] {
+            fs::copy(d.join(&propia), d.join(otra)).unwrap();
+        }
+        b.conocida("Descargas", &d);
+        let mut x = Mesa::nueva(b, ancho, alto);
+        x.m().ir_a(Seccion::Copias);
+        x.m().buscar_copias();
+        x.hasta("encontrarlas", |x| x.m().copias().resultado().is_some());
+        let donde = format!("{ancho} × {alto}");
+        x.todo_en_su_lugar(&donde);
+        let se_leen = |x: &Mesa, carpetas: &[&str]| {
+            for c in carpetas {
+                assert!(x.dice(c), "{donde}: falta «{c}»: {:#?}", x.todo());
+            }
+        };
+        let propia = format!("Descargas › Documentos › {largo} › Para la presentación");
+        se_leen(
+            &x,
+            &[&propia, "Descargas › Fotos del viaje", "3 iguales de"],
+        );
+        // El nombre, solo si no es el que encabeza el grupo.
+        let veces = |x: &Mesa, que: &str| {
+            let renglon = |t: &&String| *t == que || t.starts_with(&format!("{que}, "));
+            x.todo().iter().filter(renglon).count()
+        };
+        assert_eq!((veces(&x, "a.png"), veces(&x, "a (1).png")), (1, 1));
+        let por_que = |x: &Mesa, que: &str| x.todo().iter().any(|t| t.ends_with(que));
+        assert!(por_que(&x, "stá en una carpeta tuya") && !por_que(&x, "a elegiste vos"));
+        // Se elige tocando la carpeta, no solo el redondel.
+        x.0.get_by_label("Descargas").click();
+        x.quieta();
+        assert_eq!(x.m().copias().resultado().unwrap().se_queda, [2]);
+        assert!(!por_que(&x, "stá en una carpeta tuya") && por_que(&x, "a elegiste vos"));
+        x.todo_en_su_lugar(&donde);
+    }
+}
+
 /// Una casa con de todo: carpetas que se cuidan solas, reglas, archivos repetidos e historial.
 fn casa_llena() -> (Banco, PathBuf) {
     let mut b = Banco::nuevo();
@@ -948,7 +1014,7 @@ fn recorrer(x: &mut Mesa, d: &Path, mut ver: impl FnMut(&mut Mesa, &str)) {
 
 #[track_caller]
 fn revisar_lugares_con_todo(letra: Letra) {
-    for ancho in [720.0, 860.0, 1000.0, 1180.0, 1600.0] {
+    for ancho in anchos(letra) {
         let (b, d) = casa_llena();
         let mut x = Mesa::nueva(b, ancho, 2400.0);
         x.m().cambiar_ajustes(|a| a.letra = letra);

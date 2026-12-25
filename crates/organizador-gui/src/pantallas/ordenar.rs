@@ -919,7 +919,7 @@ fn uno_quieto(
     } else {
         categoria_de(nombre)
     };
-    let detalle = textos::se_queda(nombre, o.motivo, &escrito);
+    let detalle = textos::no_se_mueve(nombre, o.motivo, &escrito);
     let mut fila = FilaArchivo::nueva(nombre, detalle, Miniatura::Categoria(categoria))
         .ultima(ultima)
         .con_tab(con_tab);

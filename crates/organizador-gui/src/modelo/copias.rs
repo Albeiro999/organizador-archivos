@@ -195,6 +195,7 @@ mod tests {
                 })
                 .collect(),
             tamano,
+            ventaja: Default::default(),
             categoria: "PDF",
         };
         Hallazgos {
