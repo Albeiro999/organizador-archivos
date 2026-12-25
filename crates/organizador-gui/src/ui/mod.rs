@@ -13,13 +13,17 @@ mod dibujo;
 mod foco;
 pub mod fuentes;
 pub mod iconos;
+pub mod mosaico;
 pub mod tema;
+pub mod widgets;
 
 use eframe::egui;
 
 pub use fuentes::Letra;
 pub use iconos::Icono;
+pub use mosaico::{Grupo, Hilera, Mosaico};
 pub use tema::Tema;
+pub use widgets::*;
 
 /// Prepara egui: letras, íconos, los dos temas y el foco visible con teclado.
 ///

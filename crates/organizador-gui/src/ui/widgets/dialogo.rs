@@ -1,0 +1,204 @@
+//! Preguntar antes de hacer algo.
+
+use std::borrow::Cow;
+
+use eframe::egui;
+use egui::{
+    Align, AsIdSalt, Color32, Context, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Role,
+    Shadow, Ui,
+};
+
+use super::botones::{Boton, BotonPrincipal};
+use super::texto::Texto;
+use crate::ui::tema::Tema;
+
+/// Lo que se contestó en un [`Dialogo`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Respuesta {
+    Confirmar,
+    Cancelar,
+}
+
+/// Una pregunta que hay que contestar para seguir.
+///
+/// Es difícil confirmar sin querer: el foco empieza en cancelar, Escape y apretar afuera
+/// cancelan, no se dibuja en el mismo cuadro en que se abrió (la tecla que lo abrió no llega
+/// adentro) y el segundo clic de un doble clic no cuenta.
+///
+/// Se llama a [`Dialogo::mostrar`] en cada cuadro mientras esté abierto; al dejar de llamarlo se
+/// cierra.
+#[must_use = "hay que llamar a mostrar(…)"]
+pub struct Dialogo<'a> {
+    titulo: Cow<'a, str>,
+    texto: Option<Cow<'a, str>>,
+    confirmar: Cow<'a, str>,
+    cancelar: Cow<'a, str>,
+    se_puede: bool,
+    ancho: f32,
+}
+
+/// Lo que se recuerda de un diálogo abierto.
+#[derive(Clone, Copy)]
+struct Abierto {
+    /// El último cuadro en que se mostró: si falta uno, es que se cerró.
+    ultimo: u64,
+    desde: f64,
+    /// Lo que tenía el foco, para devolvérselo.
+    foco: Option<Id>,
+    enfocado: bool,
+}
+
+/// Lo que tarda en hacer caso a un clic: más que un doble clic apurado.
+const ESPERA: f64 = 0.3;
+
+impl<'a> Dialogo<'a> {
+    /// `confirmar`: el botón dice lo que va a pasar («Deshacer»), nunca «Aceptar».
+    pub fn nuevo(titulo: impl Into<Cow<'a, str>>, confirmar: impl Into<Cow<'a, str>>) -> Self {
+        Dialogo {
+            titulo: titulo.into(),
+            texto: None,
+            confirmar: confirmar.into(),
+            cancelar: "Cancelar".into(),
+            se_puede: true,
+            ancho: 440.0,
+        }
+    }
+
+    pub fn texto(mut self, texto: impl Into<Cow<'a, str>>) -> Self {
+        self.texto = Some(texto.into());
+        self
+    }
+
+    /// Qué dice el botón de no hacerlo.
+    pub fn cancelar(mut self, texto: impl Into<Cow<'a, str>>) -> Self {
+        self.cancelar = texto.into();
+        self
+    }
+
+    /// `false` si todavía falta algo para poder confirmar.
+    pub fn se_puede(mut self, se_puede: bool) -> Self {
+        self.se_puede = se_puede;
+        self
+    }
+
+    pub fn ancho(mut self, ancho: f32) -> Self {
+        self.ancho = ancho;
+        self
+    }
+
+    pub fn mostrar(self, ctx: &Context, id: impl AsIdSalt) -> Option<Respuesta> {
+        self.mostrar_con(ctx, id, |_| {})
+    }
+
+    /// Como [`Dialogo::mostrar`], con algo más entre el texto y los botones.
+    pub fn mostrar_con(
+        self,
+        ctx: &Context,
+        id: impl AsIdSalt,
+        contenido: impl FnOnce(&mut Ui),
+    ) -> Option<Respuesta> {
+        let id = Id::unique("dialogo").with(id);
+        let pase = ctx.cumulative_pass_nr();
+        let ahora = ctx.input(|i| i.time);
+        let previo = ctx
+            .data(|d| d.get_temp::<Abierto>(id))
+            .filter(|a| a.ultimo + 1 >= pase);
+        let Some(mut estado) = previo else {
+            // Recién abierto: se anota y se dibuja a partir del cuadro que viene.
+            let nuevo = Abierto {
+                ultimo: pase,
+                desde: ahora,
+                foco: ctx.memory(|m| m.focused()),
+                enfocado: false,
+            };
+            ctx.data_mut(|d| d.insert_temp(id, nuevo));
+            ctx.request_repaint();
+            return None;
+        };
+        estado.ultimo = pase;
+
+        let oscuro = ctx.global_style().visuals.dark_mode;
+        let t = Tema::del_modo(oscuro);
+        let velo = if oscuro {
+            Color32::from_black_alpha(150)
+        } else {
+            Color32::from_rgba_unmultiplied(0x16, 0x20, 0x2e, 110)
+        };
+        let ancho = self.ancho.min(ctx.content_rect().width() - 40.0 - 56.0);
+        let mut boton_cancelar = None;
+        let mut confirmado = false;
+        let modal = Modal::new(id)
+            .area(
+                Modal::default_area(id)
+                    .role(Role::AlertDialog)
+                    .accessible_name(&*self.titulo),
+            )
+            .backdrop_color(velo)
+            .frame(
+                Frame::new()
+                    .fill(t.hoja)
+                    .corner_radius(18)
+                    .inner_margin(Margin {
+                        left: 28,
+                        right: 28,
+                        top: 26,
+                        bottom: 24,
+                    })
+                    .shadow(Shadow {
+                        offset: [0, 18],
+                        blur: 50,
+                        spread: 0,
+                        color: Color32::from_black_alpha(if oscuro { 120 } else { 50 }),
+                    }),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(ancho);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add(Texto::subtitulo(&*self.titulo));
+                if let Some(texto) = &self.texto {
+                    ui.add_space(10.0);
+                    ui.add(Texto::parrafo(&**texto).suave());
+                }
+                contenido(ui);
+                ui.add_space(24.0);
+                // El que confirma va a la derecha, pero primero se llega a cancelar.
+                let botones = Layout::right_to_left(Align::Center);
+                ui.allocate_ui_with_layout(egui::vec2(ancho, 44.0), botones, |ui| {
+                    let confirmar = BotonPrincipal::nuevo(&*self.confirmar).mediano();
+                    confirmado = ui.add_enabled(self.se_puede, confirmar).clicked();
+                    boton_cancelar = Some(ui.add(Boton::nuevo(&*self.cancelar)));
+                });
+            });
+
+        let armado = ahora - estado.desde >= ESPERA;
+        let mut cancelado = false;
+        if let Some(cancelar) = boton_cancelar {
+            cancelado = cancelar.clicked();
+            if !std::mem::replace(&mut estado.enfocado, true) {
+                cancelar.request_focus();
+            }
+        }
+        cancelado |= armado && modal.backdrop_response.clicked();
+        if modal.is_top_modal && !modal.any_popup_open {
+            cancelado |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        }
+        // Si llegan las dos cosas juntas, gana no hacer nada.
+        let respuesta = if cancelado {
+            Some(Respuesta::Cancelar)
+        } else if confirmado && armado {
+            Some(Respuesta::Confirmar)
+        } else {
+            None
+        };
+        ctx.data_mut(|d| match respuesta {
+            Some(_) => d.remove::<Abierto>(id),
+            None => {
+                d.insert_temp(id, estado);
+            }
+        });
+        if let (Some(_), Some(foco)) = (respuesta, estado.foco) {
+            ctx.memory_mut(|m| m.request_focus(foco));
+        }
+        respuesta
+    }
+}

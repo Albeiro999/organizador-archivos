@@ -1,0 +1,391 @@
+//! Botones y enlaces.
+
+use std::borrow::Cow;
+
+use eframe::egui;
+use egui::{
+    pos2, vec2, Color32, CornerRadius, CursorIcon, Galley, Mesh, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
+};
+use std::sync::Arc;
+
+use super::base::{blanco, pintar_renglon, renglon, toque, BLANCO};
+use crate::ui::dibujo::{cuadradito, Cuadradito};
+use crate::ui::fuentes::Letra;
+use crate::ui::iconos::{self, Icono};
+use crate::ui::tema::{mezclar, Tema};
+use crate::ui::{animado, foco};
+
+/// El botón amarillo. Hay uno solo por pantalla, y dice lo que va a pasar.
+#[must_use = "hay que agregarlo con ui.add(…)"]
+pub struct BotonPrincipal<'a> {
+    texto: Cow<'a, str>,
+    icono: Option<Icono>,
+    mediano: bool,
+    ocupado: bool,
+}
+
+impl<'a> BotonPrincipal<'a> {
+    pub fn nuevo(texto: impl Into<Cow<'a, str>>) -> Self {
+        BotonPrincipal {
+            texto: texto.into(),
+            icono: None,
+            mediano: false,
+            ocupado: false,
+        }
+    }
+
+    pub fn icono(mut self, icono: Icono) -> Self {
+        self.icono = Some(icono);
+        self
+    }
+
+    /// Más chico, para cuando va adentro de un recuadro.
+    pub fn mediano(mut self) -> Self {
+        self.mediano = true;
+        self
+    }
+
+    /// Está haciendo lo que dice: no se puede apretar y se mueven unos cuadraditos.
+    pub fn ocupado(mut self, ocupado: bool) -> Self {
+        self.ocupado = ocupado;
+        self
+    }
+}
+
+impl Widget for BotonPrincipal<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let t = Tema::de(ui);
+        let (alto, margen, radio, letra) = if self.mediano {
+            (44.0_f32, 20.0, 12, Letra::BotonMediano)
+        } else {
+            (52.0, 26.0, 14, Letra::BotonPrincipal)
+        };
+        let galley = renglon(ui, &self.texto, letra);
+        let lado = if self.mediano { 18.0 } else { 20.0 };
+        let adorno = if self.ocupado {
+            Some(OCUPADO.x)
+        } else {
+            self.icono.map(|_| lado)
+        };
+        let ancho = adorno.map_or(0.0, |a| a + 10.0) + galley.size().x;
+        let sentido = if self.ocupado {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
+        let (rect, r) = ui.allocate_exact_size(
+            vec2(ancho + 2.0 * margen, alto.max(galley.size().y + 16.0)),
+            sentido,
+        );
+        r.widget_info(|| {
+            WidgetInfo::labeled(Role::Button, ui.is_enabled() && !self.ocupado, &*self.texto)
+        });
+        if !ui.is_rect_visible(rect) {
+            return r;
+        }
+
+        let q = toque(ui, &r);
+        let radio = CornerRadius::same(radio);
+        let fondo = if self.ocupado {
+            mezclar(t.amarillo, t.hoja, 0.45)
+        } else {
+            mezclar(
+                t.amarillo,
+                Color32::WHITE,
+                0.22 * q.encima * (1.0 - q.apretado),
+            )
+        };
+        // El canto de abajo es lo que se hunde al apretar.
+        let canto = if self.ocupado {
+            0.0
+        } else {
+            2.0 * (1.0 - q.apretado)
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, radio, mezclar(fondo, Color32::BLACK, 0.1));
+        let mut cara = rect;
+        cara.max.y -= canto;
+        p.rect_filled(cara, radio, fondo);
+
+        let centro = rect.center().y + if self.ocupado { 0.0 } else { q.apretado };
+        let mut x = rect.left() + margen;
+        if self.ocupado {
+            let zona = Rect::from_center_size(pos2(x + OCUPADO.x / 2.0, centro), OCUPADO);
+            cuadraditos_en_marcha(ui, zona, t.sobre_amarillo);
+        } else if let Some(icono) = self.icono {
+            iconos::pintar_en(
+                p,
+                pos2(x + lado / 2.0, centro),
+                lado,
+                icono,
+                t.sobre_amarillo,
+            );
+        }
+        x += adorno.map_or(0.0, |a| a + 10.0);
+        pintar_renglon(p, &galley, x, centro, letra, t.sobre_amarillo);
+        foco::anillo(ui, &r, rect, radio);
+        r
+    }
+}
+
+const OCUPADO: Vec2 = vec2(31.0, 16.0);
+
+/// Tres cuadraditos que se acomodan uno atrás de otro. Quietos si no se anima.
+fn cuadraditos_en_marcha(ui: &Ui, zona: Rect, color: Color32) {
+    let ahora = if animado(ui) {
+        ui.request_repaint();
+        ui.input(|i| i.time) as f32
+    } else {
+        0.0
+    };
+    let mut mesh = Mesh::default();
+    for i in 0..3 {
+        // Un salto cada 1,2 s, con las tres corridas.
+        let fase = (ahora / 1.2 - i as f32 * 0.14).rem_euclid(1.0);
+        let salto = if fase < 0.45 {
+            (fase / 0.45 * std::f32::consts::PI).sin()
+        } else {
+            0.0
+        };
+        cuadradito(
+            &mut mesh,
+            &Cuadradito {
+                centro: pos2(
+                    zona.left() + 4.5 + i as f32 * 11.0,
+                    zona.center().y + 1.5 - 5.0 * salto,
+                ),
+                lado: 9.0,
+                radio: 2.5,
+                giro: salto * 0.6,
+                color,
+            },
+            1.0 / ui.pixels_per_point(),
+        );
+    }
+    ui.painter().add(mesh);
+}
+
+/// Un botón común.
+#[must_use = "hay que agregarlo con ui.add(…)"]
+pub struct Boton<'a> {
+    pub(super) texto: Cow<'a, str>,
+    icono: Option<(Icono, f32)>,
+    chico: bool,
+    /// Los que abren un menú llevan una flecha, y quedan marcados mientras está abierto.
+    pub(super) abierto: Option<bool>,
+}
+
+impl<'a> Boton<'a> {
+    pub fn nuevo(texto: impl Into<Cow<'a, str>>) -> Self {
+        Boton {
+            texto: texto.into(),
+            icono: None,
+            chico: false,
+            abierto: None,
+        }
+    }
+
+    pub fn icono(mut self, icono: Icono) -> Self {
+        // El de agregar es solo dos líneas: del mismo tamaño se vería más grande que el resto.
+        let lado = if icono == Icono::Mas { 16.0 } else { 18.0 };
+        self.icono = Some((icono, lado));
+        self
+    }
+
+    /// Un poco más bajo, para ir al final de una fila.
+    pub fn chico(mut self) -> Self {
+        self.chico = true;
+        self
+    }
+}
+
+impl Widget for Boton<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let t = Tema::de(ui);
+        const MARGEN: f32 = 17.4;
+        const AIRE: f32 = 8.0;
+        const FLECHA: f32 = 14.0;
+        let galley = renglon(ui, &self.texto, Letra::Fuerte);
+        let antes = self.icono.map_or(0.0, |(_, lado)| lado + AIRE);
+        let despues = if self.abierto.is_some() {
+            FLECHA + AIRE
+        } else {
+            0.0
+        };
+        let alto = if self.chico { 36.0_f32 } else { 40.0 };
+        let (rect, r) = ui.allocate_exact_size(
+            vec2(
+                antes + galley.size().x + despues + 2.0 * MARGEN,
+                alto.max(galley.size().y + 12.0),
+            ),
+            Sense::click(),
+        );
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &*self.texto));
+        if !ui.is_rect_visible(rect) {
+            return r;
+        }
+
+        let q = toque(ui, &r);
+        let abierto = self.abierto == Some(true);
+        let fuerza = if abierto { 1.0 } else { q.encima };
+        let fondo = mezclar(t.hoja, t.campo, 0.9 * fuerza.max(q.apretado));
+        let borde = mezclar(t.linea, t.control, 0.55 * fuerza + 0.45 * q.apretado);
+        let radio = CornerRadius::same(11);
+        let p = ui.painter();
+        p.rect(
+            rect,
+            radio,
+            fondo,
+            Stroke::new(1.4, borde),
+            StrokeKind::Inside,
+        );
+        let centro = rect.center().y + q.apretado;
+        let mut x = rect.left() + MARGEN;
+        if let Some((icono, lado)) = self.icono {
+            iconos::pintar_en(p, pos2(x + lado / 2.0, centro), lado, icono, t.tinta);
+        }
+        x += antes;
+        pintar_renglon(p, &galley, x, centro, Letra::Fuerte, t.tinta);
+        if self.abierto.is_some() {
+            x += galley.size().x + AIRE;
+            let c = pos2(x + FLECHA / 2.0, centro);
+            iconos::pintar_en(p, c, FLECHA, Icono::Abajo, t.tinta);
+        }
+        foco::anillo(ui, &r, rect, radio);
+        r
+    }
+}
+
+/// Un botón que es solo un ícono. Lleva nombre igual: lo dice el lector de pantalla y aparece al
+/// pasar por encima.
+#[must_use = "hay que agregarlo con ui.add(…)"]
+pub struct BotonIcono<'a> {
+    icono: Icono,
+    nombre: Cow<'a, str>,
+    lado: f32,
+    suave: bool,
+}
+
+impl<'a> BotonIcono<'a> {
+    pub fn nuevo(icono: Icono, nombre: impl Into<Cow<'a, str>>) -> Self {
+        BotonIcono {
+            icono,
+            nombre: nombre.into(),
+            lado: 36.0,
+            suave: false,
+        }
+    }
+
+    /// El mínimo cómodo, para ir adentro de otra cosa.
+    pub fn chico(mut self) -> Self {
+        self.lado = BLANCO;
+        self
+    }
+
+    pub(crate) fn lado(mut self, lado: f32) -> Self {
+        self.lado = lado;
+        self
+    }
+
+    /// En el color secundario hasta que se pasa por encima.
+    pub fn suave(mut self) -> Self {
+        self.suave = true;
+        self
+    }
+}
+
+impl Widget for BotonIcono<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let (rect, r) = ui.allocate_exact_size(Vec2::splat(self.lado), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &*self.nombre));
+        if ui.is_rect_visible(rect) {
+            let t = Tema::de(ui);
+            let q = toque(ui, &r);
+            let radio = CornerRadius::same(if self.lado > 30.0 { 10 } else { 8 });
+            let fondo = t
+                .encima(t.hoja, 0.08)
+                .gamma_multiply(q.encima.max(q.apretado));
+            ui.painter().rect_filled(rect, radio, fondo);
+            let color = if self.suave {
+                mezclar(t.suave, t.tinta, q.encima)
+            } else {
+                t.tinta
+            };
+            let lado = if self.lado > 30.0 { 18.0 } else { 16.0 };
+            let centro = rect.center() + vec2(0.0, q.apretado);
+            iconos::pintar_en(ui.painter(), centro, lado, self.icono, color);
+            foco::anillo(ui, &r, rect, radio);
+        }
+        r.on_hover_text(self.nombre)
+    }
+}
+
+/// Algo que se puede apretar dentro de un texto, subrayado.
+#[must_use = "hay que agregarlo con ui.add(…)"]
+pub struct Enlace<'a> {
+    texto: Cow<'a, str>,
+    letra: Letra,
+    suave: bool,
+}
+
+impl<'a> Enlace<'a> {
+    pub fn nuevo(texto: impl Into<Cow<'a, str>>) -> Self {
+        Enlace {
+            texto: texto.into(),
+            letra: Letra::Fuerte,
+            suave: false,
+        }
+    }
+
+    /// Menos importante: en letra común y color secundario.
+    pub fn suave(mut self) -> Self {
+        self.letra = Letra::Cuerpo;
+        self.suave = true;
+        self
+    }
+
+    pub fn letra(mut self, letra: Letra) -> Self {
+        self.letra = letra;
+        self
+    }
+}
+
+impl Widget for Enlace<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let galley = renglon(ui, &self.texto, self.letra);
+        let (rect, lugar) = ui.allocate_exact_size(galley.size(), Sense::hover());
+        // Ocupa un renglón, pero se puede apretar en una zona más alta.
+        let r = ui.interact(blanco(rect), lugar.id, Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), &*self.texto));
+        if ui.is_rect_visible(rect) {
+            let t = Tema::de(ui);
+            let q = toque(ui, &r);
+            let color = if self.suave {
+                mezclar(t.suave, t.tinta, q.encima)
+            } else {
+                t.tinta
+            };
+            subrayado(ui, &galley, rect, self.letra, color, q.encima);
+            foco::anillo(ui, &r, rect.expand2(vec2(2.0, 0.0)), 4);
+        }
+        r.on_hover_cursor(CursorIcon::PointingHand)
+    }
+}
+
+/// El texto de un enlace con su línea, separada de las letras para que no toque las que bajan.
+fn subrayado(ui: &Ui, galley: &Arc<Galley>, rect: Rect, letra: Letra, color: Color32, encima: f32) {
+    let p = ui.painter();
+    let centro = rect.center().y;
+    pintar_renglon(p, galley, rect.left(), centro, letra, color);
+    let pixel = 1.0 / p.pixels_per_point();
+    let base = ((centro + letra.mayuscula() / 2.0) / pixel).round() * pixel;
+    let fino = p.pixels_per_point().round().max(1.0) * pixel;
+    let grosor = if encima > 0.5 { 2.0 * fino } else { fino };
+    let desde = pos2(rect.left(), base + 3.0);
+    p.rect_filled(
+        Rect::from_min_size(desde, vec2(rect.width(), grosor)),
+        0,
+        color,
+    );
+}
