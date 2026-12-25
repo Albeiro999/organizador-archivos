@@ -580,6 +580,7 @@ mod tests {
                     mtime_ms: 1,
                 },
                 razon: Razon::default(),
+                fecha: None,
                 grupo: *grupo,
                 es_carpeta: false,
             })

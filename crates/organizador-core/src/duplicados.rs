@@ -843,6 +843,7 @@ fn apartar_una(
         categoria: g.categoria.to_string(),
         huella: c.huella,
         razon: Razon::Elegida,
+        fecha: None,
         grupo: None,
         es_carpeta: false,
     });

@@ -39,6 +39,7 @@ pub(crate) use validar::resolver;
 pub use validar::{motivo_rechazo, validar_carpeta, Lugares};
 
 use crate::error::Error;
+use crate::fechas::Fecha;
 use crate::protegidos::Motivo;
 use crate::reglas::Regla;
 use crate::textos::ClaseFallo;
@@ -194,6 +195,9 @@ pub struct Movimiento {
     pub huella: Huella,
     /// Por qué va ahí.
     pub razon: Razon,
+    /// La fecha con la que se eligió la carpeta. `None` si no se eligió por la fecha o si no
+    /// hay ninguna que se pueda creer. La de los que acompañan a otro es la de ese otro.
+    pub fecha: Option<Fecha>,
     /// Los archivos que tienen que quedar juntos comparten número.
     pub grupo: Option<u32>,
     /// Es una carpeta, que se mueve entera con lo que tiene adentro.
@@ -296,6 +300,9 @@ pub struct Plan {
     pub raiz: PathBuf,
     /// Criterio de ordenamiento.
     pub modo: Modo,
+    /// La carpeta ya es la de un tipo de archivos (Imágenes, o el `PDF` que armó el programa):
+    /// con qué nombre. Los de ese tipo no van a otra igual adentro.
+    pub de_tipo: Option<&'static str>,
     /// Si se planificó con subcarpetas.
     pub recursivo: bool,
     /// Si después de mover hay que quitar las carpetas de origen que queden vacías.
@@ -325,6 +332,7 @@ impl Plan {
             movimientos: Vec::new(),
             raiz,
             modo,
+            de_tipo: None,
             recursivo,
             limpiar: recursivo,
             omitidos: Vec::new(),
@@ -344,6 +352,7 @@ impl Plan {
             movimientos: movimientos.into_iter().cloned().collect(),
             raiz: self.raiz.clone(),
             modo: self.modo,
+            de_tipo: self.de_tipo,
             recursivo: self.recursivo,
             limpiar: self.limpiar,
             omitidos: self.omitidos.clone(),

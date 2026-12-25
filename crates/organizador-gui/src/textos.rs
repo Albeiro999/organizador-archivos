@@ -282,6 +282,7 @@ pub fn se_queda(nombre: &str, motivo: Motivo, escrito: &[String]) -> String {
         Motivo::Excluido => {
             return format!("Se queda: pediste no mover nunca los {}", enumerar(&varios))
         }
+        Motivo::YaEsta(en) => return format!("Se queda: ya está en {en}"),
         Motivo::AccesoDirecto => "es un acceso directo",
         Motivo::DescargaSinTerminar => "es una descarga sin terminar",
         Motivo::Temporal => "es un archivo temporal",
@@ -1191,6 +1192,7 @@ mod tests {
                     mtime_ms: 0,
                 },
                 razon: Razon::Extension,
+                fecha: None,
                 grupo: None,
                 es_carpeta,
             });

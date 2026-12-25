@@ -626,6 +626,7 @@ fn no_deja_deshacer_una_operacion_de_la_que_depende_otra() {
         categoria: "Imágenes".into(),
         huella: nucleo::Huella::de(&fs::metadata(&origen).unwrap()),
         razon: nucleo::Razon::Extension,
+        fecha: None,
         grupo: None,
         es_carpeta: false,
         origen,

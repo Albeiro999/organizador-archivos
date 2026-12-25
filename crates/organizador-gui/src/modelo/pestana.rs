@@ -497,6 +497,7 @@ mod tests {
                     mtime_ms: 0,
                 },
                 razon: Razon::Extension,
+                fecha: None,
                 grupo: *grupo,
                 es_carpeta: *carpeta == "Carpetas",
             });

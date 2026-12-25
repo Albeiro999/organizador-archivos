@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use chrono::Datelike;
 use organizador_sistema::archivos::{atributos, Atributos};
 
 use super::nombres::Ocupados;
@@ -16,10 +17,10 @@ use super::{
 use crate::categorias::{self, CARPETAS, COPIAS, OTROS, SIN_FECHA};
 use crate::clasificar::{clasificar, Decision};
 use crate::error::{Error, Resultado};
-use crate::fechas::fecha_para_ordenar;
+use crate::fechas::{fecha_para_ordenar, Fecha};
 use crate::fnmatch::fnmatch;
 use crate::grupos::{agrupar, Grupo, Miembro};
-use crate::lugares::{self, Lugar};
+use crate::lugares::{self, Lugar, Nombres};
 use crate::protegidos::{self, Motivo, Vecinos};
 use crate::reglas::{self, Accion};
 use crate::rutas::{EstiloRuta, RutaPura};
@@ -103,6 +104,7 @@ struct Recolector<'a> {
     /// Los ejecutables de este programa y su carpeta de datos.
     propios: HashSet<String>,
     conocidos: &'a [Lugar],
+    de_que: &'a DeQueEs,
     primer_nivel: PrimerNivel,
     /// Carpetas de la persona en el primer nivel.
     sueltas: usize,
@@ -320,9 +322,14 @@ impl Recolector<'_> {
             return None;
         }
         if nivel == 0 {
+            // En Imágenes, por tipo y año, las fotos van directo a `2024`.
+            let con_anios = match self.modo {
+                Modo::Tipo => false,
+                Modo::Fecha => true,
+                Modo::TipoFecha => self.de_que.nombre().is_some(),
+            };
             let es_destino = self.destinos.contains(&casefold(nombre))
-                || (self.modo == Modo::Fecha
-                    && es_anio(nombre.strip_suffix(AGREGADO).unwrap_or(nombre)));
+                || (con_anios && es_anio(nombre.strip_suffix(AGREGADO).unwrap_or(nombre)));
             if es_destino {
                 self.ya_ordenadas.push((nombre.to_string(), ruta));
                 return None;
@@ -338,7 +345,10 @@ impl Recolector<'_> {
             if !entrar && es_anio(nombre) {
                 self.ya_ordenadas.push((nombre.to_string(), ruta.clone()));
             }
-            let juntar = !entrar && self.opciones.juntar_carpetas && !es_anio(nombre);
+            let juntar = !entrar
+                && self.opciones.juntar_carpetas
+                && !es_anio(nombre)
+                && !self.de_que.es_la_de_las_carpetas();
             if !entrar && !juntar {
                 return None;
             }
@@ -391,7 +401,8 @@ impl Recolector<'_> {
     }
 
     /// Agrega lo que ya está dentro de las carpetas que arma el programa, mirando solo
-    /// los niveles que él mismo crea: `Categoría/`, `Categoría/AAAA/` y `AAAA/MM-Mes/`.
+    /// los niveles que él mismo crea: `Categoría/`, `Categoría/AAAA/` y `AAAA/MM-Mes/`. En una
+    /// que ya es de un tipo, también `AAAA/`.
     fn reacomodar(&mut self) {
         let todo = match self.opciones.reacomodar {
             Reacomodar::Nada => return,
@@ -407,7 +418,7 @@ impl Recolector<'_> {
                 continue;
             }
             let es_fecha = es_anio(&nombre);
-            if !es_fecha {
+            if !es_fecha || self.de_que.nombre().is_some() {
                 self.visitar_propia(&ruta, 1, de_otros && !todo);
             }
             let Ok(sub) = fs::read_dir(&ruta) else {
@@ -502,6 +513,57 @@ pub(crate) fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
         .collect()
 }
 
+/// De qué es la carpeta que se ordena, según cómo se llama. La de un tipo de archivos ya es su
+/// lugar: no hace falta otra igual adentro.
+struct DeQueEs {
+    nombres: Nombres,
+    /// Las categorías que ya están en su lugar, y con qué nombre se la reconoció.
+    categorias: HashMap<&'static str, &'static str>,
+}
+
+impl DeQueEs {
+    fn nueva(raiz: &Path, conocidos: &[Lugar], simples: bool) -> Self {
+        let nombres = Nombres::de(raiz, conocidos);
+        DeQueEs {
+            categorias: categorias::que_van_en(|n| nombres.es(n), simples),
+            nombres,
+        }
+    }
+
+    /// Cómo se llama, si es la de un tipo de archivos.
+    fn nombre(&self) -> Option<&'static str> {
+        self.categorias.values().next().copied()
+    }
+
+    fn es_la_de_las_carpetas(&self) -> bool {
+        self.nombres.es(CARPETAS)
+    }
+
+    /// Adónde manda una regla, sin repetir la carpeta en la que ya se está: «Los .xml van a
+    /// Documentos» se cumple solo en Documentos.
+    fn sin_repetir<'a>(&self, partes: &'a [&'a str]) -> &'a [&'a str] {
+        match partes.split_first() {
+            Some((primera, resto)) if self.nombres.es(primera) => resto,
+            _ => partes,
+        }
+    }
+
+    /// Las carpetas de las reglas que, por eso, quedan en el primer nivel.
+    fn de_las_reglas(&self, opciones: &Opciones) -> Vec<String> {
+        let de = |r: &reglas::Regla| match &r.accion {
+            Accion::Carpeta(c) => self.sin_repetir(&partes(c)).first().map(|p| casefold(p)),
+            Accion::NoMover => None,
+        };
+        opciones.reglas.iter().filter_map(de).collect()
+    }
+}
+
+/// `Casa/Recibos`, por partes.
+fn partes(carpeta: &str) -> Vec<&str> {
+    let v = carpeta.split(['/', '\\']);
+    v.filter(|p| !p.is_empty()).collect()
+}
+
 /// Lo de este programa que puede estar en una carpeta cualquiera: los ejecutables (versión
 /// portátil) y la carpeta de los datos, con el historial.
 pub(crate) fn propios() -> HashSet<String> {
@@ -553,16 +615,20 @@ pub fn planificar_con(
         }
     }
     let conocidos = lugares::como_sea_que_se_llegue();
+    let de_que = DeQueEs::nueva(&raiz, &conocidos, opciones.simples);
+    let mut destinos = nombres_de_destino(opciones);
+    destinos.extend(de_que.de_las_reglas(opciones));
     let mut r = Recolector {
         modo,
         opciones,
         seguir,
         vistos: 0,
         cancelado: false,
-        destinos: nombres_de_destino(opciones),
+        destinos,
         no_tocar: opciones.no_tocar.iter().map(|p| norm(p)).collect(),
         propios: propios(),
         conocidos: &conocidos,
+        de_que: &de_que,
         primer_nivel: PrimerNivel::default(),
         sueltas: 0,
         enteras: Vec::new(),
@@ -579,6 +645,7 @@ pub fn planificar_con(
     }
 
     let mut plan = Plan::nuevo(raiz, modo, opciones.recursivo);
+    plan.de_tipo = de_que.nombre();
     plan.limpiar = opciones.recursivo || opciones.reacomodar != Reacomodar::Nada;
     plan.omitidos = std::mem::take(&mut r.omitidos);
     plan.avisos = std::mem::take(&mut r.avisos);
@@ -593,6 +660,7 @@ pub fn planificar_con(
     }
     let mut armador = Armador {
         opciones,
+        de_que: &de_que,
         ocupados: Ocupados::default(),
         grupos: 0,
         primer_nivel: std::mem::take(&mut r.primer_nivel),
@@ -610,9 +678,18 @@ pub fn planificar_con(
     Ok(plan)
 }
 
+/// Adónde va un archivo.
+enum Adonde {
+    /// A ningún lado: ya está donde corresponde.
+    Aca(Motivo),
+    /// A esta carpeta, relativa a la raíz. Si se eligió por la fecha, cuál fue.
+    A(PathBuf, Option<Fecha>),
+}
+
 /// Convierte lo encontrado en movimientos.
 struct Armador<'a> {
     opciones: &'a Opciones,
+    de_que: &'a DeQueEs,
     ocupados: Ocupados,
     grupos: u32,
     primer_nivel: PrimerNivel,
@@ -638,7 +715,10 @@ impl Armador<'_> {
                 continue;
             }
             let d = clasificar(e, self.opciones);
-            let va = primera(&self.subruta(e, &d));
+            let va = match self.adonde(e, &d) {
+                Adonde::A(sub, _) => primera(&sub),
+                Adonde::Aca(_) => None,
+            };
             let libre = va.is_some_and(|v| {
                 let v = casefold(&v);
                 v == casefold(&e.nombre) || !self.primer_nivel.archivos.contains(&v)
@@ -766,7 +846,18 @@ impl Armador<'_> {
         if h.de_otros && d.fijada.is_none() && d.categoria == OTROS {
             return;
         }
-        let mut real = self.con_nombre_real(&self.subruta(principal, &d));
+        let (sub, fecha) = match self.adonde(principal, &d) {
+            Adonde::A(sub, fecha) => (sub, fecha),
+            Adonde::Aca(motivo) => {
+                // Lo que guardó antes el programa en sus carpetas no hace falta contarlo.
+                let suelto = |m: &&Miembro| !h.propia && h.entradas.get(m.indice).is_some();
+                for m in g.miembros.iter().filter(suelto) {
+                    self.omitir(&h.entradas[m.indice], motivo);
+                }
+                return;
+            }
+        };
+        let mut real = self.con_nombre_real(&sub);
         let padre = principal.ruta.parent().unwrap_or(Path::new(""));
         // Un PDF que se llama «PDF» no puede ir adentro de una carpeta con su propio nombre
         // mientras él lo ocupa: va a otra, y así los demás van a la de siempre.
@@ -804,6 +895,7 @@ impl Armador<'_> {
                 categoria: d.categoria.to_string(),
                 huella: e.huella,
                 razon: if i == 0 { d.razon } else { Razon::Acompana },
+                fecha,
                 grupo,
                 es_carpeta: false,
             });
@@ -832,6 +924,7 @@ impl Armador<'_> {
                 categoria: CARPETAS.to_string(),
                 huella: Huella::default(),
                 razon: Razon::Carpeta,
+                fecha: None,
                 grupo: None,
                 es_carpeta: true,
             });
@@ -860,18 +953,30 @@ impl Armador<'_> {
         });
     }
 
-    /// Carpeta de destino, relativa a la raíz.
-    fn subruta(&self, e: &Entrada, d: &Decision) -> PathBuf {
+    fn adonde(&self, e: &Entrada, d: &Decision) -> Adonde {
         if let Some(c) = &d.fijada {
-            return c.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+            let todas = partes(c);
+            // Lo que se elige a mano para un archivo va tal cual.
+            let van = match d.razon {
+                Razon::Regla => self.de_que.sin_repetir(&todas),
+                _ => &todas,
+            };
+            return match van {
+                [] => Adonde::Aca(Motivo::Regla),
+                _ => Adonde::A(van.iter().collect(), None),
+            };
         }
+        let ya_esta = self.de_que.categorias.get(d.categoria);
         let nombre = if self.opciones.simples {
             categorias::simple(d.categoria)
         } else {
             d.categoria
         };
         if self.plan.modo == Modo::Tipo {
-            return PathBuf::from(nombre);
+            return match ya_esta {
+                Some(en) => Adonde::Aca(Motivo::YaEsta(en)),
+                None => Adonde::A(PathBuf::from(nombre), None),
+            };
         }
         let fecha = fecha_para_ordenar(
             &e.ruta,
@@ -881,16 +986,29 @@ impl Armador<'_> {
             self.opciones.fecha_real,
             !e.atributos.en_la_nube,
         );
-        let por_fecha = self.plan.modo == Modo::Fecha;
-        match fecha {
-            Some((anio, mes, _)) if por_fecha => {
-                let nombre = MESES[mes as usize - 1]; // va de 1 a 12
-                Path::new(&format!("{anio:04}")).join(format!("{mes:02}-{nombre}"))
-            }
-            Some((anio, _, _)) => Path::new(nombre).join(format!("{anio:04}")),
-            None if por_fecha => PathBuf::from(SIN_FECHA),
-            None => Path::new(nombre).join(SIN_FECHA),
-        }
+        let sub = match (self.plan.modo, ya_esta) {
+            (Modo::Fecha, _) => por_fecha(fecha, true),
+            (_, Some(_)) => por_fecha(fecha, false),
+            (_, None) => Path::new(nombre).join(por_fecha(fecha, false)),
+        };
+        Adonde::A(sub, fecha)
+    }
+}
+
+/// `2024` o `2024/03-Marzo`.
+fn por_fecha(fecha: Option<Fecha>, con_mes: bool) -> PathBuf {
+    let Some(Fecha { dia, .. }) = fecha else {
+        return PathBuf::from(SIN_FECHA);
+    };
+    let anio = PathBuf::from(format!("{:04}", dia.year()));
+    if con_mes {
+        anio.join(format!(
+            "{:02}-{}",
+            dia.month(),
+            MESES[dia.month0() as usize]
+        ))
+    } else {
+        anio
     }
 }
 
