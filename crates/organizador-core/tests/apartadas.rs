@@ -3,8 +3,9 @@
 
 mod common;
 
+use std::cell::Cell;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use common::*;
@@ -115,6 +116,60 @@ fn la_ultima_se_queda() {
     }
 }
 
+/// Comparar un video lleva su tiempo, y mientras tanto los archivos se siguen usando.
+#[test]
+fn si_cambia_mientras_se_compara_no_se_manda() {
+    for la_apartada in [false, true] {
+        let env = Entorno::nuevo();
+        let c = env.carpeta();
+        let texto = "igual ".repeat(200_000);
+        let otra = c.join("Casa/a.txt");
+        crear(&otra, &texto, None);
+        crear(&c.join("a.txt"), &texto, None);
+        apartar(&c);
+        let v = pendientes().unwrap();
+        let cual = if la_apartada { &v[0].ruta } else { &otra };
+        let veces = Cell::new(0);
+        let detener = || {
+            veces.set(veces.get() + 1);
+            if veces.get() == 5 {
+                // El principio ya se comparó. En Windows, a la otra nadie la puede tocar.
+                let f = fs::File::options().write(true).open(cual);
+                let _ = f.and_then(|mut f| f.write_all(b"OTRA"));
+            }
+            false
+        };
+        let mut s = Seguimiento {
+            avance: &mut |_, _| {},
+            detener: &detener,
+        };
+        let e = mandar(&v, &|r| fs::remove_file(r), &mut s).unwrap();
+        assert!(veces.get() > 5);
+        assert!(v[0].ruta.exists() || leer(&otra) == texto, "{e:?}");
+        if la_apartada {
+            assert_eq!(e.quedaron, [(v[0].ruta.clone(), Porque::Cambio)]);
+        }
+    }
+}
+
+/// Windows puede preguntar algo, y la respuesta puede tardar: la otra no se va mientras tanto.
+#[cfg(windows)]
+#[test]
+fn la_otra_espera_hasta_el_final() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    let otra = crear(&c.join("Casa/a.txt"), "igual", None);
+    crear(&c.join("a.txt"), "igual", None);
+    apartar(&c);
+    let papelera = |r: &Path| {
+        assert!(fs::write(&otra, "otra cosa").is_err() && fs::remove_file(&otra).is_err());
+        fs::remove_file(r)
+    };
+    assert_eq!(enviar_con(&pendientes().unwrap(), &papelera).enviadas, 1);
+    assert_eq!(leer(&otra), "igual");
+    fs::remove_file(&otra).unwrap();
+}
+
 #[test]
 fn si_la_persona_la_toco_no_se_manda() {
     let env = Entorno::nuevo();
@@ -168,7 +223,7 @@ fn si_no_se_puede_se_dice_y_se_puede_cortar() {
     let e = enviar_con(&v[..1], &|_| Err(io::ErrorKind::Unsupported.into()));
     assert_eq!(e.quedaron[0].1, Porque::SinPapelera);
 
-    let hechas = std::cell::Cell::new(0);
+    let hechas = Cell::new(0);
     let mut s = Seguimiento {
         avance: &mut |_, _| {},
         detener: &|| hechas.get() == 1,
