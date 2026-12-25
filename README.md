@@ -15,7 +15,10 @@ Para Windows 10 y 11. Gratis, sin cuenta y sin publicidad.
 [![Última versión](https://img.shields.io/github/v/release/Albeiro999/organizador-archivos?label=versi%C3%B3n&color=ffc531)](https://github.com/Albeiro999/organizador-archivos/releases/latest)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5c6b80)](LICENSE)
 
-<img src="docs/ordenar.gif" alt="Una carpeta con archivos sueltos se ordena: cada cuadradito es un archivo y vuela a su carpeta" width="860">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo-oscuro.gif">
+  <img src="docs/demo-claro.gif" alt="Una carpeta con archivos sueltos se ordena: cada cuadradito es un archivo y vuela a su carpeta" width="860">
+</picture>
 
 </div>
 
