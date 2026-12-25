@@ -15,6 +15,8 @@ pub const OTROS: &str = "Otros";
 pub const COPIAS: &str = "Copias para revisar";
 /// Carpeta donde se juntan, enteras, las carpetas sueltas. No es una categoría.
 pub const CARPETAS: &str = "Carpetas";
+/// Carpeta para lo que no se sabe de cuándo es, al ordenar por fecha. No es una categoría.
+pub const SIN_FECHA: &str = "Sin fecha";
 
 /// Una carpeta de destino y lo que va en ella.
 #[derive(Debug, PartialEq, Eq)]
@@ -33,12 +35,12 @@ pub static CATEGORIAS: &[Categoria] = &[
     Categoria {
         nombre: "Imágenes",
         simple: "Imágenes",
-        extensiones: &[".jpg", ".jpeg", ".jpe", ".jfif", ".jif", ".png", ".apng", ".gif", ".bmp", ".dib", ".tif", ".tiff", ".webp", ".heic", ".heif", ".hif", ".avif", ".svg", ".svgz", ".ico", ".cur", ".icns", ".tga", ".jxl", ".jp2", ".j2k", ".jpf", ".jpx", ".jxr", ".wdp", ".hdr", ".exr", ".qoi", ".pcx", ".ppm", ".pgm", ".pbm", ".wmf", ".emf", ".raw", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw", ".x3f", ".3fr", ".erf", ".kdc", ".mrw", ".rwl", ".iiq", ".mpo", ".pnm", ".insp", ".aae", ".thm", ".dcm"],
+        extensiones: &[".jpg", ".jpeg", ".jpe", ".jfif", ".jif", ".png", ".apng", ".gif", ".bmp", ".dib", ".tif", ".tiff", ".webp", ".heic", ".heif", ".hif", ".avif", ".svg", ".svgz", ".ico", ".cur", ".icns", ".tga", ".jxl", ".jp2", ".j2k", ".jpf", ".jpx", ".jxr", ".wdp", ".hdr", ".exr", ".qoi", ".pcx", ".ppm", ".pgm", ".pbm", ".wmf", ".emf", ".raw", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw", ".x3f", ".3fr", ".erf", ".kdc", ".mrw", ".rwl", ".iiq", ".mpo", ".pnm", ".insp", ".gpr", ".aae", ".thm", ".dcm"],
     },
     Categoria {
         nombre: "Documentos",
         simple: "Documentos",
-        extensiones: &[".doc", ".docx", ".docm", ".dot", ".dotx", ".dotm", ".odt", ".ott", ".fodt", ".rtf", ".txt", ".md", ".markdown", ".rst", ".tex", ".pages", ".wps", ".wpd", ".wri", ".log", ".xps", ".oxps", ".one", ".onepkg", ".onetoc2", ".pub", ".vsd", ".vsdx", ".vsdm", ".vst", ".vstx", ".mpp", ".odg", ".otg", ".odf", ".sxw", ".hwp", ".hwpx", ".abw", ".ps", ".gdoc", ".gdraw", ".gform", ".mht", ".mhtml", ".webarchive", ".maff", ".nfo", ".xmind", ".mmap", ".enex", ".pkpass", ".html", ".htm", ".xhtml", ".xml", ".wbk", ".asd", ".bib", ".ris", ".enw", ".nbib", ".drawio", ".ggb", ".pkt", ".pka", ".apkg"],
+        extensiones: &[".doc", ".docx", ".docm", ".dot", ".dotx", ".dotm", ".odt", ".ott", ".fodt", ".rtf", ".txt", ".md", ".markdown", ".rst", ".tex", ".pages", ".wps", ".wpd", ".wri", ".log", ".xps", ".oxps", ".one", ".onepkg", ".onetoc2", ".pub", ".vsd", ".vsdx", ".vsdm", ".vst", ".vstx", ".mpp", ".odg", ".otg", ".odf", ".sxw", ".hwp", ".hwpx", ".abw", ".ps", ".gdoc", ".gdraw", ".gform", ".mht", ".mhtml", ".webarchive", ".maff", ".nfo", ".xmind", ".mmap", ".enex", ".pkpass", ".html", ".htm", ".xhtml", ".xml", ".wbk", ".asd", ".bib", ".ris", ".enw", ".nbib", ".drawio", ".ggb", ".pkt", ".pka", ".apkg", ".sdoc", ".sdocx", ".goodnotes"],
     },
     Categoria {
         nombre: "Hojas de cálculo",
@@ -58,12 +60,12 @@ pub static CATEGORIAS: &[Categoria] = &[
     Categoria {
         nombre: "Videos",
         simple: "Videos",
-        extensiones: &[".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v", ".webm", ".m4v", ".mpg", ".mpeg", ".mpe", ".m1v", ".m2v", ".3gp", ".3g2", ".ogv", ".ogm", ".mts", ".m2ts", ".m2t", ".vob", ".divx", ".xvid", ".asf", ".rm", ".rmvb", ".mxf", ".qt", ".dv", ".amv", ".dav", ".h264", ".h265", ".hevc", ".y4m", ".wtv", ".trp", ".insv", ".lrv", ".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sbv", ".sup", ".ttml", ".dfxp", ".smi", ".ts", ".3gpp", ".m2p", ".tod", ".ifo", ".bup", ".dvr-ms", ".lrf"],
+        extensiones: &[".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v", ".webm", ".m4v", ".mpg", ".mpeg", ".mpe", ".m1v", ".m2v", ".3gp", ".3g2", ".ogv", ".ogm", ".mts", ".m2ts", ".m2t", ".vob", ".divx", ".xvid", ".asf", ".rm", ".rmvb", ".mxf", ".qt", ".dv", ".amv", ".dav", ".h264", ".h265", ".hevc", ".y4m", ".wtv", ".trp", ".insv", ".lrv", ".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sbv", ".sup", ".ttml", ".dfxp", ".smi", ".ts", ".3gpp", ".m2p", ".tod", ".ifo", ".bup", ".dvr-ms", ".lrf", ".swf"],
     },
     Categoria {
         nombre: "Música",
         simple: "Música",
-        extensiones: &[".mp3", ".wav", ".flac", ".aac", ".ogg", ".oga", ".m4a", ".m4b", ".m4p", ".m4r", ".wma", ".opus", ".aiff", ".aif", ".aifc", ".mid", ".midi", ".amr", ".ape", ".mka", ".alac", ".wv", ".tta", ".tak", ".dsf", ".ac3", ".eac3", ".dts", ".mp2", ".mpc", ".spx", ".caf", ".voc", ".aax", ".kar", ".sf2", ".sf3", ".m3u", ".m3u8", ".pls", ".wpl", ".xspf", ".lrc", ".3ga", ".awb", ".ra", ".ram", ".cdg", ".kfn", ".gp", ".gp3", ".gp4", ".gp5", ".gp7", ".ptb", ".mscz", ".mscx", ".musicxml", ".mxl", ".sib", ".musx"],
+        extensiones: &[".mp3", ".wav", ".flac", ".aac", ".ogg", ".oga", ".m4a", ".m4b", ".m4p", ".m4r", ".wma", ".opus", ".aiff", ".aif", ".aifc", ".mid", ".midi", ".amr", ".ape", ".mka", ".alac", ".wv", ".tta", ".tak", ".dsf", ".ac3", ".eac3", ".dts", ".mp2", ".mpc", ".spx", ".caf", ".voc", ".aax", ".kar", ".sf2", ".sf3", ".m3u", ".m3u8", ".pls", ".wpl", ".xspf", ".lrc", ".3ga", ".awb", ".ra", ".ram", ".cdg", ".kfn", ".gp", ".gp3", ".gp4", ".gp5", ".gp7", ".gtp", ".ptb", ".mscz", ".mscx", ".musicxml", ".mxl", ".sib", ".musx"],
     },
     Categoria {
         nombre: "Comprimidos",
@@ -73,7 +75,7 @@ pub static CATEGORIAS: &[Categoria] = &[
     Categoria {
         nombre: "Programas e instaladores",
         simple: "Programas",
-        extensiones: &[".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller", ".msu", ".msp", ".dmg", ".pkg", ".deb", ".rpm", ".apk", ".apkm", ".apks", ".xapk", ".aab", ".ipa", ".appimage", ".iso", ".img", ".nrg", ".mds", ".ccd", ".cue", ".toast", ".wim", ".esd", ".vhd", ".vhdx", ".vmdk", ".vdi", ".qcow2", ".ova", ".ovf", ".vbox", ".vmx", ".run", ".snap", ".flatpak", ".flatpakref", ".jar", ".jnlp", ".crx", ".xpi", ".vsix", ".scr", ".obb", ".ipsw", ".air", ".vbox-extpack"],
+        extensiones: &[".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller", ".msu", ".msp", ".dmg", ".pkg", ".deb", ".rpm", ".apk", ".apkm", ".apks", ".xapk", ".aab", ".ipa", ".appimage", ".iso", ".img", ".nrg", ".mds", ".ccd", ".cue", ".toast", ".wim", ".esd", ".vhd", ".vhdx", ".vmdk", ".vdi", ".qcow2", ".ova", ".ovf", ".vbox", ".vmx", ".run", ".snap", ".flatpak", ".flatpakref", ".jar", ".jnlp", ".crx", ".xpi", ".vsix", ".scr", ".obb", ".ipsw", ".air", ".vbox-extpack", ".themepack", ".deskthemepack"],
     },
     Categoria {
         nombre: "Código",

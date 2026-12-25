@@ -27,13 +27,15 @@ pub enum Fuente {
     Nombre,
     /// Última modificación del archivo.
     Modificacion,
+    /// Cuándo llegó a esta computadora: la de modificación no servía.
+    Creacion,
 }
 
 /// Año y mes que corresponden a un archivo, y de dónde salieron.
 ///
 /// Con `real`, para imágenes y videos se prefiere la fecha de la cámara y después la del
 /// nombre. `leer` indica si se puede abrir el archivo (no, si está solo en la nube).
-/// `None` si el sistema informa una fecha imposible.
+/// `None` si no hay ninguna que se pueda creer.
 pub fn fecha_para_ordenar(
     ruta: &Path,
     nombre: &str,
@@ -42,7 +44,6 @@ pub fn fecha_para_ordenar(
     real: bool,
     leer: bool,
 ) -> Option<(i32, u32, Fuente)> {
-    let modificacion = local(mtime);
     if real && matches!(categoria, "Imágenes" | "Videos") {
         if leer {
             if let Some(f) = de_camara(ruta) {
@@ -53,7 +54,22 @@ pub fn fecha_para_ordenar(
             return Some((f.year(), f.month(), Fuente::Nombre));
         }
     }
-    modificacion.map(|f| (f.year(), f.month(), Fuente::Modificacion))
+    if let Some(f) = local(mtime).filter(|f| posible(*f)) {
+        return Some((f.year(), f.month(), Fuente::Modificacion));
+    }
+    // No se abre: alcanza con preguntarle al sistema, y casi nunca hace falta.
+    let creado = std::fs::symlink_metadata(ruta).and_then(|m| m.created());
+    let f = local(creado.ok()?).filter(|f| posible(*f))?;
+    Some((f.year(), f.month(), Fuente::Creacion))
+}
+
+/// Si el archivo puede ser de ese día. Lo que sale de un `.zip` que no guardó las fechas queda
+/// con la de 1980, donde empieza su calendario, y lo que se copió de un equipo con la hora mal
+/// puede ser del futuro.
+fn posible(f: NaiveDate) -> bool {
+    let manana = Local::now().date_naive().succ_opt();
+    let principio = NaiveDate::from_ymd_opt(1980, 1, 1);
+    principio.is_some_and(|p| f > p) && manana.is_some_and(|m| f <= m)
 }
 
 /// Convierte a hora local sin entrar en pánico ante fechas que no se pueden representar.
@@ -350,6 +366,7 @@ pub fn del_nombre(nombre: &str) -> Option<NaiveDate> {
 mod tests {
     use super::*;
     use crate::lector::Enorme;
+    use chrono::TimeZone;
 
     const SACADA: u16 = 0x9003;
     const DIGITALIZADA: u16 = 0x9004;
@@ -792,5 +809,38 @@ mod tests {
         assert_eq!(f("Imágenes", true), (2020, 1, Fuente::Nombre));
         assert_eq!(f("Imágenes", false).0, 2023);
         assert_eq!(f("PDF", true).0, 2023);
+    }
+
+    #[test]
+    fn fechas_de_modificacion_que_no_se_pueden_creer() {
+        let d = tempfile::tempdir().unwrap();
+        let ruta = d.path().join("a.pdf");
+        std::fs::write(&ruta, "x").unwrap();
+        let creado = std::fs::metadata(&ruta).unwrap().created().ok();
+        let hoy = Local::now().date_naive();
+        let dia = |a, m, d| {
+            let t = Local.with_ymd_and_hms(a, m, d, 12, 0, 0).unwrap();
+            SystemTime::from(t)
+        };
+        let f = |ruta: &Path, t| fecha_para_ordenar(ruta, "a.pdf", "PDF", t, true, true);
+        let no_esta = d.path().join("no está");
+        for t in [
+            dia(1980, 1, 1),
+            dia(1975, 6, 1),
+            dia(1601, 1, 1),
+            dia(hoy.year() + 1, 6, 1),
+            SystemTime::UNIX_EPOCH,
+        ] {
+            assert_eq!(f(&no_esta, t), None);
+            // No todos los sistemas de archivos guardan la de creación.
+            let esperada = creado.map(|_| (hoy.year(), hoy.month(), Fuente::Creacion));
+            assert_eq!(f(&ruta, t), esperada);
+            // Si está en el nombre de una foto, vale la del nombre.
+            let foto = fecha_para_ordenar(&ruta, "IMG-20200115.jpg", "Imágenes", t, true, true);
+            assert_eq!(foto, Some((2020, 1, Fuente::Nombre)));
+        }
+        for t in [dia(1980, 1, 2), dia(1998, 5, 3), SystemTime::now()] {
+            assert_eq!(f(&no_esta, t).unwrap().2, Fuente::Modificacion);
+        }
     }
 }

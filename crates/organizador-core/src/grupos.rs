@@ -141,7 +141,7 @@ impl Clase {
             "nfo" => Nfo,
             "cr2" | "cr3" | "crw" | "nef" | "nrw" | "arw" | "sr2" | "srf" | "dng" | "orf"
             | "rw2" | "raf" | "pef" | "srw" | "x3f" | "3fr" | "erf" | "kdc" | "mrw" | "rwl"
-            | "iiq" => Cruda,
+            | "iiq" | "gpr" => Cruda,
             "heic" | "heif" | "hif" => Heic,
             "jpg" | "jpeg" => Jpg,
             "png" | "webp" | "tif" | "tiff" => Imagen,

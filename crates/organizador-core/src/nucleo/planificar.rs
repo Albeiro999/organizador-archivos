@@ -13,7 +13,7 @@ use super::{
     a_texto, norm, strerror, validar_carpeta, Entrada, Huella, Modo, Movimiento, Omitido, Opciones,
     Plan, Razon, Reacomodar, MESES,
 };
-use crate::categorias::{self, CARPETAS, COPIAS, OTROS};
+use crate::categorias::{self, CARPETAS, COPIAS, OTROS, SIN_FECHA};
 use crate::clasificar::{clasificar, Decision};
 use crate::error::{Error, Resultado};
 use crate::fechas::fecha_para_ordenar;
@@ -399,7 +399,11 @@ impl Recolector<'_> {
             sub.sort_by_key(|e| e.file_name());
             for s in sub {
                 let n = s.file_name().to_string_lossy().into_owned();
-                let propia = if es_fecha { es_mes(&n) } else { es_anio(&n) };
+                let propia = if es_fecha {
+                    es_mes(&n)
+                } else {
+                    es_anio(&n) || casefold(&n) == casefold(SIN_FECHA)
+                };
                 if propia && s.file_type().is_ok_and(|t| t.is_dir()) {
                     self.visitar_propia(&s.path(), 2, de_otros && !todo);
                 }
@@ -474,7 +478,7 @@ fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
     categorias::nombres_de_categorias()
         .into_iter()
         .chain(categorias::nombres_simples())
-        .chain([COPIAS, CARPETAS])
+        .chain([COPIAS, CARPETAS, SIN_FECHA])
         .chain(propias)
         .map(casefold)
         .collect()
@@ -612,7 +616,7 @@ impl Armador<'_> {
                 continue;
             }
             let d = clasificar(e, self.opciones);
-            let va = self.subruta(e, &d).and_then(|s| primera(&s));
+            let va = primera(&self.subruta(e, &d));
             let libre = va.is_some_and(|v| {
                 let v = casefold(&v);
                 v == casefold(&e.nombre) || !self.primer_nivel.archivos.contains(&v)
@@ -720,16 +724,7 @@ impl Armador<'_> {
         if h.de_otros && d.fijada.is_none() && d.categoria == OTROS {
             return;
         }
-        let Some(sub) = self.subruta(principal, &d) else {
-            for m in &g.miembros {
-                let ruta = h.entradas[m.indice].ruta.display();
-                self.plan.avisos.push(format!(
-                    "Se dejó '{ruta}' en su lugar: tiene una fecha imposible."
-                ));
-            }
-            return;
-        };
-        let mut real = self.con_nombre_real(&sub);
+        let mut real = self.con_nombre_real(&self.subruta(principal, &d));
         let padre = principal.ruta.parent().unwrap_or(Path::new(""));
         // Un PDF que se llama «PDF» no puede ir adentro de una carpeta con su propio nombre
         // mientras él lo ocupa: va a otra, y así los demás van a la de siempre.
@@ -824,9 +819,9 @@ impl Armador<'_> {
     }
 
     /// Carpeta de destino, relativa a la raíz.
-    fn subruta(&self, e: &Entrada, d: &Decision) -> Option<PathBuf> {
+    fn subruta(&self, e: &Entrada, d: &Decision) -> PathBuf {
         if let Some(c) = &d.fijada {
-            return Some(c.split(['/', '\\']).filter(|p| !p.is_empty()).collect());
+            return c.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
         }
         let nombre = if self.opciones.simples {
             categorias::simple(d.categoria)
@@ -834,22 +829,26 @@ impl Armador<'_> {
             d.categoria
         };
         if self.plan.modo == Modo::Tipo {
-            return Some(PathBuf::from(nombre));
+            return PathBuf::from(nombre);
         }
-        let (anio, mes, _) = fecha_para_ordenar(
+        let fecha = fecha_para_ordenar(
             &e.ruta,
             &e.nombre,
             d.categoria,
             e.mtime,
             self.opciones.fecha_real,
             !e.atributos.en_la_nube,
-        )?;
-        Some(if self.plan.modo == Modo::Fecha {
-            Path::new(&format!("{anio:04}"))
-                .join(format!("{mes:02}-{}", MESES.get(mes as usize - 1)?))
-        } else {
-            Path::new(nombre).join(format!("{anio:04}"))
-        })
+        );
+        let por_fecha = self.plan.modo == Modo::Fecha;
+        match fecha {
+            Some((anio, mes, _)) if por_fecha => {
+                let nombre = MESES[mes as usize - 1]; // va de 1 a 12
+                Path::new(&format!("{anio:04}")).join(format!("{mes:02}-{nombre}"))
+            }
+            Some((anio, _, _)) => Path::new(nombre).join(format!("{anio:04}")),
+            None if por_fecha => PathBuf::from(SIN_FECHA),
+            None => Path::new(nombre).join(SIN_FECHA),
+        }
     }
 }
 
