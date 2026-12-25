@@ -1,106 +1,48 @@
 name: Diagnóstico en Windows
 
-# Corre la versión publicada en un Windows real y deja evidencia (rama v2).
+# Compila la rama v2 y la abre en un Windows real para ver cómo queda.
 on:
   push:
     branches: [v2]
-    paths: [".github/workflows/diagnostico-windows.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  v1:
+  ventana:
     runs-on: windows-latest
     steps:
-      - name: Equipo
-        shell: pwsh
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version | Format-List
-          Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution | Format-List
-          foreach ($p in 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe','C:\Program Files\Inno Setup 6\ISCC.exe','C:\Program Files (x86)\Inno Setup 7\ISCC.exe','C:\Program Files (x86)\NSIS\makensis.exe') { "$p -> $(Test-Path $p)" }
-          Get-ChildItem 'C:\Program Files (x86)\Inno Setup 6\Languages' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-          (Get-Command iscc -ErrorAction SilentlyContinue).Source
-          Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-          "culture=$((Get-Culture).Name) admin=$(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))"
-      - name: Descargar la versión publicada
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir C:\diag | Out-Null
-          gh release download v1.0.0 --repo ${{ github.repository }} --dir C:\diag
-          Get-ChildItem C:\diag | Format-Table Name, Length
-      - name: Archivos típicos de Windows
-        shell: pwsh
-        run: |
-          $env:ORGANIZADOR_HOME = 'C:\diag\home'
-          $d = 'C:\diag\Descargas'
-          mkdir $d | Out-Null
-          Set-Content $d\desktop.ini "[.ShellClassInfo]`r`nLocalizedResourceName=@%SystemRoot%\system32\shell32.dll,-21798"
-          (Get-Item $d\desktop.ini -Force).Attributes = 'Hidden,System'
-          Set-Content $d\Thumbs.db 'x'; (Get-Item $d\Thumbs.db -Force).Attributes = 'Hidden,System'
-          Set-Content $d\oculto.txt 'x'; (Get-Item $d\oculto.txt -Force).Attributes = 'Hidden'
-          $w = New-Object -ComObject WScript.Shell
-          $s = $w.CreateShortcut("$d\Juego.lnk"); $s.TargetPath = 'C:\Windows\notepad.exe'; $s.Save()
-          Set-Content $d\Sitio.url "[InternetShortcut]`r`nURL=https://example.com"
-          Set-Content $d\pelicula.mkv.crdownload 'a medio bajar'
-          Set-Content $d\foto.jpg 'x'; Set-Content $d\informe.pdf 'x'
-          Copy-Item C:\diag\ordenar.exe $d\ordenar.exe
-          "--- vista previa (sin incluir ocultos)"
-          & C:\diag\ordenar.exe $d
-          "--- como si el programa estuviera dentro de la carpeta que ordena"
-          & $d\ordenar.exe $d | Select-String ordenar.exe
-      - name: Archivo abierto en otro programa
-        shell: pwsh
-        run: |
-          $env:ORGANIZADOR_HOME = 'C:\diag\home2'
-          $d = 'C:\diag\Abiertos'; mkdir $d | Out-Null
-          Set-Content $d\planilla.xlsx 'contenido'
-          Set-Content $d\libre.pdf 'x'
-          # Excel y Word abren así: permiten leer pero no mover ni borrar.
-          $f = [IO.File]::Open("$d\planilla.xlsx", 'Open', 'Read', 'Read')
-          & C:\diag\ordenar.exe $d --aplicar
-          "codigo=$LASTEXITCODE"
-          $f.Close()
-          Get-ChildItem $d -Recurse -File | ForEach-Object { $_.FullName }
-          exit 0
-      - name: Matar el programa a la mitad
-        shell: pwsh
-        run: |
-          $env:ORGANIZADOR_HOME = 'C:\diag\home3'
-          $d = 'C:\diag\Muchos'; mkdir $d | Out-Null
-          1..20000 | ForEach-Object { [IO.File]::WriteAllText("$d\f$_.jpg", 'x') }
-          $p = Start-Process C:\diag\ordenar.exe -ArgumentList $d,'--aplicar' -PassThru -WindowStyle Hidden
-          while (-not (Test-Path "$d\Imágenes") -and -not $p.HasExited) { Start-Sleep -Milliseconds 5 }
-          Start-Sleep -Milliseconds 400
-          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "matado a la mitad" } else { "termino antes" }
-          "quedaron sueltos: $((Get-ChildItem $d -File).Count)  movidos: $((Get-ChildItem $d\Imágenes -File).Count)"
-          "historial:"; & C:\diag\ordenar.exe historial
-          "deshacer:"; & C:\diag\ordenar.exe deshacer
-          exit 0
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p organizador-gui -p ordenar
       - name: Abrir la ventana
         shell: pwsh
         run: |
-          $env:ORGANIZADOR_HOME = 'C:\diag\home4'
-          $p = Start-Process C:\diag\Organizador.exe -ArgumentList 'C:\diag\Descargas' -PassThru -RedirectStandardError C:\diag\stderr.txt
-          Start-Sleep -Seconds 10
-          $p.Refresh()
-          "sigue abierto: $(-not $p.HasExited)  codigo: $($p.ExitCode)  titulo: '$($p.MainWindowTitle)'"
-          Get-Content C:\diag\stderr.txt -ErrorAction SilentlyContinue | Select-Object -First 30
+          $env:ORGANIZADOR_HOME = 'C:\diag\home'
+          $d = 'C:\diag\Descargas'; mkdir $d -Force | Out-Null; mkdir C:\diag\capturas -Force | Out-Null
+          foreach ($n in 'foto.jpg','informe.pdf','cancion.mp3','video.mp4','planilla.xlsx','notas.txt','instalador.exe','fotos.zip') { Set-Content "$d\$n" 'x' }
+          "tamano: $((Get-Item target\release\organizador.exe).Length)"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($i)
-          $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $i.Size)
-          mkdir C:\diag\capturas -Force | Out-Null
-          $i.Save('C:\diag\capturas\v1.png')
-          "pantalla: $($b.Width)x$($b.Height)"
-          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+          foreach ($modo in '', 'gl') {
+            $env:ORGANIZADOR_GRAFICOS = $modo
+            $p = Start-Process target\release\organizador.exe -ArgumentList $d -PassThru -RedirectStandardError "C:\diag\stderr$modo.txt"
+            Start-Sleep -Seconds 8
+            $p.Refresh()
+            "modo='$modo' abierto=$(-not $p.HasExited) titulo='$($p.MainWindowTitle)' memoria=$([math]::Round($p.WorkingSet64/1MB)) MB cpu=$($p.CPU)"
+            $c0 = $p.CPU; Start-Sleep 5; $p.Refresh(); "cpu en reposo (5 s): $([math]::Round($p.CPU - $c0, 3)) s"
+            Get-Content "C:\diag\stderr$modo.txt" -ErrorAction SilentlyContinue | Select-Object -First 30
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Left, $b.Top, 0, 0, $i.Size)
+            $i.Save("C:\diag\capturas\ventana$modo.png")
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capturas-v1
+          name: capturas
           path: C:\diag\capturas

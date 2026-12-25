@@ -60,21 +60,63 @@ fn tamano_inicial() -> egui::Vec2 {
         .unwrap_or(egui::vec2(1100.0, 720.0))
 }
 
-fn main() -> eframe::Result {
+/// Renderizadores a probar, en orden.
+fn renderizadores() -> Vec<eframe::Renderer> {
+    let pedido = std::env::var("ORGANIZADOR_GRAFICOS").unwrap_or_default();
+    #[cfg(any(windows, target_os = "macos"))]
+    let todos = vec![eframe::Renderer::Wgpu, eframe::Renderer::Glow];
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let todos = vec![eframe::Renderer::Glow];
+    match pedido.as_str() {
+        "gl" => vec![eframe::Renderer::Glow],
+        _ => todos,
+    }
+}
+
+fn main() {
     let carpetas: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let opciones = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Organizador de archivos")
-            .with_app_id("organizador")
-            .with_inner_size(tamano_inicial())
-            .with_min_inner_size([860.0, 580.0])
-            .with_icon(icono_ventana())
-            .with_drag_and_drop(true),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "Organizador de archivos",
-        opciones,
-        Box::new(move |cc| Ok(Box::new(App::nueva(cc, carpetas)))),
-    )
+    let mut errores = Vec::new();
+    for renderer in renderizadores() {
+        let inicio = std::time::Instant::now();
+        let carpetas = carpetas.clone();
+        let opciones = eframe::NativeOptions {
+            renderer,
+            viewport: egui::ViewportBuilder::default()
+                .with_title("Organizador de archivos")
+                .with_app_id("organizador")
+                .with_inner_size(tamano_inicial())
+                .with_min_inner_size([860.0, 580.0])
+                .with_icon(icono_ventana())
+                .with_drag_and_drop(true),
+            ..Default::default()
+        };
+        let r = eframe::run_native(
+            "Organizador de archivos",
+            opciones,
+            Box::new(move |cc| {
+                eprintln!("ventana lista con {renderer} en {:?}", inicio.elapsed());
+                #[cfg(any(windows, target_os = "macos"))]
+                if let Some(w) = &cc.wgpu_render_state {
+                    eprintln!("adaptador: {:?}", w.adapter.get_info());
+                }
+                Ok(Box::new(App::nueva(cc, carpetas)))
+            }),
+        );
+        match r {
+            Ok(()) => return,
+            Err(e) => {
+                eprintln!("{renderer}: {e}");
+                errores.push(format!("{renderer}: {e}"));
+            }
+        }
+    }
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Organizador de archivos")
+        .set_description(format!(
+            "No se pudo abrir la ventana en este equipo.\n\n{}",
+            errores.join("\n")
+        ))
+        .show();
+    std::process::exit(1);
 }

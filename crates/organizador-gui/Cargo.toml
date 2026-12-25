@@ -12,11 +12,25 @@ path = "src/main.rs"
 
 [dependencies]
 dirs = "7.0.0"
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 organizador-core = { path = "../organizador-core" }
 rfd = "0.18.0"
 serde.workspace = true
 serde_json.workspace = true
+
+# Windows y macOS dibujan con DirectX 12 / Metal; si eso falla se usa OpenGL.
+# DirectX 12 trae un renderizador por software (WARP), así que abre incluso en
+# equipos sin placa de video, máquinas virtuales y escritorio remoto.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "glow", "default_fonts", "accesskit"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "x11", "wayland"] }
 
 [dev-dependencies]
 tempfile.workspace = true
