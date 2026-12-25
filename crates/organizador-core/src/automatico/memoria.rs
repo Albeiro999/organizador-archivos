@@ -517,3 +517,87 @@ fn del_historial(raiz: &Path) -> Vec<Guardado> {
     v.drain(..sobran);
     v
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nucleo::{Modo, Razon};
+
+    /// Un plan con esos archivos, su tamaño y su grupo.
+    fn plan(raiz: &Path, v: &[(&str, u64, Option<u32>)]) -> Plan {
+        let mut plan = Plan::nuevo(raiz.to_path_buf(), Modo::Tipo, false);
+        plan.movimientos = v
+            .iter()
+            .map(|(n, tamano, grupo)| Movimiento {
+                origen: raiz.join(n),
+                destino: raiz.join("Videos").join(n),
+                categoria: "Videos".into(),
+                huella: Huella {
+                    tamano: *tamano,
+                    mtime_ms: 1,
+                },
+                razon: Razon::default(),
+                grupo: *grupo,
+                es_carpeta: false,
+            })
+            .collect();
+        plan
+    }
+
+    #[test]
+    fn los_grupos_se_esperan() {
+        let t = tempfile::tempdir().unwrap();
+        let raiz = t.path();
+        let mut r = Recuerdo {
+            raiz: raiz.to_path_buf(),
+            ..Recuerdo::default()
+        };
+        let listos = |r: &Recuerdo, p: &Plan, hora| {
+            let mut v: Vec<String> = r
+                .listos(p, hora, 100)
+                .keys()
+                .map(|x| nombre(x).to_string())
+                .collect();
+            v.sort();
+            v
+        };
+        let g = Some(1);
+        r.poner_al_dia(&plan(raiz, &[("a.mkv", 1, g), ("solo.mkv", 1, None)]), 0);
+        // Los subtítulos llegan después: la película los espera.
+        let p = plan(
+            raiz,
+            &[("a.mkv", 1, g), ("a.srt", 1, g), ("solo.mkv", 1, None)],
+        );
+        r.poner_al_dia(&p, 60);
+        assert_eq!(listos(&r, &p, 100), ["solo.mkv"]);
+        assert_eq!(listos(&r, &p, 160), ["a.mkv", "a.srt", "solo.mkv"]);
+        // Si cambia uno, esperan todos; si uno no se pudo mover, también.
+        let p = plan(raiz, &[("a.mkv", 1, g), ("a.srt", 2, g)]);
+        r.poner_al_dia(&p, 160);
+        assert!(listos(&r, &p, 200).is_empty());
+        assert_eq!(listos(&r, &p, 260).len(), 2);
+        r.postergar(&raiz.join("a.srt"), 260);
+        assert!(listos(&r, &p, 300).is_empty());
+        assert_eq!(listos(&r, &p, 260 + REINTENTO).len(), 2);
+        // Si la persona devolvió uno, el otro se queda con él.
+        r.vistos.get_mut("a.srt").unwrap().respetar = true;
+        assert!(listos(&r, &p, 1_000_000).is_empty());
+    }
+
+    #[test]
+    fn cada_vez_se_reintenta_mas_espaciado() {
+        let t = tempfile::tempdir().unwrap();
+        let mut r = Recuerdo {
+            raiz: t.path().to_path_buf(),
+            ..Recuerdo::default()
+        };
+        r.poner_al_dia(&plan(t.path(), &[("a.mkv", 1, None)]), 0);
+        let mut esperas = Vec::new();
+        for _ in 0..100 {
+            r.postergar(&t.path().join("a.mkv"), 0);
+            esperas.push(r.vistos["a.mkv"].no_antes);
+        }
+        assert_eq!(esperas[..3], [REINTENTO, 2 * REINTENTO, 4 * REINTENTO]);
+        assert_eq!(esperas[99], REINTENTO_MAXIMO);
+    }
+}

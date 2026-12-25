@@ -240,6 +240,7 @@ fn programas_y_proyectos_se_dejan_enteros() {
         "Juego/datos/a.png",
         "Juego/datos/b.png",
         "web/package.json",
+        "web/index.js",
         "web/logo.png",
         "Fotos/logo.png",
         // Sueltos en la carpeta elegida, un instalador y una pieza no son un programa.
