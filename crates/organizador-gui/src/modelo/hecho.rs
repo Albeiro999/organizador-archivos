@@ -1,7 +1,5 @@
 //! Qué pasó al ordenar o al volver atrás, listo para contarlo.
 
-use std::path::PathBuf;
-
 use organizador_core::categorias::{self, categoria_de, CARPETAS, OTROS};
 use organizador_core::controlador::{Aplicacion, Devolucion};
 use organizador_core::historial::{Corte, Encontrado, Registro};
@@ -253,8 +251,6 @@ pub struct Vuelta {
     pub ocupados: usize,
     /// Operaciones en las que quedó algo por devolver.
     pub pendientes: Vec<String>,
-    /// Carpetas que cambiaron.
-    pub raices: Vec<PathBuf>,
 }
 
 impl Vuelta {

@@ -14,6 +14,10 @@ pub mod operacion;
 pub mod pestana;
 
 #[cfg(test)]
+pub(crate) mod mono;
+#[cfg(test)]
+mod mono_ventana;
+#[cfg(test)]
 pub(crate) mod pruebas;
 
 use std::path::{Path, PathBuf};
@@ -23,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use organizador_core::automatico::{Configuracion, Vigilada, Vigilante};
-use organizador_core::controlador::{self, Aplicacion, Devolucion};
+use organizador_core::controlador::{self, Aplicacion};
 use organizador_core::duplicados;
 use organizador_core::historial::{self as core_historial, Encontrado, Indice, TipoOperacion};
 use organizador_core::lugares::{self, Lugar};
@@ -35,10 +39,10 @@ use organizador_core::reglas::{problema_de_carpeta, Accion as AccionDeRegla, Reg
 use organizador_core::textos::{archivos_y_carpetas, miles};
 use organizador_core::{Error, Resultado};
 
-use crate::ajustes::{Ajustes, Lectura, Preferencias};
+use crate::ajustes::{self, Ajustes, Lectura, Preferencias};
 use crate::pedidos::Pedido;
 use crate::sistema::{Arranque, Sistema};
-use crate::trabajos::{Despertar, Fila, Trabajos};
+use crate::trabajos::{soltar, Despertar, Fila, Trabajos};
 use crate::vista::Vista;
 
 use automatico::Automatico;
@@ -170,8 +174,16 @@ pub struct Modelo {
     ahora: Instant,
     proximo_id: u64,
     guardar_a: Option<Instant>,
+    /// Los ajustes que hay en el disco no se pudieron leer: no se escribe encima.
+    sin_leer: bool,
+    /// No se pudieron guardar los ajustes: se vuelve a probar al cerrar.
+    sin_guardar: Arc<AtomicBool>,
     contando: bool,
+    /// Cambió algo mientras se contaba: hay que contar otra vez.
+    contar_otra_vez: bool,
     contadas: Option<Instant>,
+    /// Cuándo volver a mirar todo, si lo que se ve puede haber quedado viejo.
+    mirar_a: Option<Instant>,
     revisar_automatico_a: Option<Instant>,
     preparando_deshacer: bool,
     cierre: Cierre,
@@ -219,8 +231,12 @@ impl Modelo {
             ahora: Instant::now(),
             proximo_id: 0,
             guardar_a: lectura.primera_vez.then(Instant::now),
+            sin_leer: lectura.sin_leer.is_some(),
+            sin_guardar: Arc::default(),
             contando: false,
+            contar_otra_vez: false,
             contadas: None,
+            mirar_a: None,
             revisar_automatico_a: None,
             preparando_deshacer: false,
             cierre: Cierre::No,
@@ -235,6 +251,19 @@ impl Modelo {
                     "Los anteriores quedaron guardados en {}.",
                     aparte.display()
                 )],
+                Vec::new(),
+            );
+        }
+        if let Some(e) = lectura.sin_leer {
+            m.avisar(
+                Tono::Aviso,
+                "Ahora no se pueden leer tus ajustes ni tus reglas.",
+                vec![
+                    format!("Los tiene otro programa o no hay permiso: {e}."),
+                    "Siguen guardados. Cerrá el programa y volvé a abrirlo: mientras tanto, lo \
+                     que cambies en Ajustes no se guarda."
+                        .into(),
+                ],
                 Vec::new(),
             );
         }
@@ -330,6 +359,7 @@ impl Modelo {
         self.ajustes
             .version_nueva
             .as_deref()
+            .filter(|_| self.ajustes.avisar_versiones)
             .filter(|v| novedades::es_mas_nueva(v, env!("CARGO_PKG_VERSION")))
     }
     /// Para entregarle algo desde otro hilo (por ejemplo, la carpeta que se eligió).
@@ -358,6 +388,10 @@ impl Modelo {
             self.revisar_automatico_a = None;
             self.leer_automatico();
         }
+        if self.mirar_a.is_some_and(|t| t <= ahora) {
+            self.mirar_a = None;
+            self.al_volver();
+        }
         self.carteles.retain(|c| c.hasta.is_none_or(|h| h > ahora));
 
         // Lo que espera lugar para analizarse arranca cuando termina otro.
@@ -368,6 +402,7 @@ impl Modelo {
             .chain(self.guardar_a)
             .chain(self.historial.buscar_a)
             .chain(self.revisar_automatico_a)
+            .chain(self.mirar_a)
             .chain(self.carteles.iter().filter_map(|c| c.hasta))
             .map(|h| h.saturating_duration_since(ahora));
         // Lo que muestra un avance se redibuja seguido.
@@ -424,7 +459,9 @@ impl Modelo {
                 self.leer_historial();
             }
             Seccion::Copias => {
-                if matches!(self.copias.etapa, Etapa::Elegir) {
+                if self.copias.vencida {
+                    self.buscar_copias();
+                } else if matches!(self.copias.etapa, Etapa::Elegir) {
                     self.copias.donde = self.donde_buscar();
                 }
                 self.leer_apartadas();
@@ -448,14 +485,25 @@ impl Modelo {
         if self.operacion.is_some() {
             return;
         }
+        // Lo que se acaba de mirar, o se está mirando, puede no tener lo último: se vuelve a
+        // mirar en un rato en vez de hacerlo dos veces seguidas.
+        let ahora = self.ahora;
+        let reciente = |t: Instant| ahora.saturating_duration_since(t) < RECIENTE;
+        let mut falta = self.contando || self.contadas.is_some_and(reciente);
+        falta &= self.seccion == Seccion::Ordenar && self.actual.is_none();
         for i in 0..self.pestanas.len() {
             let p = &self.pestanas[i];
-            let viejo = p
-                .termino
-                .is_some_and(|t| self.ahora.saturating_duration_since(t) >= RECIENTE);
-            if viejo && !p.analizando() && p.pendiente.is_none() {
+            if p.pendiente.is_some() {
+                continue;
+            }
+            if p.analizando() || p.termino.is_some_and(reciente) {
+                falta = true;
+            } else {
                 self.analizar(i);
             }
+        }
+        if falta {
+            self.mirar_a = Some(self.ahora + RECIENTE);
         }
         match self.seccion {
             Seccion::Ordenar if self.actual.is_none() => self.contar_conocidas(),
@@ -630,7 +678,10 @@ impl Modelo {
         let orden = self.actual.into_iter().chain(0..self.pestanas.len());
         for i in orden.collect::<Vec<_>>() {
             let toca = self.pestanas[i].pendiente.is_some_and(|t| t <= self.ahora);
-            if toca && (libres > 0 || self.pestanas[i].analizando()) {
+            // La que se está mirando no espera a nadie: las otras pueden ser de un disco de red
+            // que no contesta.
+            let ya = self.actual == Some(i) || self.pestanas[i].analizando();
+            if toca && (libres > 0 || ya) {
                 libres = libres.saturating_sub(1);
                 self.analizar(i);
             }
@@ -650,6 +701,7 @@ impl Modelo {
         let p = &mut self.pestanas[i];
         let version = p.por_analizar(self.ahora);
         let (cancelar, vistos) = (p.cancelar.clone(), p.vistos.clone());
+        let anterior = p.vista().cloned();
         self.lanzar(
             "analizar",
             move || {
@@ -664,7 +716,7 @@ impl Modelo {
                 };
                 // Si falló porque la carpeta no está, no es culpa de la carpeta.
                 let esta = r.is_ok() || nucleo::raiz_disponible(&ruta);
-                (r.map(|p| Arc::new(Vista::nueva(p))), mejorables, esta)
+                (r.map(|p| Vista::renovar(p, anterior)), mejorables, esta)
             },
             move |m, r| m.llego_analisis(id, version, r),
         );
@@ -788,21 +840,26 @@ impl Modelo {
         }
         self.contando = true;
         let trabajo: Vec<_> = self
-            .conocidas
+            .lugares
             .iter()
-            .map(|c| {
-                let p = self.ajustes.preferencias_de(&c.lugar.ruta);
-                (c.lugar.ruta.clone(), p.modo, self.opciones(&p))
+            .map(|l| {
+                let p = self.ajustes.preferencias_de(&l.ruta);
+                let conocida = self.conocidas.iter().find(|c| c.lugar == *l);
+                let anterior = match conocida.map(|c| &c.cuanto) {
+                    Some(Cuanto::Lista(v)) => Some(v.clone()),
+                    _ => None,
+                };
+                (l.ruta.clone(), p.modo, self.opciones(&p), anterior)
             })
             .collect();
         let t = self.trabajos.clone();
         self.lanzar(
             "contar",
             move || {
-                for (ruta, modo, opciones) in trabajo {
+                for (ruta, modo, opciones, anterior) in trabajo {
                     let r = nucleo::planificar(&ruta, modo, &opciones);
                     let cuanto = match r {
-                        Ok(p) => Some(Cuanto::Lista(Arc::new(Vista::nueva(p)))),
+                        Ok(p) => Some(Cuanto::Lista(Vista::renovar(p, anterior))),
                         // Hay quien no tiene «Música»: no se muestra.
                         Err(_) if !nucleo::raiz_disponible(&ruta) => None,
                         Err(e) => Some(Cuanto::NoSePuede(e.to_string())),
@@ -810,29 +867,54 @@ impl Modelo {
                     t.enviar(Box::new(move |m| m.conto(&ruta, cuanto)));
                 }
             },
-            |m, _| {
-                m.contando = false;
-                m.contadas = Some(m.ahora);
-            },
+            |m, _| m.termino_de_contar(),
         );
+    }
+
+    fn termino_de_contar(&mut self) {
+        self.contando = false;
+        if std::mem::take(&mut self.contar_otra_vez) {
+            self.contar_conocidas();
+        } else {
+            self.contadas = Some(self.ahora);
+        }
     }
 
     fn conto(&mut self, ruta: &Path, cuanto: Option<Cuanto>) {
         let i = self.conocidas.iter().position(|c| c.lugar.ruta == ruta);
         match (i, cuanto) {
-            (Some(i), Some(c)) => self.conocidas[i].cuanto = c,
+            (Some(i), Some(c)) => {
+                soltar(std::mem::replace(&mut self.conocidas[i].cuanto, c));
+            }
             (Some(i), None) => {
                 self.conocidas.remove(i);
             }
-            _ => {}
+            // Volvió a estar: por ejemplo, está en un disco externo.
+            (None, Some(cuanto)) => {
+                let orden = |r: &Path| self.lugares.iter().position(|l| l.ruta == r);
+                let Some(lugar) = orden(ruta).map(|i| self.lugares[i].clone()) else {
+                    return;
+                };
+                let despues = |c: &Conocida| orden(&c.lugar.ruta) > orden(ruta);
+                let i = self.conocidas.iter().position(despues);
+                let i = i.unwrap_or(self.conocidas.len());
+                self.conocidas.insert(i, Conocida { lugar, cuanto });
+            }
+            (None, None) => {}
         }
     }
 
     // ------------------------------------------------------------- ordenar
 
+    /// Si no se puede empezar a mover nada: ya se está moviendo algo, o la ventana se va y lo
+    /// que empiece quedaría a la mitad.
+    fn ocupado(&self) -> bool {
+        self.operacion.is_some() || self.cierre == Cierre::Ya
+    }
+
     /// Ordena la carpeta que se está mirando o todas las abiertas.
     pub fn ordenar(&mut self, todas: bool) {
-        if self.operacion.is_some() {
+        if self.ocupado() {
             return;
         }
         let mut de = Vec::new();
@@ -860,45 +942,35 @@ impl Modelo {
         self.lanzar(
             "ordenar",
             move || {
-                controlador::aplicar_planes(
+                let a = controlador::aplicar_planes(
                     &planes,
                     TipoOperacion::Orden,
                     Some(Seguimiento {
                         avance: &mut |n, _| hechos.store(n, Ordering::Relaxed),
                         detener: &|| detener.load(Ordering::Relaxed),
                     }),
-                )
+                );
+                // Con muchos archivos, contarlos trabaría la ventana: se hace acá.
+                de.into_iter()
+                    .map(|(id, vista)| (id, que_paso(&a, &vista)))
+                    .collect()
             },
-            move |m, a| m.termino_de_ordenar(de, a),
+            |m, hechos| m.termino_de_ordenar(hechos),
         );
     }
 
-    fn termino_de_ordenar(&mut self, de: Vec<(u64, Arc<Vista>)>, a: Option<Aplicacion>) {
+    fn termino_de_ordenar(&mut self, hechos: Option<Vec<(u64, Option<Hecho>)>>) {
         self.operacion = None;
-        let Some(a) = a else {
+        let Some(hechos) = hechos else {
             self.se_rompio();
             return;
         };
-        for (id, vista) in de {
-            let raiz = &vista.plan.raiz;
-            let registro = a
-                .registros
-                .iter()
-                .find(|r| r.raiz.as_deref().is_some_and(|r| Path::new(r) == raiz));
-            let error = a
-                .errores
-                .iter()
-                .find(|(r, _)| r == raiz)
-                .map(|(_, e)| e.to_string());
+        for (id, hecho) in hechos {
             let Some(p) = self.pestanas.iter_mut().find(|p| p.id == id) else {
                 continue;
             };
-            // Si se detuvo antes de llegar a esta carpeta, no hay nada que contar.
-            if registro.is_some() || error.is_some() {
-                p.hecho = Some(Hecho {
-                    error,
-                    ..Hecho::nuevo(registro, Some(&vista))
-                });
+            if hecho.is_some() {
+                p.hecho = hecho;
             }
             p.sugerencia = None;
             p.reacomodar = Reacomodar::Nada;
@@ -913,10 +985,17 @@ impl Modelo {
             p.cambio(self.ahora, Duration::ZERO);
         }
         self.contadas = None;
+        self.contar_otra_vez = self.contando;
         self.contar_conocidas();
         self.leer_historial();
         if self.seccion == Seccion::Copias {
             self.leer_apartadas();
+        }
+        if matches!(self.copias.etapa, Etapa::Lista(_) | Etapa::Buscando { .. }) {
+            self.copias.vencida = true;
+            if self.seccion == Seccion::Copias {
+                self.buscar_copias();
+            }
         }
         if self.dialogo == Some(Dialogo::Cerrar) {
             self.dialogo = None;
@@ -978,7 +1057,7 @@ impl Modelo {
 
     /// Vuelve atrás estas operaciones. Si hay algo que la persona no espera, antes pregunta.
     pub fn pedir_deshacer(&mut self, ids: Vec<String>) {
-        if self.operacion.is_some() || self.preparando_deshacer || ids.is_empty() {
+        if self.ocupado() || self.preparando_deshacer || ids.is_empty() {
             return;
         }
         self.preparando_deshacer = true;
@@ -1020,7 +1099,7 @@ impl Modelo {
     }
 
     fn deshacer(&mut self, ids: Vec<String>, total: usize, con_otro_nombre: bool) {
-        if self.operacion.is_some() {
+        if self.ocupado() {
             return;
         }
         let o = Operacion::nueva(Que::Deshacer, total, self.ahora);
@@ -1029,20 +1108,20 @@ impl Modelo {
         for p in &mut self.pestanas {
             p.dejar_de_analizar();
         }
-        let pedidas = ids.clone();
         self.lanzar(
             "deshacer",
             move || {
-                controlador::deshacer_ids(
+                let d = controlador::deshacer_ids(
                     &ids,
                     OpcionesDeshacer { con_otro_nombre },
                     &mut Seguimiento {
                         avance: &mut |n, _| hechos.store(n, Ordering::Relaxed),
                         detener: &|| detener.load(Ordering::Relaxed),
                     },
-                )
+                )?;
+                Ok((Vuelta::nueva(&d, &ids), ids))
             },
-            move |m, r| m.termino_de_deshacer(pedidas, None, r),
+            |m, r| m.termino_de_deshacer(None, r),
         );
     }
 
@@ -1059,21 +1138,25 @@ impl Modelo {
         let (id, ruta) = (a.id.clone(), a.ruta.clone());
         self.lanzar(
             "devolver",
-            move || controlador::devolver_uno(&id, &ruta, OpcionesDeshacer { con_otro_nombre }),
-            move |m, r| m.termino_de_deshacer(vec![a.id.clone()], Some(a), r),
+            move || {
+                let d =
+                    controlador::devolver_uno(&id, &ruta, OpcionesDeshacer { con_otro_nombre })?;
+                let ids = vec![id];
+                Ok((Vuelta::nueva(&d, &ids), ids))
+            },
+            move |m, r| m.termino_de_deshacer(Some(a), r),
         );
     }
 
     /// `solo`: el archivo que se devolvió, si no fue la operación entera.
     fn termino_de_deshacer(
         &mut self,
-        ids: Vec<String>,
         solo: Option<Encontrado>,
-        r: Option<Resultado<Devolucion>>,
+        r: Option<Resultado<(Vuelta, Vec<String>)>>,
     ) {
         self.operacion = None;
-        let d = match r {
-            Some(Ok(d)) => d,
+        let (mut v, ids) = match r {
+            Some(Ok(v)) => v,
             Some(Err(e)) => {
                 self.avisar_error("No se pudo deshacer.", &e.to_string());
                 self.despues_de_mover();
@@ -1084,7 +1167,6 @@ impl Modelo {
                 return;
             }
         };
-        let mut v = Vuelta::nueva(&d, &ids);
         if let Some(a) = &solo {
             v.nombrar(a, &self.nombre(a.origen.parent().unwrap_or(&a.origen)));
         }
@@ -1199,6 +1281,7 @@ impl Modelo {
             return;
         };
         let indice = self.historial.indice.clone();
+        let lectura = self.historial.lectura;
         self.lanzar(
             "ver",
             move || {
@@ -1210,9 +1293,12 @@ impl Modelo {
                 });
                 (id, v)
             },
-            |m, r| {
+            move |m, r| {
                 let (id, v) = r.unwrap_or_default();
-                if let Some(d) = m.historial.viendo.as_mut().filter(|d| d.id == id) {
+                // Con otra lectura en el medio, ya se está mirando de nuevo.
+                let vale = m.historial.lectura == lectura;
+                let viendo = m.historial.viendo.as_mut();
+                if let Some(d) = viendo.filter(|d| vale && d.id == id) {
                     d.archivos = Some(v);
                 }
             },
@@ -1232,6 +1318,7 @@ impl Modelo {
         let texto = self.historial.busqueda().to_string();
         let version = self.historial.version_busqueda;
         let indice = self.historial.indice.clone();
+        let lectura = self.historial.lectura;
         self.lanzar(
             "buscar",
             move || {
@@ -1244,12 +1331,8 @@ impl Modelo {
                 (i, v, total)
             },
             move |m, r| {
-                let (indice, hallados, total) = r.unwrap_or_default();
-                m.historial.indice = Some(indice);
-                if m.historial.version_busqueda == version {
-                    m.historial.hallados = Some(hallados);
-                    m.historial.coinciden = total;
-                }
+                m.historial
+                    .encontro(lectura, version, r.unwrap_or_default())
             },
         );
     }
@@ -1342,7 +1425,7 @@ impl Modelo {
             return;
         };
         let (cuantas, _) = r.cuenta();
-        if self.operacion.is_some() || cuantas == 0 {
+        if self.ocupado() || cuantas == 0 {
             return;
         }
         let raices = self.copias.elegidas();
@@ -1356,19 +1439,20 @@ impl Modelo {
             "apartar",
             move || {
                 let planes = duplicados::planes(&raices, &r.hallazgos.grupos, &r.sobran())?;
-                Ok(controlador::aplicar_planes(
+                let a = controlador::aplicar_planes(
                     &planes,
                     TipoOperacion::Copias,
                     Some(Seguimiento {
                         avance: &mut |n, _| hechos.store(n, Ordering::Relaxed),
                         detener: &|| detener.load(Ordering::Relaxed),
                     }),
-                ))
+                );
+                Ok(Hecho::de_todo(&a))
             },
-            |m, r: Option<Resultado<Aplicacion>>| {
+            |m, r: Option<Resultado<Hecho>>| {
                 m.operacion = None;
                 m.copias.etapa = match r {
-                    Some(Ok(a)) => Etapa::Hecho(Box::new(Hecho::de_todo(&a))),
+                    Some(Ok(h)) => Etapa::Hecho(Box::new(h)),
                     Some(Err(e)) => Etapa::Problema(e.to_string()),
                     None => {
                         m.copias.etapa = Etapa::Elegir;
@@ -1388,26 +1472,30 @@ impl Modelo {
             return;
         }
         let version = self.automatico.version;
-        let (s, ajustes, t) = (
-            self.sistema.clone(),
-            self.ajustes.clone(),
-            self.trabajos.clone(),
-        );
+        let (s, t) = (self.sistema.clone(), self.trabajos.clone());
+        // En la misma fila que los cambios: si hay uno sin guardar, se lee después de él.
+        self.fila.agregar(move || {
+            let config = Configuracion::cargar();
+            let (arranque, en_marcha) = (s.arranque(), s.hay_segundo_plano());
+            t.enviar(Box::new(move |m| {
+                if m.automatico.version == version {
+                    m.automatico.config = config;
+                    m.automatico.arranque = Some(arranque);
+                    m.automatico.en_marcha = en_marcha;
+                    m.mirar_situaciones();
+                    m.retomar_automatico();
+                }
+            }));
+        });
+    }
+
+    /// Cuenta lo que hay en cada carpeta que se cuida. Puede tardar.
+    fn mirar_situaciones(&mut self) {
+        let version = self.automatico.version;
+        let (config, ajustes) = (self.automatico.config.clone(), self.ajustes.clone());
         self.lanzar(
             "automático",
             move || {
-                let config = Configuracion::cargar();
-                let (arranque, en_marcha) = (s.arranque(), s.hay_segundo_plano());
-                let c = config.clone();
-                // Contar lo que hay en cada carpeta puede tardar: lo demás se muestra ya.
-                t.enviar(Box::new(move |m| {
-                    if m.automatico.version == version {
-                        m.automatico.config = c;
-                        m.automatico.arranque = Some(arranque);
-                        m.automatico.en_marcha = en_marcha;
-                        m.retomar_automatico();
-                    }
-                }));
                 Vigilante::abrir()
                     .map(|v| v.situacion(&config, &|r| ajustes.para_automatico(r)))
                     .unwrap_or_default()
@@ -1420,16 +1508,24 @@ impl Modelo {
         );
     }
 
-    /// Al abrir la ventana, si hay carpetas para cuidar y nadie las cuida (se cerró, se
-    /// actualizó el programa), vuelve a poner en marcha al que lo hace. Lo intenta una vez.
+    /// Si hay carpetas para cuidar y nadie las cuida (se cerró, se actualizó el programa),
+    /// vuelve a poner en marcha al que lo hace. Lo intenta una vez al abrir la ventana y otra
+    /// después de cada cambio.
     fn retomar_automatico(&mut self) {
         if !std::mem::replace(&mut self.automatico.retomado, true) && self.automatico.parado() {
-            self.editar_automatico(|_| {});
+            self.aplicar_automatico(|_| {});
         }
     }
 
-    /// Cambia la configuración: primero lo que se ve y después lo guardado, en orden.
+    /// Cambia la configuración. Si el proceso que cuida justo se estaba cerrando, el aviso se
+    /// pierde: por eso, si al rato no está andando, se lo vuelve a poner en marcha una vez.
     fn editar_automatico(&mut self, f: impl Fn(&mut Configuracion) + Send + 'static) {
+        self.automatico.retomado = false;
+        self.aplicar_automatico(f);
+    }
+
+    /// Primero lo que se ve y después lo guardado, en orden.
+    fn aplicar_automatico(&mut self, f: impl Fn(&mut Configuracion) + Send + 'static) {
         f(&mut self.automatico.config);
         self.automatico.version += 1;
         self.automatico.error = None;
@@ -1527,10 +1623,16 @@ impl Modelo {
 
     fn guardar(&mut self) {
         self.guardar_a = None;
-        let (json, ruta) = (self.ajustes.a_json(), Ajustes::ruta(&self.datos));
+        if self.sin_leer {
+            return;
+        }
+        let (json, datos) = (self.ajustes.a_json(), self.datos.clone());
         let (s, t) = (self.sistema.clone(), self.trabajos.clone());
-        self.fila.agregar(
-            move || match organizador_core::disco::escribir_seguro(&ruta, &json) {
+        let sin_guardar = self.sin_guardar.clone();
+        self.fila.agregar(move || {
+            let r = ajustes::escribir(&datos, &json);
+            sin_guardar.store(r.is_err(), Ordering::Relaxed);
+            match r {
                 // Las reglas y el criterio de cada carpeta valen también para el automático.
                 Ok(()) => {
                     let _ = s.avisar_segundo_plano(&Pedido::Configuracion);
@@ -1541,8 +1643,8 @@ impl Modelo {
                         m.avisar_error("No se pudieron guardar los ajustes.", &e);
                     }));
                 }
-            },
-        );
+            }
+        });
     }
 
     fn leer_menu(&mut self) {
@@ -1653,7 +1755,7 @@ impl Modelo {
     }
 
     fn deshacer_con_otro_nombre(&mut self, ids: Vec<String>) {
-        if self.operacion.is_some() || self.preparando_deshacer {
+        if self.ocupado() || self.preparando_deshacer {
             return;
         }
         self.preparando_deshacer = true;
@@ -1756,12 +1858,41 @@ impl Modelo {
 
     /// Deja todo guardado. Se llama una vez, con la ventana ya cerrada.
     pub fn terminar(mut self) {
+        self.cierre = Cierre::Ya;
         self.copias.volver();
-        if self.guardar_a.is_some() {
+        // La ventana pudo desaparecer sin preguntar. Lo que se está moviendo termina con el
+        // archivo que tiene entre manos: irse antes lo dejaría a la mitad.
+        self.detener();
+        while self.operacion.is_some() {
+            match self.buzon.recv() {
+                Ok(f) => f(&mut self),
+                Err(_) => break,
+            }
+        }
+        if self.guardar_a.is_some() || self.sin_guardar.load(Ordering::Relaxed) {
             self.guardar();
         }
         // Al soltar la fila se espera a que termine de escribir.
     }
+}
+
+/// Lo que pasó con una de las carpetas que se ordenaron. `None` si se detuvo antes de llegar
+/// a ella: no hay nada que contar.
+fn que_paso(a: &Aplicacion, vista: &Vista) -> Option<Hecho> {
+    let raiz = &vista.plan.raiz;
+    let registro = a
+        .registros
+        .iter()
+        .find(|r| r.raiz.as_deref().is_some_and(|r| Path::new(r) == raiz));
+    let error = a
+        .errores
+        .iter()
+        .find(|(r, _)| r == raiz)
+        .map(|(_, e)| e.to_string());
+    (registro.is_some() || error.is_some()).then(|| Hecho {
+        error,
+        ..Hecho::nuevo(registro, Some(vista))
+    })
 }
 
 /// Pone a andar el proceso que cuida las carpetas, o le avisa que cambió algo. Devuelve si

@@ -12,6 +12,7 @@ use organizador_core::protegidos::Motivo;
 
 use super::hecho::Hecho;
 use crate::ajustes::Preferencias;
+use crate::trabajos::soltar;
 use crate::vista::{nombre, Renglon, Vista};
 
 /// En qué está el análisis de la carpeta.
@@ -346,7 +347,7 @@ impl Pestana {
         self.empezo = None;
         self.termino = Some(ahora);
         // Si no cambió nada, tampoco cambia lo que se está mirando.
-        if self.vista.as_ref().is_some_and(|v| v.plan == vista.plan) {
+        if self.vista.as_ref().is_some_and(|v| Arc::ptr_eq(v, &vista)) {
             return;
         }
         let elegido = self
@@ -360,7 +361,7 @@ impl Pestana {
             .iter()
             .map(|m| self.sacados.contains(&m.origen))
             .collect();
-        self.vista = Some(vista);
+        soltar(self.vista.replace(vista));
         self.contar();
         self.armar_renglones();
     }
@@ -368,7 +369,7 @@ impl Pestana {
     /// No se pudo analizar.
     pub(crate) fn poner_problema(&mut self, estado: Estado, ahora: Instant) {
         self.estado = estado;
-        self.vista = None;
+        soltar(self.vista.take());
         self.al_dia = false;
         self.empezo = None;
         self.termino = Some(ahora);
@@ -451,6 +452,7 @@ impl Drop for Pestana {
     /// Al cerrarla, el análisis en curso no sirve más.
     fn drop(&mut self) {
         self.cancelar.store(true, Ordering::Relaxed);
+        soltar(self.vista.take());
     }
 }
 

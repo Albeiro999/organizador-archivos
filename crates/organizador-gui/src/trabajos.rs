@@ -70,6 +70,13 @@ impl<M: Send + 'static> Trabajos<M> {
     }
 }
 
+/// Suelta algo que puede ser enorme. Con cien mil archivos, liberar la memoria tarda lo
+/// suficiente como para que la ventana dé un salto.
+pub fn soltar<T: Send + 'static>(x: T) {
+    // Si el hilo no arranca, se suelta acá mismo.
+    let _ = Builder::new().name("soltar".into()).spawn(move || drop(x));
+}
+
 type Tarea = Box<dyn FnOnce() + Send>;
 
 /// Hace tareas en otro hilo, de a una y en orden.

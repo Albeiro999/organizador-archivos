@@ -6,6 +6,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use organizador_core::categorias::{self, CARPETAS, OTROS};
 use organizador_core::nucleo::{Modo, Movimiento, Plan};
@@ -157,6 +158,14 @@ impl Vista {
             quietos,
             claves,
             de_grupo,
+        }
+    }
+
+    /// Prepara `plan`, o devuelve `anterior` si dice lo mismo.
+    pub fn renovar(plan: Plan, anterior: Option<Arc<Vista>>) -> Arc<Vista> {
+        match anterior {
+            Some(v) if v.plan == plan => v,
+            _ => Arc::new(Vista::nueva(plan)),
         }
     }
 

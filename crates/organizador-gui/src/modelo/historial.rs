@@ -7,7 +7,7 @@ use std::time::Instant;
 use chrono::{Duration as Dias, NaiveDateTime};
 use organizador_core::historial::{Encontrado, Indice, Resumen, Resumenes, TipoOperacion};
 
-use crate::formato::leer_momento;
+use crate::trabajos::soltar;
 
 /// Cuántos resultados se muestran como mucho.
 pub const LIMITE: usize = 100;
@@ -56,6 +56,8 @@ pub struct Historial {
     pub viendo: Option<Viendo>,
     busqueda: String,
     pub(super) indice: Option<Arc<Indice>>,
+    /// Cuántas veces se leyó el historial: un índice de una lectura anterior no sirve.
+    pub(super) lectura: u64,
     /// Cuándo buscar: se espera a que la persona termine de escribir.
     pub(super) buscar_a: Option<Instant>,
     pub(super) version_busqueda: u64,
@@ -82,7 +84,8 @@ impl Historial {
         self.ilegibles = r.ilegibles;
         self.error = None;
         // El índice viejo ya no dice la verdad.
-        self.indice = None;
+        soltar(self.indice.take());
+        self.lectura += 1;
         // Si volvieron todos los que se estaban mirando, no queda nada que mostrar.
         let queda = |v: &Viendo| {
             let mut filas = self.filas.iter().flat_map(|f| f.iter());
@@ -91,14 +94,34 @@ impl Historial {
         self.viendo = self.viendo.take().filter(queda);
     }
 
+    /// Llegó lo que se buscó con el índice de esa `lectura`.
+    pub(super) fn encontro(
+        &mut self,
+        lectura: u64,
+        version: u64,
+        (indice, hallados, total): (Arc<Indice>, Vec<Hallado>, usize),
+    ) {
+        // Con otra lectura en el medio, ya se está buscando de nuevo.
+        if self.lectura != lectura {
+            return;
+        }
+        self.indice = Some(indice);
+        if self.version_busqueda == version {
+            self.hallados = Some(hallados);
+            self.coinciden = total;
+        }
+    }
+
     /// Lo que hizo solo el modo automático en los últimos `dias`.
     pub fn automaticas(&self, ahora: NaiveDateTime, dias: i64) -> Vec<&Resumen> {
-        let desde = ahora - Dias::days(dias);
+        // Esto se llama en cada cuadro. Las fechas se escriben de lo más grande a lo más chico,
+        // así que alcanza con comparar el texto.
+        let desde = (ahora - Dias::days(dias)).format("%Y-%m-%dT%H:%M:%S");
+        let desde = desde.to_string();
         self.filas
             .iter()
             .flat_map(|f| f.iter())
-            .filter(|r| r.tipo == TipoOperacion::Automatico)
-            .filter(|r| leer_momento(&r.fecha).is_some_and(|f| f >= desde))
+            .filter(|r| r.tipo == TipoOperacion::Automatico && r.fecha >= desde)
             .collect()
     }
 
@@ -123,6 +146,7 @@ impl Historial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formato::leer_momento;
     use organizador_core::historial::Estado;
 
     fn fila(id: &str, fecha: &str, tipo: TipoOperacion, lote: Option<&str>) -> Resumen {
@@ -141,6 +165,18 @@ mod tests {
             lote: lote.map(Into::into),
             categorias: Vec::new(),
         }
+    }
+
+    #[test]
+    fn un_indice_viejo_no_se_guarda() {
+        let mut h = Historial::default();
+        h.poner_busqueda("foto");
+        let (lectura, version) = (h.lectura, h.version_busqueda);
+        h.poner(Resumenes::default());
+        h.encontro(lectura, version, Default::default());
+        assert!(h.indice.is_none() && h.hallados.is_none());
+        h.encontro(h.lectura, version, Default::default());
+        assert!(h.indice.is_some() && h.hallados.is_some());
     }
 
     #[test]

@@ -105,6 +105,8 @@ pub struct Copias {
     pub(super) version: u64,
     /// Qué lectura de las apartadas es la última que se pidió.
     pub(super) lectura: u64,
+    /// Después de buscar se movieron archivos: lo encontrado puede no estar donde dice.
+    pub(super) vencida: bool,
 }
 
 impl Copias {
@@ -169,6 +171,7 @@ impl Copias {
             cancelar.store(true, Ordering::Relaxed);
         }
         self.version += 1;
+        self.vencida = false;
         self.etapa = Etapa::Elegir;
     }
 

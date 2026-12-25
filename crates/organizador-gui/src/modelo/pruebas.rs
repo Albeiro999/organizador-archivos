@@ -740,3 +740,313 @@ fn el_menu_del_clic_derecho() {
     b.pedido("menú true");
     b.hasta("ponerlo", |m| m.menu() == Some(true));
 }
+
+/// Lo que cambia en el disco enseguida después de mirarlo también se termina viendo.
+#[test]
+fn volver_rapido_a_la_ventana() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    b.conocida("Descargas", &d);
+    b.arrancar();
+    b.abrir(&d);
+    // Todo esto pasa en menos de lo que se considera reciente.
+    fs::write(d.join("b.pdf"), "nuevo").unwrap();
+    b.m().al_volver();
+    b.hasta("ver lo nuevo", |m| {
+        m.pestana().unwrap().cuenta().total() == 2
+    });
+    b.m().mostrar(None);
+    b.quieto();
+    fs::write(d.join("c.pdf"), "nuevo").unwrap();
+    b.m().al_volver();
+    b.hasta(
+        "contar lo nuevo",
+        |m| matches!(&m.conocidas[0].cuanto, Cuanto::Lista(v) if v.len() == 3),
+    );
+    // Y después ya no se mira más sin motivo.
+    b.quieto();
+    b.hasta("que no quede nada por mirar", |m| m.mirar_a.is_none());
+}
+
+/// Lo que se ordena mientras se estaban contando las carpetas no queda contado como antes.
+#[test]
+fn contar_de_nuevo_lo_que_cambio_mientras_se_contaba() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "b.jpg"]);
+    b.conocida("Descargas", &d);
+    b.arrancar();
+    b.abrir(&d);
+    // Como si la cuenta de antes todavía no hubiera terminado.
+    b.m().contando = true;
+    b.m().ordenar(false);
+    b.hasta("terminar", |m| m.operacion.is_none());
+    b.m().termino_de_contar();
+    b.m().mostrar(None);
+    b.quieto();
+    assert!(matches!(&b.m().conocidas[0].cuanto, Cuanto::Lista(v) if v.is_empty()));
+}
+
+/// Con la ventana ya cerrándose no arranca nada que mueva archivos.
+#[test]
+fn deshacer_y_cerrar_enseguida() {
+    let mut b = Banco::nuevo();
+    let nombres: Vec<String> = (0..600).map(|i| format!("{i}.jpg")).collect();
+    let d = b.carpeta("d", &nombres.iter().map(String::as_str).collect::<Vec<_>>());
+    b.arrancar();
+    b.abrir(&d);
+    b.m().ordenar(false);
+    b.quieto();
+    let ids = b.m().pestana().unwrap().hecho.as_ref().unwrap().ids.clone();
+    b.m().pedir_deshacer(ids);
+    std::thread::sleep(Duration::from_millis(300)); // la respuesta ya llegó
+    b.m().cerrar(false);
+    assert!(b.m().puede_cerrar());
+    b.m().tick(Instant::now());
+    assert!(b.m().operacion.is_none(), "se cortaría a la mitad");
+    b.apagar();
+    assert_eq!(todo(&d).len(), 600);
+
+    // Si la ventana desaparece sin preguntar, se espera a que termine el archivo en curso.
+    b.arrancar();
+    b.quieto();
+    let ids = vec![b.m().historial().filas.as_ref().unwrap()[0].id.clone()];
+    b.m().pedir_deshacer(ids);
+    b.hasta("empezar", |m| m.operacion.is_some());
+    b.apagar();
+    let antes = todo(&d);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(todo(&d), antes, "quedó algo moviendo archivos");
+}
+
+/// Las copias que se encontraron ya no están donde dice la lista: se busca de nuevo.
+#[test]
+fn las_copias_se_vuelven_a_buscar_si_se_movieron() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["Viaje/playa.jpg"]);
+    fs::copy(d.join("Viaje/playa.jpg"), d.join("playa (1).jpg")).unwrap();
+    fs::copy(d.join("Viaje/playa.jpg"), d.join("playa (2).jpg")).unwrap();
+    b.arrancar();
+    b.abrir(&d);
+    b.m().ir_a(Seccion::Copias);
+    b.m().buscar_copias();
+    b.hasta("encontrarlas", |m| m.copias().resultado().is_some());
+    b.m().ir_a(Seccion::Ordenar);
+    b.m().ordenar(false);
+    b.quieto();
+    assert!(hay(&d, "Imágenes/playa (1).jpg"));
+    b.m().ir_a(Seccion::Copias);
+    b.hasta("buscarlas de nuevo", |m| m.copias().resultado().is_some());
+    let r = b.m().copias().resultado().unwrap().clone();
+    for c in &r.hallazgos.grupos[0].copias {
+        assert!(c.ruta.exists(), "{}", c.ruta.display());
+    }
+    b.m().apartar_copias();
+    b.quieto();
+    assert!(matches!(&b.m().copias().etapa, Etapa::Hecho(h) if h.completo() && h.total() == 2));
+}
+
+/// Se cerró el proceso que cuida las carpetas: al abrir la ventana vuelve a andar, una vez.
+#[test]
+fn retomar_lo_automatico_al_abrir() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    let cambiar = |b: &Banco, si| b.sistema.encendidos.lock().unwrap().1 = si;
+    let iniciados = |b: &Banco| {
+        let p = b.sistema.tomar();
+        p.iter().filter(|p| *p == "iniciar").count()
+    };
+    // Sin nada para cuidar, no arranca.
+    b.arrancar();
+    b.hasta("mirar", |m| m.automatico.arranque.is_some());
+    b.apagar();
+    assert_eq!(iniciados(&b), 0);
+
+    let mut c = Configuracion::default();
+    c.carpetas.push(Vigilada::nueva(&d));
+    c.pausado_hasta = Some(7);
+    c.guardar().unwrap();
+    let guardada = Configuracion::cargar();
+    b.arrancar();
+    b.hasta("que ande", |m| m.automatico.en_marcha);
+    b.apagar();
+    assert_eq!(iniciados(&b), 1);
+    assert_eq!(Configuracion::cargar(), guardada, "no cambia nada más");
+    // Si ya está andando, no se lanza otro.
+    b.arrancar();
+    b.hasta("mirar", |m| m.automatico.en_marcha);
+    b.apagar();
+    assert_eq!(iniciados(&b), 0);
+    // Si se cierra solo a cada rato, no se insiste: lo cuenta la pantalla.
+    cambiar(&b, false);
+    b.arrancar();
+    b.hasta("que ande", |m| m.automatico.en_marcha);
+    cambiar(&b, false);
+    for _ in 0..3 {
+        b.m().leer_automatico();
+        b.hasta("que se note", |m| m.automatico.parado());
+    }
+    assert_eq!(iniciados(&b), 1);
+}
+
+/// Apagar y prender enseguida: al otro proceso el aviso le llega cuando ya está terminando.
+#[test]
+fn prender_lo_automatico_justo_cuando_se_estaba_apagando() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    b.arrancar();
+    b.hasta("mirar", |m| m.automatico.arranque.is_some());
+    b.m().mantener_ordenada(&d);
+    b.hasta("que ande", |m| m.automatico.en_marcha);
+    b.pedido("iniciar");
+    b.m().cambiar_automatico(&d, |v| v.activa = false);
+    b.m().mantener_ordenada(&d);
+    b.pedido("avisar");
+    b.pedido("avisar");
+    b.sistema.encendidos.lock().unwrap().1 = false; // terminó igual
+    b.pedido("iniciar");
+}
+
+/// Un disco lleno no hace perder lo que se cambió: se intenta de nuevo al cerrar.
+#[test]
+fn guardar_los_ajustes_cuando_no_se_puede() {
+    let mut b = Banco::nuevo();
+    b.arrancar();
+    b.quieto();
+    b.hasta("guardar", |m| m.guardar_a.is_none());
+    let datos = core_historial::directorio_base().unwrap();
+    let ruta = Ajustes::ruta(&datos);
+    b.apagar();
+    b.arrancar();
+    b.hasta("guardar", |m| m.guardar_a.is_none());
+    // Con una carpeta en su lugar, no se puede escribir.
+    let _ = fs::remove_file(&ruta);
+    fs::create_dir_all(ruta.join("x")).unwrap();
+    b.m().cambiar_ajustes(|a| {
+        a.agregar_regla(Regla {
+            extension: Some(".xml".into()),
+            contiene: None,
+            accion: AccionDeRegla::NoMover,
+        })
+    });
+    b.hasta("contarlo", |m| {
+        m.carteles().iter().any(|c| c.texto.contains("guardar"))
+    });
+    fs::remove_dir_all(&ruta).unwrap();
+    b.apagar();
+    assert_eq!(Ajustes::leer(&datos).ajustes.reglas.len(), 1);
+}
+
+/// Si no quiere que le avisen, no se le avisa tampoco de la que ya se sabía.
+#[test]
+fn no_avisar_de_versiones() {
+    let mut b = Banco::nuevo();
+    b.arrancar();
+    b.m()
+        .cambiar_ajustes(|a| a.version_nueva = Some("99.0.0".into()));
+    assert_eq!(b.m().version_nueva(), Some("99.0.0"));
+    b.m().cambiar_ajustes(|a| a.avisar_versiones = false);
+    assert_eq!(b.m().version_nueva(), None);
+}
+
+/// Entrar a la pantalla justo después de cambiar algo no muestra lo de antes.
+#[test]
+fn mirar_lo_automatico_mientras_se_guarda() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    b.arrancar();
+    b.hasta("mirar", |m| m.automatico.arranque.is_some());
+    // Lo que se escribe en el disco viene demorado.
+    b.m()
+        .fila
+        .agregar(|| std::thread::sleep(Duration::from_millis(300)));
+    b.m().mantener_ordenada(&d);
+    b.m().ir_a(Seccion::Automatico);
+    let limite = Instant::now() + Duration::from_millis(900);
+    while Instant::now() < limite {
+        b.m().tick(Instant::now());
+        assert!(b.m().automatico().cuida(&d), "se vio lo de antes");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// La persona mira la vista previa, cambia cosas por otro lado y aprieta «Ordenar» antes de
+/// que la ventana se entere.
+#[test]
+fn ordenar_con_la_vista_previa_vieja() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["borrado.jpg", "cambiado.jpg", "igual.jpg"]);
+    b.arrancar();
+    b.abrir(&d);
+    fs::remove_file(d.join("borrado.jpg")).unwrap();
+    fs::write(d.join("cambiado.jpg"), "ahora dice algo mucho más largo").unwrap();
+    fs::write(d.join("nuevo.jpg"), "recién llegado").unwrap();
+    b.m().ordenar(false);
+    b.quieto();
+    // Solo se mueve lo que se mostró y sigue igual. Lo demás se cuenta y se vuelve a mostrar.
+    assert!(hay(&d, "Imágenes/igual.jpg") && hay(&d, "nuevo.jpg") && hay(&d, "cambiado.jpg"));
+    let p = b.m().pestana().unwrap();
+    let h = p.hecho.as_ref().unwrap();
+    assert_eq!(h.titulo(), "Se guardó 1 archivo y 2 quedaron sin mover");
+    assert!(h.lista_de_problemas().contains("borrado.jpg"), "{h:?}");
+    assert_eq!(p.cuenta().total(), 2);
+}
+
+/// Varias carpetas de un disco de red que no contesta no demoran a la que se quiere ver.
+#[test]
+fn las_que_no_contestan_no_frenan_a_la_que_se_mira() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    b.arrancar();
+    for n in 0..4 {
+        let r = b.carpeta(&format!("red {n}"), &[]);
+        b.m().abrir(&r);
+        // Como si todavía se estuviera esperando al disco.
+        let p = b.m().pestana_mut().unwrap();
+        p.dejar_de_analizar();
+        (p.pendiente, p.empezo) = (None, Some(Instant::now()));
+    }
+    b.m().abrir(&d);
+    b.hasta("verla", |m| m.pestana().unwrap().cuenta().total() == 1);
+}
+
+/// Un disco externo que se conecta con el programa abierto.
+#[test]
+fn una_carpeta_conocida_que_vuelve() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    let e = b.carpeta("e", &["b.jpg"]);
+    b.conocida("Descargas", &d);
+    b.conocida("Escritorio", &e);
+    let otro = d.with_file_name("desconectado");
+    fs::rename(&d, &otro).unwrap();
+    b.arrancar();
+    b.quieto();
+    assert_eq!(b.m().conocidas().len(), 1);
+    fs::rename(&otro, &d).unwrap();
+    b.m().actualizar();
+    b.quieto();
+    let nombres: Vec<_> = b.m().conocidas().iter().map(|c| c.lugar.nombre).collect();
+    assert_eq!(
+        nombres,
+        ["Descargas", "Escritorio"],
+        "en el orden de siempre"
+    );
+}
+
+/// Lo que se le puede pasar al programa que no es una carpeta cualquiera.
+#[test]
+fn abrir_lugares_raros() {
+    let mut b = Banco::nuevo();
+    b.arrancar();
+    let protegidas = if cfg!(windows) {
+        ["C:\\", r"C:\Windows\System32", r"C:\Program Files"]
+    } else {
+        ["/", "/usr/bin", "/etc"]
+    };
+    for r in protegidas {
+        b.abrir(Path::new(r));
+        let e = b.m().pestana().unwrap().estado.clone();
+        assert!(matches!(e, Estado::Rechazada(_)), "{r}: {e:?}");
+        assert!(!b.m().pestana().unwrap().se_puede_ordenar());
+    }
+}
