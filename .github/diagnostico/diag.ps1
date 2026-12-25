@@ -52,7 +52,7 @@ function Buscar($nombre, $segundos = 10) {
   $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $nombre
   $fin = (Get-Date).AddSeconds($segundos)
   do {
-    foreach ($w in @([W]::FindWindow('Windows.UI.Core.CoreWindow', 'New notification'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Notification Center'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Action center'), [W]::FindWindow('#32768', $null)) + @([W]::De(0) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Clase($_) -match 'CoreWindow|32768|ControlCenter|XamlExplorer' })) {
+    foreach ($w in @([W]::FindWindow('Windows.UI.Core.CoreWindow', 'New notification'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Notification Center'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Action center'), [W]::FindWindow('#32768', [NullString]::Value)) + @([W]::De(0) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Clase($_) -match 'CoreWindow|32768|ControlCenter|XamlExplorer' })) {
       if ($w -eq [IntPtr]::Zero) { continue }
       try { $e = [System.Windows.Automation.AutomationElement]::FromHandle($w).FindFirst('Descendants', $c) } catch { $e = $null }
       if ($e) { return $e }
@@ -109,6 +109,13 @@ Start-Sleep 9
 $sh = New-Object -ComObject Shell.Application
 $sh.Windows() | ForEach-Object { "  $($_.LocationURL) elegidos: $(($_.Document.SelectedItems() | ForEach-Object Name) -join '; ')" }
 Captura '01-carpetas'
+$sh.Windows() | ForEach-Object { $_.Quit() }; Start-Sleep 2
+function Elegidos($que) { Start-Sleep 6; "  $que"; $sh.Windows() | ForEach-Object { "    $($_.LocationURL) elegidos: $(($_.Document.SelectedItems() | ForEach-Object Name) -join '; ')" }; $sh.Windows() | ForEach-Object { $_.Quit() }; Start-Sleep 2 }
+Start-Process explorer.exe -ArgumentList "/select,`"$d2`""; Elegidos 'explorer /select, carpeta'
+& $probar mostrar $d2; Elegidos 'mostrar carpeta'
+& $probar mostrar-lento $d2; Elegidos 'mostrar-lento carpeta'
+& $probar mostrar "$d2\informe.pdf"; Elegidos 'mostrar archivo'
+& $probar mostrar-lento "$d2\informe.pdf"; Elegidos 'mostrar-lento archivo'
 New-Item -ItemType Directory -Force C:\diag\largas | Out-Null
 & $probar largas C:\diag\largas; Start-Sleep 5; "el .bat largo corrió: $(Test-Path C:\diag\larga.txt)"
 $sh.Windows() | ForEach-Object { "  $($_.LocationURL.Substring([math]::Max(0, $_.LocationURL.Length - 60))) elegidos: $(($_.Document.SelectedItems() | ForEach-Object Name) -join '; ')" }
@@ -132,6 +139,9 @@ Leer-Ventana $h
 Cpu $v.Id 10
 Captura '02-ventana'
 & $probar barra $h; Start-Sleep 1; Captura '03-barra-pintada'
+$n = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 4; 'tapada:'; Cpu $v.Id 10
+[W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; 'minimizada:'; Cpu $v.Id 10; [W]::ShowWindow($h, 9) | Out-Null
+Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 
 Seccion 'otra ventana con otra carpeta'
 $n = Start-Process notepad -PassThru; Start-Sleep 3
@@ -161,6 +171,8 @@ foreach ($r in $d3, 'C:\') {
 }
 Leer-Ventana $h; Procesos
 'fondo de C:\ (así llega de «%V\.»):'; Start-Process $exe -ArgumentList '"C:\\."' -Wait; Start-Sleep 4; Leer-Ventana $h | Select-Object -Last 2
+
+if ([Environment]::OSVersion.Version.Build -ge 22000) { 'saco el modo no molestar'; Stop-Process -Name wsl -Force -ErrorAction SilentlyContinue; Tecla-Win 0x4E; Start-Sleep 3; Captura '04b-centro'; Clic 911 33; Start-Sleep 1; Captura '04c-centro'; Tecla-Win 0x4E; Start-Sleep 2 }
 
 Seccion 'segundo plano, como lo arranca Windows'
 $env:DIAG_CARPETA = $d2
@@ -218,6 +230,7 @@ $p2 = Start-Process $probar -ArgumentList 'residente C:\diag\home2' -PassThru -R
 Start-Sleep 4
 Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object { $x = Get-ItemProperty $_.PSPath; if ($x.ExecutablePath -match 'probar') { Set-ItemProperty $_.PSPath IsPromoted 1 -Type DWord } }
 Start-Sleep 2; $i = Icono $p2.Id; "icono: $i"
+$b = Buscar 'Botón dos' 5; "botón dos: $([bool]$b)"; if ($b) { $q = $b.Current.BoundingRectangle; Clic ([int]($q.X + 20)) ([int]($q.Y + 10)); Start-Sleep 1 }
 if ($i) { $r = $i.Split(',') | ForEach-Object { [int]$_ }; Mover ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)); Captura '10b-textos'; Clic ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)) -Derecho; Start-Sleep 1; Captura '10c-menu'; $m = Buscar 'a & b && c' 3; "renglón con &: $([bool]$m)"; if ($m) { $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 10)) ([int]($q.Y + 8)) } }
 $p2.WaitForExit(40000) | Out-Null; Get-Content C:\diag\sal\residente.txt
 

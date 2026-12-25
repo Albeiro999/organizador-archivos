@@ -22,6 +22,7 @@ fn main() {
             println!("{:?}", r.map(|t| t.len()));
         }
         "abrir" => println!("{:?}", abrir::abrir(exe)),
+        "mostrar-lento" => { println!("{:?}", abrir::mostrar_en_carpeta(exe)); std::thread::sleep(Duration::from_secs(6)); }
         "mostrar" => println!("{:?}", abrir::mostrar_en_carpeta(exe)),
         "enlace" => println!("{:?}", abrir::abrir_enlace(&a[1])),
         "enviar" => println!("{:?}", instancia::enviar(exe, instancia::Papel::SegundoPlano, &a[2])),
@@ -46,7 +47,8 @@ fn main() {
             residente::correr(&id, exe, &yo, &mut |r, e| {
                 println!("{e:?}");
                 if matches!(e, Evento::Tiempo) {
-                    r.estado("1 a & b, 2 a && b, 3 a &&& b, 4 a &&&& b");
+                    r.estado("fotos & videos && cosas");
+                    println!("{:?}", r.avisar(&Aviso { titulo: "Título & <cosa>".into(), texto: "Texto".into(), accion: "cuerpo".into(), botones: vec![("Botón uno".into(), "b1".into()), ("Botón dos".into(), "b2".into())] }));
                     r.menu(&[Renglon::Opcion { id: "x".into(), texto: "a & b && c".into(), activa: true }, Renglon::Opcion { id: "y".into(), texto: "apagada".into(), activa: false }]);
                 }
                 if std::time::Instant::now() > fin { Siguiente::Salir } else { Siguiente::Esperar(Duration::from_secs(5)) }
