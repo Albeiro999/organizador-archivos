@@ -4,7 +4,7 @@ name: Instalador
 # No publica: eso lo hace release.yml, con lo mismo que sale de acá.
 on:
   push:
-    branches: [v2-trabajo, v2-instalador]
+    branches: [v2-trabajo]
   pull_request:
     paths: ["empaquetado/**", ".github/workflows/instalador.yml", "Cargo.lock"]
   workflow_dispatch:

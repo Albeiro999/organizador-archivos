@@ -70,7 +70,7 @@ public static class Ventanas {
     public static string Clase(IntPtr v) { var t = new StringBuilder(200); GetClassNameW(v, t, 200); return t.ToString(); }
     // Las ventanas a la vista con ese título, de la clase pedida (o de cualquiera).
     public static IntPtr[] Con(string titulo, string clase) {
-        return Juntar(IntPtr.Zero).FindAll(v => Texto(v) == titulo && (clase == null || Clase(v) == clase)).ToArray();
+        return Juntar(IntPtr.Zero).FindAll(v => Texto(v) == titulo && (string.IsNullOrEmpty(clase) || Clase(v) == clase)).ToArray();
     }
     public static IntPtr[] Hijas(IntPtr v) { return Juntar(v).ToArray(); }
     public static IntPtr Boton(IntPtr v, string texto) {
