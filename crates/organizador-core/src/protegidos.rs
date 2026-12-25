@@ -350,7 +350,7 @@ const MARCAS_DE_PROGRAMA: &[&str] = &[
 ];
 
 /// Motivo para no entrar en una carpeta, por su nombre.
-pub(crate) fn motivo_por_nombre(nombre: &str, vecinos: &Vecinos) -> Option<Motivo> {
+pub fn motivo_por_nombre(nombre: &str, vecinos: &Vecinos) -> Option<Motivo> {
     let n = casefold(nombre);
     if CARPETAS_DE_PROYECTO.contains(&n.as_str()) {
         return Some(Motivo::Proyecto);
@@ -384,8 +384,7 @@ pub fn es_pagina_con_carpeta(nombre: &str, vecinos: &Vecinos) -> bool {
 }
 
 /// Motivo por el que lo que hay **directamente** en una carpeta indica que es una unidad.
-/// Los nombres van en minúsculas.
-pub(crate) fn motivo_por_contenido(nombres: &[String]) -> Option<Motivo> {
+fn motivo_por_contenido(nombres: &[String]) -> Option<Motivo> {
     let mut exe = false;
     let mut pieza = false;
     for n in nombres {
@@ -458,6 +457,17 @@ pub fn motivo_raiz(ruta: &Path) -> Option<Motivo> {
         .iter()
         .any(|m| fs::symlink_metadata(ruta.join(m)).is_ok())
         .then_some(Motivo::Proyecto)
+}
+
+/// Motivo para dejar entera una subcarpeta por lo que tiene **directamente** adentro, sin
+/// mirar más abajo. Los nombres van en minúsculas.
+pub fn motivo_de_nivel<'a>(
+    _nombre: &str,
+    carpetas: impl Iterator<Item = &'a str>,
+    archivos: impl Iterator<Item = &'a str>,
+) -> Option<Motivo> {
+    let nombres: Vec<String> = carpetas.chain(archivos).map(str::to_string).collect();
+    motivo_por_contenido(&nombres)
 }
 
 #[cfg(test)]

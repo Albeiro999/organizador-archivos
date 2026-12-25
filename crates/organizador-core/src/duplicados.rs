@@ -288,7 +288,19 @@ impl Busqueda<'_> {
             .iter()
             .map(|e| casefold(&e.file_name().to_string_lossy()))
             .collect();
-        if let Some(m) = motivo_para_no_entrar(p.lugar, &nombres) {
+        let es_carpeta = |e: &fs::DirEntry| e.file_type().is_ok_and(|t| t.is_dir());
+        let (carpetas, archivos): (Vec<_>, Vec<_>) = nombres
+            .iter()
+            .map(String::as_str)
+            .zip(&entradas)
+            .partition(|(_, e)| es_carpeta(e));
+        let nombre = p.ruta.file_name().unwrap_or_default().to_string_lossy();
+        let suyo = protegidos::motivo_de_nivel(
+            &casefold(&nombre),
+            carpetas.into_iter().map(|(n, _)| n),
+            archivos.into_iter().map(|(n, _)| n),
+        );
+        if let Some(m) = suyo.and_then(|m| motivo_para_no_entrar(p.lugar, m)) {
             match p.rama {
                 Some(r) => self.ramas[r].motivo = Some(m),
                 None => self.omitir(p.ruta, m),
@@ -649,9 +661,9 @@ fn cambio() -> Error {
     Error::Io(Problema(ClaseFallo::Cambio).into())
 }
 
-/// Motivo para dejar entera una carpeta por lo que tiene directamente adentro.
-fn motivo_para_no_entrar(lugar: Lugar, nombres: &[String]) -> Option<Motivo> {
-    match (lugar, protegidos::motivo_por_contenido(nombres)?) {
+/// Si por lo que tiene directamente adentro hay que dejar entera una carpeta.
+fn motivo_para_no_entrar(lugar: Lugar, parece: Motivo) -> Option<Motivo> {
+    match (lugar, parece) {
         // En Descargas es normal tener un `.exe` y un `.dll` sueltos.
         (Lugar::Raiz, _) => None,
         (Lugar::Comun, m) => Some(m),
