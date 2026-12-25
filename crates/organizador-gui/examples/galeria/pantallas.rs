@@ -345,7 +345,9 @@ impl Galeria {
                 let _ = ui.add(ItemMenu::nuevo("Documentos").elegido(true));
             });
         });
-        let grupos: [(&str, &str, Miniatura, &[(&str, &str)]); 3] = [
+        // Nombre, tamaño, dibujo y dónde está cada copia.
+        type Iguales<'a> = (&'a str, &'a str, Miniatura<'a>, &'a [(&'a str, &'a str)]);
+        let grupos: [Iguales; 3] = [
             (
                 "Asado cumple Nico.jpg",
                 "3 copias de 4,2 MB",

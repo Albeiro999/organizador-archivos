@@ -130,7 +130,7 @@ impl Vista {
                 let sub = subcarpeta(&plan, i);
                 // En las carpetas por fecha, lo más nuevo arriba.
                 let por_fecha = sub.starts_with(|c: char| c.is_ascii_digit());
-                let clave = claves[i as usize].clone();
+                let clave = como_se_cuenta(&claves[i as usize]);
                 if por_fecha {
                     (Reverse(Some(sub)), String::new(), clave)
                 } else {
@@ -218,7 +218,7 @@ impl Vista {
     /// Todos, en orden alfabético y sin encabezados: así está la carpeta ahora.
     pub fn sueltos(&self) -> Vec<Renglon> {
         let mut v: Vec<u32> = (0..self.len() as u32).collect();
-        v.sort_by_key(|&i| &self.claves[i as usize]);
+        v.sort_by_cached_key(|&i| como_se_cuenta(&self.claves[i as usize]));
         v.into_iter().map(Renglon::Archivo).collect()
     }
 
@@ -267,6 +267,29 @@ impl Vista {
             self.plan.solo(|m| !sacados.contains(&m.origen))
         }
     }
+}
+
+/// Para ordenar nombres como los ordena una persona (y el Explorador): «foto 2» va antes que
+/// «foto 10». Cada número queda precedido por cuántas cifras tiene.
+fn como_se_cuenta(nombre: &str) -> String {
+    /// Con más cifras que estas no es un número que alguien cuente.
+    const CIFRAS: usize = 40;
+    let mut salida = String::with_capacity(nombre.len() + 4);
+    let mut resto = nombre;
+    while let Some(desde) = resto.find(|c: char| c.is_ascii_digit()) {
+        let (antes, numero) = resto.split_at(desde);
+        let hasta = numero
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(numero.len());
+        let (numero, despues) = numero.split_at(hasta);
+        let valor = numero.trim_start_matches('0');
+        salida.push_str(antes);
+        salida.push(char::from(b'0' + valor.len().min(CIFRAS) as u8));
+        salida.push_str(valor);
+        resto = despues;
+    }
+    salida.push_str(resto);
+    salida
 }
 
 /// Nombre actual del archivo.
@@ -339,6 +362,35 @@ mod tests {
             });
         }
         p
+    }
+
+    #[test]
+    fn los_numeros_se_ordenan_como_se_cuentan() {
+        let en_orden = [
+            "2024-01-05 factura",
+            "10 cosas",
+            "foto",
+            "foto 0",
+            "foto 2",
+            "foto 2 (1)",
+            "foto 2 (12)",
+            "foto 010",
+            "foto 11",
+            "foto 100",
+            "foto a",
+            "v1.9",
+            "v1.10",
+            "v1.10.2",
+        ];
+        let mut v = en_orden;
+        v.reverse();
+        v.sort_by_key(|n| como_se_cuenta(n));
+        // El número más chico va primero, tenga las cifras que tenga.
+        assert_eq!(v[..2], ["10 cosas", "2024-01-05 factura"]);
+        assert_eq!(v[2..], en_orden[2..]);
+        let largo = "9".repeat(300);
+        assert!(como_se_cuenta(&largo).ends_with(&largo));
+        assert_eq!(como_se_cuenta("ñandú 7"), "ñandú 17");
     }
 
     fn nombres(v: &Vista, r: &[Renglon]) -> Vec<String> {

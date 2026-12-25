@@ -80,19 +80,10 @@ impl Mesa {
             let texto = a.label().or_else(|| a.value()).unwrap_or_default();
             let sirve = match a.role() {
                 Role::Label | Role::Heading | Role::Status => false,
-                Role::Button
-                | Role::Link
-                | Role::Switch
-                | Role::CheckBox
-                | Role::RadioButton
-                | Role::Tab
-                | Role::MenuItem
-                | Role::ComboBox
-                | Role::TextInput
-                | Role::SearchInput => true,
-                _ => continue,
+                Role::GenericContainer | Role::Window | Role::Image => continue,
+                _ => true,
             };
-            if !texto.is_empty() && !a.is_hidden() {
+            if !texto.is_empty() && !a.is_hidden() && a.raw_bounds().is_some() {
                 v.push((texto, n.rect(), sirve));
             }
         }
@@ -152,11 +143,13 @@ impl Mesa {
                 "{donde}: «{t}» se sale de la ventana: {r:?}"
             );
         }
-        for (i, (a, ra, _)) in nodos.iter().enumerate() {
-            for (b, rb, _) in &nodos[i + 1..] {
+        for (i, (a, ra, control)) in nodos.iter().enumerate() {
+            for (b, rb, otro) in &nodos[i + 1..] {
                 let juntos = ra.shrink(1.0).intersect(rb.shrink(1.0));
+                // Un control dentro de una fila se aprieta también un poco más allá de su borde.
+                let borde = if *control && *otro { 6.0 } else { 1.0 };
                 let uno_en_otro =
-                    ra.expand(1.0).contains_rect(*rb) || rb.expand(1.0).contains_rect(*ra);
+                    ra.expand(borde).contains_rect(*rb) || rb.expand(borde).contains_rect(*ra);
                 assert!(
                     !juntos.is_positive() || uno_en_otro,
                     "{donde}: «{a}» {ra:?} se encima con «{b}» {rb:?}"
@@ -198,18 +191,6 @@ fn todo_se_puede_hacer_con_el_teclado() {
     let mut x = Mesa::nueva(b, 1180.0, 760.0);
     x.esperar("Descargas, 3");
     let nada = Modifiers::NONE;
-    let llegar = |x: &mut Mesa, que: &str| {
-        let mut camino = Vec::new();
-        for _ in 0..60 {
-            x.tecla(nada, Key::Tab);
-            let f = x.foco().unwrap_or_default();
-            if f.starts_with(que) {
-                return;
-            }
-            camino.push(f);
-        }
-        panic!("con Tab no se llega a «{que}»: {camino:#?}");
-    };
     llegar(&mut x, "Descargas, 3");
     x.tecla(nada, Key::Enter);
     x.esperar("Quedarían guardados");
@@ -374,4 +355,172 @@ fn con_tab_se_llega_a_todo() {
         x.m().ir_a(s);
         se_recorre_con_tab(&mut x, &format!("{s:?}"));
     }
+}
+
+/// Aprieta Tab hasta llegar a algo que empieza así.
+#[track_caller]
+fn llegar(x: &mut Mesa, que: &str) {
+    let mut camino = Vec::new();
+    for _ in 0..60 {
+        x.tecla(Modifiers::NONE, Key::Tab);
+        let f = x.foco().unwrap_or_default();
+        if f.starts_with(que) {
+            return;
+        }
+        camino.push(f);
+    }
+    panic!("con Tab no se llega a «{que}»: {camino:#?}");
+}
+
+#[test]
+fn en_las_listas_se_anda_con_las_flechas() {
+    let mut b = Banco::nuevo();
+    let nombres: Vec<String> = (10..210).map(|i| format!("{i}.jpg")).collect();
+    let mut nombres: Vec<&str> = nombres.iter().map(String::as_str).collect();
+    nombres.extend(["b.pdf", "c.xml", "d.xml"]);
+    let d = b.carpeta("d", &nombres);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.quieta();
+    let ninguna = Modifiers::NONE;
+    let se_ve = |x: &Mesa| {
+        let id = x.0.ctx.memory(|m| m.focused()).expect("nada tiene el foco");
+        let r = x.0.ctx.read_response(id).unwrap();
+        assert!(
+            r.interact_rect.contains_rect(r.rect),
+            "{:?} no se ve",
+            x.foco()
+        );
+    };
+    // En los archivos: el que sigue, los de más abajo, el último y otra vez el primero.
+    let primero = x.boton("10.jpg").accesskit_node().id();
+    x.0.ctx
+        .memory_mut(|m| m.focused().into_iter().for_each(|i| m.surrender_focus(i)));
+    llegar(&mut x, "10.jpg");
+    assert_eq!(x.boton("10.jpg").accesskit_node().id(), primero);
+    for (tecla, llega) in [
+        (Key::ArrowDown, "11.jpg"),
+        (Key::ArrowDown, "12.jpg"),
+        (Key::ArrowUp, "11.jpg"),
+        (Key::End, "209.jpg"),
+        (Key::ArrowDown, "209.jpg"),
+        (Key::ArrowUp, "208.jpg"),
+        (Key::Home, "10.jpg"),
+        (Key::ArrowUp, "10.jpg"),
+    ] {
+        x.tecla(ninguna, tecla);
+        assert_eq!(x.foco().as_deref(), Some(llega), "con {tecla:?}");
+        se_ve(&x);
+    }
+    x.tecla(ninguna, Key::PageDown);
+    let f = x.foco().unwrap();
+    assert!(f.ends_with(".jpg") && f != "10.jpg", "{f}");
+    se_ve(&x);
+    // Con Espacio se saca y se vuelve a poner.
+    x.tecla(ninguna, Key::Space);
+    assert!(x.dice("Ordenar 202 archivos"));
+    x.tecla(ninguna, Key::Space);
+    assert!(x.dice("Ordenar 203 archivos"));
+    // Tab va a sus opciones y después sale de la lista.
+    x.tecla(ninguna, Key::Tab);
+    assert_eq!(x.foco(), Some(format!("Más opciones para {f}")));
+    x.tecla(ninguna, Key::ArrowDown);
+    let g = x.foco().unwrap();
+    assert!(
+        g.starts_with("Más opciones para ") && !g.ends_with(&f),
+        "{g}"
+    );
+    x.tecla(ninguna, Key::Tab);
+    assert_eq!(x.foco().as_deref(), Some("Ordenar 203 archivos"));
+
+    // En las carpetas: con las flechas se ve lo que va a cada una.
+    llegar(&mut x, "Imágenes");
+    x.tecla(ninguna, Key::ArrowDown);
+    let f = x.foco();
+    assert_eq!(f.as_deref(), Some("Documentos, 2 archivos"));
+    assert!(x.dice("c.xml") && !x.dice("10.jpg"));
+    x.tecla(ninguna, Key::End);
+    x.tecla(ninguna, Key::Home);
+    assert!(x.foco().unwrap().starts_with("Imágenes") && x.dice("10.jpg"));
+}
+
+#[test]
+fn la_carpeta_de_destino_se_elige_con_las_flechas() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.xml", "c.pdf"]);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.quieta();
+    x.0.get_by_label_contains("PDF, 1 archivo").click();
+    x.quieta();
+    x.tocar("Más opciones para c.pdf");
+    x.0.get_by_label_contains("Mandar a otra carpeta").click();
+    x.quieta();
+    x.esperar("¿A qué carpeta va?");
+    // Empieza en donde está y Enter ahí mismo no cambia nada.
+    let de_antes = x.foco().unwrap();
+    assert_eq!(de_antes, "PDF");
+    x.tecla(Modifiers::NONE, Key::ArrowDown);
+    let abajo = x.foco().unwrap();
+    x.tecla(Modifiers::NONE, Key::ArrowRight);
+    let destino = x.foco().unwrap();
+    assert!(abajo != de_antes && destino != abajo && destino != de_antes);
+    x.tecla(Modifiers::NONE, Key::Enter);
+    x.tocar("Ordenar 2 archivos");
+    x.esperar("Listo, 2 archivos");
+    assert!(hay(&d, &format!("{destino}/c.pdf")), "{destino}");
+}
+
+/// Las pantallas en ventanas de distinto ancho: nada se encima ni se corta.
+#[track_caller]
+fn revisar_lugares(letra: Letra) {
+    for ancho in [720.0, 860.0, 1000.0, 1180.0, 1600.0] {
+        let mut b = Banco::nuevo();
+        let largo = "un nombre que no entra en ningún renglón de la ventana aunque se la agrande \
+                     todo lo que da la pantalla más ancha.pdf";
+        let d = b.carpeta(
+            "Una carpeta con un nombre bastante largo",
+            &["a.jpg", largo, "c.xml", "acceso.lnk", "e.mp3", "f.zip"],
+        );
+        let otra = b.carpeta("Escritorio", &["x.jpg", "y.pdf"]);
+        b.conocida("Descargas", &d);
+        b.conocida("Escritorio", &otra);
+        // Bien alta, para que entre todo sin desplazar nada.
+        let mut x = Mesa::nueva(b, ancho, 2400.0);
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        let donde = |que: &str| format!("{que}, {ancho} de ancho, letra {letra:?}");
+        x.todo_en_su_lugar(&donde("inicio"));
+        x.m().abrir(&d);
+        x.todo_en_su_lugar(&donde("una carpeta"));
+        x.m().abrir(&otra);
+        x.todo_en_su_lugar(&donde("dos carpetas"));
+        x.m().ordenar(true);
+        x.todo_en_su_lugar(&donde("el resultado"));
+        for s in [
+            Seccion::Automatico,
+            Seccion::Copias,
+            Seccion::Historial,
+            Seccion::Ajustes,
+        ] {
+            x.m().ir_a(s);
+            x.todo_en_su_lugar(&donde(&format!("{s:?}")));
+        }
+    }
+}
+
+#[test]
+fn nada_se_encima() {
+    revisar_lugares(Letra::Normal);
+}
+
+#[test]
+fn nada_se_encima_con_letra_grande() {
+    revisar_lugares(Letra::Grande);
+}
+
+#[test]
+fn nada_se_encima_con_letra_mas_grande() {
+    revisar_lugares(Letra::MasGrande);
 }
