@@ -9,11 +9,11 @@
 //! antes de hacerlo. Es un archivo de texto con un JSON por línea:
 //!
 //! 1. la cabecera, con el registro (los movimientos planificados) y las carpetas de destino
-//!    que todavía no existían;
+//!    que todavía no existían, y cuáles de los archivos ya no estaban;
 //! 2. `{"i": 12, "destino": "…"}` si el archivo 12 tuvo que ir con otro nombre;
 //! 3. `{"vaciar": ["…"]}` con las carpetas que se van a borrar si quedaron vacías.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -35,6 +35,8 @@ struct CabeceraRef<'a> {
     diario: u32,
     registro: &'a Registro,
     carpetas: &'a [String],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ausentes: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +44,9 @@ struct Cabecera {
     registro: Registro,
     #[serde(default)]
     carpetas: Vec<String>,
+    /// Los que ya no estaban al empezar: si están en el destino, los llevó otro.
+    #[serde(default)]
+    ausentes: HashSet<usize>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -95,11 +100,17 @@ impl Diario {
                 Err(e) => return Err(e),
             }
         };
+        let movimientos = registro.movimientos.iter().enumerate();
+        let ausentes = movimientos
+            .filter(|(_, m)| fs::symlink_metadata(&m.origen).is_err())
+            .map(|(i, _)| i)
+            .collect();
         let escrito = (|| {
             let mut texto = serde_json::to_vec(&CabeceraRef {
                 diario: 1,
                 registro,
                 carpetas,
+                ausentes,
             })
             .map_err(io::Error::other)?;
             texto.push(b'\n');
@@ -302,6 +313,7 @@ fn reconstruir(cabecera: Cabecera, lineas: &[Linea]) -> Registro {
     registro.movimientos = std::mem::take(&mut registro.movimientos)
         .into_iter()
         .enumerate()
+        .filter(|(i, _)| !cabecera.ausentes.contains(i))
         .filter_map(|(i, m)| {
             let destino = desvios.get(&i).map_or(m.destino.as_str(), |d| *d);
             // Al empezar, el destino estaba libre: si ahora hay algo ahí y el original no

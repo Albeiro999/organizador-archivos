@@ -245,6 +245,26 @@ fn un_corte_se_anota_antes_de_deshacer() {
     );
 }
 
+/// La vista previa puede ser de antes de que otro guardara algunos.
+#[test]
+fn despues_de_un_corte_no_cuenta_los_que_habia_llevado_otro() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in ["a.jpg", "b.jpg", "c.jpg"] {
+        mk(&c.join(n));
+    }
+    let p = tipo(&c);
+    let mut otro = p.clone();
+    otro.movimientos.truncate(1);
+    aplicar(&otro, true).unwrap();
+    cortar_despues_de(&p, 1);
+    let r = historial::recuperar().unwrap();
+    assert_eq!(r.interrumpidas[0].movidos, 1);
+    let ultima = historial::ultimo().unwrap().unwrap();
+    assert_eq!(nombre(Path::new(&ultima.movimientos[0].origen)), "b.jpg");
+    drop(env);
+}
+
 /// El corte justo entre escribir el registro y borrar el diario.
 #[test]
 fn si_solo_falto_borrar_el_diario_no_se_da_por_cortada() {
