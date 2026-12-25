@@ -10,7 +10,9 @@ use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
     pos2, vec2, Align, Id, Layout, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
 };
-use organizador_core::nucleo::{Modo, Movimiento, Reacomodar};
+use organizador_core::categorias::{categoria_de, CARPETAS};
+use organizador_core::nucleo::{Modo, Movimiento, Omitido, Reacomodar};
+use organizador_core::protegidos::Motivo;
 use organizador_core::textos::{archivos_y_carpetas, miles, plural};
 
 use super::aparte::Aparte;
@@ -19,14 +21,16 @@ use super::{inicio, resultado, Luego, Pantallas};
 use crate::formato::{dia, fecha_de_archivo, tamano};
 use crate::modelo::operacion::Operacion;
 use crate::modelo::pestana::{Estado, Pestana, Ver};
-use crate::modelo::Modelo;
+use crate::modelo::{Modelo, Seccion};
 use crate::textos;
 use crate::ui::{
-    self, flechas, Aviso, Boton, BotonIcono, BotonPrincipal, Buscador, Casilla, Desplegable,
-    FilaArchivo, FilaCarpeta, Grupo, Icono, ItemMenu, Letra, Marca, Miniatura, Mosaico, Pasos,
-    RespuestaFila, Segmentos, Tema, Texto, Tono,
+    self, flechas, traer, Aviso, Boton, BotonIcono, BotonPrincipal, Buscador, Casilla, Desplegable,
+    Enlace, FilaArchivo, FilaCarpeta, Grupo, Icono, ItemMenu, Letra, Marca, Miniatura, Mosaico,
+    Pasos, RespuestaFila, Segmentos, Tema, Texto, Tono,
 };
-use crate::vista::{categoria, de_subcarpeta, nombre, nombre_de, Quietos, Renglon, Vista};
+use crate::vista::{
+    categoria, de_subcarpeta, nombre, nombre_de, Quietos, Renglon, Vista, SE_QUEDAN,
+};
 
 /// Lo que ocupa el botón de volver antes del título de una lista.
 const AIRE_DE_VOLVER: f32 = 38.0;
@@ -49,6 +53,8 @@ struct Cursor {
     en_opciones: bool,
     /// Todavía hay que llevarle el foco.
     falta: bool,
+    /// Lo que tenía el foco en la lista la última vez que se dibujó.
+    foco: Option<Id>,
 }
 
 /// Lo que esta pantalla recuerda mientras el programa está abierto.
@@ -486,7 +492,7 @@ fn carpetas(
                     }
                     if !x.quietos.is_empty() {
                         let r = FilaCarpeta::nueva(
-                            "Se quedan donde están",
+                            SE_QUEDAN,
                             textos::quietos(&x.quietos)
                                 .trim_end_matches('.')
                                 .to_string(),
@@ -594,7 +600,7 @@ fn archivos(
 
     let hallados = || {
         let a = renglones.iter();
-        a.filter(|r| matches!(r, Renglon::Archivo(_))).count()
+        a.filter(|r| !matches!(r, Renglon::Titulo(..))).count()
     };
     let (titulo, detalle) = match x.grupos.get(grupo) {
         _ if buscando => match hallados() {
@@ -685,7 +691,12 @@ fn lista_de_archivos(
     rango: std::ops::Range<usize>,
     luego: &Luego,
 ) {
-    let es_archivo = |n: usize| matches!(renglones.get(n), Some(Renglon::Archivo(_)));
+    let es_archivo = |n: usize| {
+        matches!(
+            renglones.get(n),
+            Some(Renglon::Archivo(_) | Renglon::Quieto(_))
+        )
+    };
     let Some(primero) = (0..renglones.len()).find(|n| es_archivo(*n)) else {
         return;
     };
@@ -698,7 +709,9 @@ fn lista_de_archivos(
             renglon: primero,
             en_opciones: false,
             falta: false,
+            foco: v.ordenar.cursor.and_then(|c| c.foco),
         });
+    let tenia = cursor.foco.take();
     let todo = ui.max_rect();
     let lugar = |n: usize| {
         let y = todo.top() + (n as f32 - rango.start as f32) * FilaArchivo::ALTO;
@@ -711,33 +724,36 @@ fn lista_de_archivos(
     let mut ir_a = None;
     for n in rango.clone().chain(aparte) {
         let zona = lugar(n);
-        let i = match &renglones[n] {
+        let nuevo = UiBuilder::new().max_rect(zona).layout(abajo());
+        let ultima = renglones.len() == n + 1 || !es_archivo(n + 1);
+        let es_el_del_teclado = n == en_el_teclado;
+        let r = match &renglones[n] {
             Renglon::Titulo(t, cuantos) => {
                 en(ui, zona, abajo(), |ui| encabezado(ui, t, *cuantos));
                 continue;
             }
-            Renglon::Archivo(i) => *i,
+            Renglon::Archivo(i) => un_archivo(
+                &mut ui.new_child(nuevo.scope_id(cual.with(i))),
+                v,
+                m,
+                p,
+                x,
+                *i,
+                ultima,
+                es_el_del_teclado,
+                hoy,
+                luego,
+            ),
+            Renglon::Quieto(i) => uno_quieto(
+                &mut ui.new_child(nuevo.scope_id(cual.with(("quieto", i)))),
+                m,
+                p,
+                &x.plan.omitidos[*i as usize],
+                ultima,
+                es_el_del_teclado,
+                luego,
+            ),
         };
-        let mut hijo = ui.new_child(
-            UiBuilder::new()
-                .scope_id(cual.with(i))
-                .max_rect(zona)
-                .layout(abajo()),
-        );
-        let ultima = renglones.len() == n + 1 || !es_archivo(n + 1);
-        let es_el_del_teclado = n == en_el_teclado;
-        let r = un_archivo(
-            &mut hijo,
-            v,
-            m,
-            p,
-            x,
-            i,
-            ultima,
-            es_el_del_teclado,
-            hoy,
-            luego,
-        );
         let tocado = r.fila.clicked() || r.casilla.as_ref().is_some_and(|c| c.clicked());
         if tocado {
             cursor.renglon = n;
@@ -745,13 +761,17 @@ fn lista_de_archivos(
         if !es_el_del_teclado {
             continue;
         }
-        for (r, en_opciones) in [(r.casilla, false), (r.opciones, true)] {
+        // Los que se quedan no llevan casilla; si no hay nada que hacer con ellos, tampoco botón.
+        let primero = r.casilla.or(r.accion);
+        let a_opciones = cursor.en_opciones || primero.is_none();
+        for (r, en_opciones) in [(primero, false), (r.opciones, true)] {
             let Some(r) = r else { continue };
-            if cursor.falta && cursor.en_opciones == en_opciones {
+            if cursor.falta && a_opciones == en_opciones {
                 cursor.falta = false;
                 r.request_focus();
             }
             if r.has_focus() {
+                cursor.foco = Some(r.id);
                 cursor.en_opciones = en_opciones;
                 let pasos = Pasos {
                     fila: 1,
@@ -775,6 +795,10 @@ fn lista_de_archivos(
             ui.scroll_to_rect(lugar(n), None);
             ui.request_repaint();
         }
+    } else if tenia.is_some() && cursor.foco.is_none() && ui.memory(|m| m.focused()) == tenia {
+        // Lo que tenía el foco dejó de estar (uno que ya no se queda): sigue el que quedó ahí.
+        cursor.falta = true;
+        ui.request_repaint();
     }
     v.ordenar.cursor = Some(cursor);
 }
@@ -822,7 +846,11 @@ fn un_archivo(
     };
     let aparte = &mut v.aparte;
     let grupo = &x.grupos[x.grupo_de(i)].nombre;
-    let r = FilaArchivo::nueva(nombre(mov), detalle(x, mov, hoy), miniatura)
+    let mut detalle = detalle(x, mov, hoy);
+    if !incluido && !p.busqueda().trim().is_empty() {
+        detalle = format!("Se queda por esta vez, {detalle}");
+    }
+    let r = FilaArchivo::nueva(nombre(mov), detalle, miniatura)
         .marcada(incluido)
         .ultima(ultima)
         .con_tab(con_tab)
@@ -836,6 +864,67 @@ fn un_archivo(
     }
     if r.fila.double_clicked() {
         m.abrir_afuera(&mov.origen);
+    }
+    r
+}
+
+/// Uno que se encontró buscando y que se queda: por qué y, si es por algo que pidió la persona,
+/// un botón para que se mueva.
+fn uno_quieto(
+    ui: &mut Ui,
+    m: &Modelo,
+    p: &Pestana,
+    o: &Omitido,
+    ultima: bool,
+    con_tab: bool,
+    luego: &Luego,
+) -> RespuestaFila {
+    let nombre = nombre_de(&o.ruta);
+    let escrito = match o.motivo {
+        Motivo::Excluido => p.no_mover_de(nombre),
+        _ => Vec::new(),
+    };
+    let categoria = if o.es_carpeta {
+        CARPETAS
+    } else {
+        categoria_de(nombre)
+    };
+    let detalle = textos::se_queda(nombre, o.motivo, &escrito);
+    let mut fila = FilaArchivo::nueva(nombre, detalle, Miniatura::Categoria(categoria))
+        .ultima(ultima)
+        .con_tab(con_tab);
+    if !escrito.is_empty() {
+        let texto = textos::volver_a_mover(nombre, &escrito);
+        let dicho = format!("{texto}: {nombre}");
+        fila = fila.accion(Boton::nuevo(texto).nombre(dicho));
+    } else if o.motivo == Motivo::Regla {
+        let dicho = format!("Ver tus reglas, por {nombre}");
+        fila = fila.accion(Boton::nuevo("Ver tus reglas").nombre(dicho));
+    }
+    let r = fila.mostrar_con_menu(ui, |ui| {
+        let ruta = o.ruta.clone();
+        if ui
+            .add(ItemMenu::nuevo("Abrir").icono(Icono::Abrir))
+            .clicked()
+        {
+            let r = ruta.clone();
+            luego.hacer(move |m| m.abrir_afuera(&r));
+        }
+        let mostrar = ItemMenu::nuevo("Mostrar en su carpeta").icono(Icono::MostrarEnCarpeta);
+        if ui.add(mostrar).clicked() {
+            luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
+        }
+    });
+    if r.accion.as_ref().is_some_and(|a| a.clicked()) {
+        if escrito.is_empty() {
+            luego.hacer(|m| m.ir_a(Seccion::Ajustes));
+        } else {
+            let carpeta = p.ruta.clone();
+            luego.hacer(move |m| m.volver_a_mover(&carpeta, &escrito));
+        }
+    }
+    if r.fila.double_clicked() {
+        m.abrir_afuera(&o.ruta);
     }
     r
 }
@@ -903,7 +992,7 @@ fn menu(
     }
     if item(ui, "Dejarlo siempre donde está", Icono::Candado) {
         let n = nombre(m).to_string();
-        luego.hacer(move |m| m.cambiar_preferencias(|p| p.no_mover.push(n)));
+        luego.hacer(move |m| m.dejar_siempre(&n));
     }
 }
 
@@ -946,7 +1035,7 @@ fn quietos(ui: &mut Ui, v: &mut Pantallas, p: &Pestana, x: &Arc<Vista>, luego: &
             if volver {
                 ui.add_space(AIRE_DE_VOLVER);
             }
-            ui.add(Texto::subtitulo("Se quedan donde están").una_linea());
+            ui.add(Texto::subtitulo(SE_QUEDAN).una_linea());
         },
         |_| {},
     );
@@ -958,19 +1047,21 @@ fn quietos(ui: &mut Ui, v: &mut Pantallas, p: &Pestana, x: &Arc<Vista>, luego: &
         &x.quietos,
         renglones,
         &p.ruta,
-        Some(luego),
+        Some((p, luego)),
     );
 }
 
-/// `luego`: `None` si ya se ordenó y no tiene sentido ofrecer moverlos.
+/// `mover`: `None` si ya se ordenó y no tiene sentido ofrecer moverlos. Devuelve si la persona
+/// pidió mover alguno.
 pub(super) fn lista_de_quietos(
     ui: &mut Ui,
     id: impl eframe::egui::AsIdSalt,
     quietos: &[Quietos],
     renglones: &[Quieto],
     raiz: &Path,
-    luego: Option<&Luego>,
-) {
+    mover: Option<(&Pestana, &Luego)>,
+) -> bool {
+    let mut pidio = false;
     const ALTO: f32 = 28.0;
     /// Cuántos renglones ocupa un motivo.
     const MOTIVO: usize = 3;
@@ -997,7 +1088,8 @@ pub(super) fn lista_de_quietos(
             let primero = desde.partition_point(|d| ((d + MOTIVO) as f32) * ALTO < visto.top());
             for n in primero..renglones.len() {
                 let y = desde[n] as f32 * ALTO;
-                if y > visto.bottom() {
+                // Uno más de los que se ven: si no, con Tab no se llegaría al que sigue.
+                if y > visto.bottom() + ALTO {
                     break;
                 }
                 let alto = match renglones[n] {
@@ -1006,21 +1098,51 @@ pub(super) fn lista_de_quietos(
                 };
                 let rect = Rect::from_min_size(origen + vec2(0.0, y), vec2(ancho, alto));
                 match renglones[n] {
-                    Quieto::Motivo(i) => un_motivo(ui, &quietos[i], rect, n > 0, luego),
+                    Quieto::Motivo(i) => {
+                        pidio |= un_motivo(ui, &quietos[i], rect, n > 0, mover.map(|(_, l)| l));
+                    }
                     Quieto::Archivo(i, k) => {
                         let ruta = &quietos[i].rutas[k];
                         let corta = ruta.strip_prefix(raiz).unwrap_or(ruta);
                         let corta = corta.to_string_lossy();
-                        en(ui, rect, Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(ui::Nombre::nuevo(&corta).letra(Letra::Chica).suave());
+                        let mover = mover.filter(|_| quietos[i].motivo == Motivo::Excluido);
+                        en(ui, rect, Layout::right_to_left(Align::Center), |ui| {
+                            if let Some((p, luego)) = mover {
+                                pidio |= mover_uno(ui, p, nombre_de(ruta), rect, luego);
+                                ui.add_space(12.0);
+                            }
+                            let resto = ui.available_rect_before_wrap();
+                            en(ui, resto, Layout::left_to_right(Align::Center), |ui| {
+                                ui.add(ui::Nombre::nuevo(&corta).letra(Letra::Chica).suave());
+                            });
                         });
                     }
                 }
             }
         });
+    pidio
 }
 
-fn un_motivo(ui: &mut Ui, q: &Quietos, rect: Rect, con_linea: bool, luego: Option<&Luego>) {
+/// Al lado de uno que la persona pidió no mover: la manera de volver atrás solo eso.
+fn mover_uno(ui: &mut Ui, p: &Pestana, nombre: &str, rect: Rect, luego: &Luego) -> bool {
+    let escrito = p.no_mover_de(nombre);
+    if escrito.is_empty() {
+        return false;
+    }
+    let texto = textos::volver_a_mover(nombre, &escrito);
+    let dicho = format!("{texto}: {nombre}");
+    let enlace = Enlace::nuevo(texto).suave().letra(Letra::Chica);
+    let r = ui.add(enlace.nombre(dicho));
+    traer(ui, &r, rect);
+    if r.clicked() {
+        let carpeta = p.ruta.clone();
+        luego.hacer(move |m| m.volver_a_mover(&carpeta, &escrito));
+    }
+    r.clicked()
+}
+
+fn un_motivo(ui: &mut Ui, q: &Quietos, rect: Rect, con_linea: bool, luego: Option<&Luego>) -> bool {
+    let mut pidio = false;
     if con_linea {
         let linea = Stroke::new(1.0, Tema::de(ui).linea);
         ui.painter().hline(rect.x_range(), rect.top() + 12.5, linea);
@@ -1051,9 +1173,11 @@ fn un_motivo(ui: &mut Ui, q: &Quietos, rect: Rect, con_linea: bool, luego: Optio
             if ui.add(Boton::nuevo("Mover también").chico()).clicked() {
                 let motivo = q.motivo;
                 luego.hacer(move |m| m.mover_tambien(motivo));
+                pidio = true;
             }
         },
     );
+    pidio
 }
 
 // ----------------------------------------------------------------------- pie

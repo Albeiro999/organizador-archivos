@@ -43,7 +43,7 @@ use crate::ajustes::{self, Ajustes, Lectura, Preferencias};
 use crate::pedidos::Pedido;
 use crate::sistema::{Arranque, Sistema};
 use crate::trabajos::{soltar, Despertar, Fila, Trabajos};
-use crate::vista::Vista;
+use crate::vista::{nombre_de, Vista};
 
 use automatico::Automatico;
 use carteles::{Accion, Cartel, Tono};
@@ -397,6 +397,7 @@ impl Modelo {
             self.mirar_otra_vez();
         }
         self.carteles.retain(|c| c.hasta.is_none_or(|h| h > ahora));
+        self.sacar_carteles_viejos();
 
         // Lo que espera lugar para analizarse arranca cuando termina otro.
         let horas = self
@@ -783,7 +784,13 @@ impl Modelo {
 
     /// Cambia cómo se ordena la carpeta que se está mirando.
     pub fn cambiar_preferencias(&mut self, f: impl FnOnce(&mut Preferencias)) {
-        let Some(p) = self.actual.and_then(|i| self.pestanas.get_mut(i)) else {
+        if let Some(i) = self.actual {
+            self.cambiar_preferencias_de(i, f);
+        }
+    }
+
+    fn cambiar_preferencias_de(&mut self, i: usize, f: impl FnOnce(&mut Preferencias)) {
+        let Some(p) = self.pestanas.get_mut(i) else {
             return;
         };
         let antes = p.preferencias.clone();
@@ -829,13 +836,54 @@ impl Modelo {
 
     /// Mueve también los archivos que se habían dejado por este motivo.
     pub fn mover_tambien(&mut self, motivo: Motivo) {
+        // De «No mover nunca», solo lo que dejó quieto a alguno: lo demás puede ser para otro día.
+        let nombres: Vec<String> = match self.pestana().and_then(Pestana::vista) {
+            Some(v) if motivo == Motivo::Excluido => {
+                let q = v.quietos.iter().filter(|q| q.motivo == motivo);
+                q.flat_map(|q| &q.rutas)
+                    .map(|r| nombre_de(r).to_string())
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
         self.cambiar_preferencias(|p| match motivo {
             Motivo::AccesoDirecto => p.accesos_directos = true,
             Motivo::Temporal | Motivo::InternoDePrograma => p.internos = true,
             Motivo::Oculto => p.ocultos = true,
-            Motivo::Excluido => p.no_mover.clear(),
+            Motivo::Excluido => p
+                .no_mover
+                .retain(|x| !nombres.iter().any(|n| nucleo::excluye(x, n))),
             _ => {}
         });
+    }
+
+    /// Un archivo de la carpeta que se está mirando se queda siempre donde está. Como sale de la
+    /// lista, se dice cuál fue y se ofrece volver atrás.
+    pub fn dejar_siempre(&mut self, nombre: &str) {
+        let Some(carpeta) = self.pestana().map(|p| p.ruta.clone()) else {
+            return;
+        };
+        let que = nombre.to_string();
+        self.cambiar_preferencias(|p| p.no_mover.push(que.clone()));
+        // Con uno alcanza: el anterior se encuentra buscándolo.
+        self.carteles
+            .retain(|c| !c.botones.iter().any(|(_, a)| es_volver_a_mover(a)));
+        self.avisar(
+            Tono::Nota,
+            format!("{nombre} no se va a mover nunca"),
+            Vec::new(),
+            vec![(
+                "Deshacer".to_string(),
+                Accion::VolverAMover { carpeta, que },
+            )],
+        );
+    }
+
+    /// Saca esto de «No mover nunca» en `carpeta`, si sigue abierta.
+    pub fn volver_a_mover(&mut self, carpeta: &Path, que: &[String]) {
+        if let Some(i) = self.pestanas.iter().position(|p| p.ruta == carpeta) {
+            self.cambiar_preferencias_de(i, |p| p.no_mover.retain(|x| !que.contains(x)));
+        }
     }
 
     /// Qué hacer, por esta vez, con lo que ya estaba ordenado.
@@ -1807,14 +1855,14 @@ impl Modelo {
         self.proximo_id += 1;
         let texto = texto.into();
         // Lo que falló o pide decidir algo se queda hasta que la persona lo cierre.
-        let solo_abre = |a: &Accion| {
+        let puede_irse = |a: &Accion| {
             matches!(
                 a,
                 Accion::Abrir(_) | Accion::AbrirPapelera | Accion::VerHistorial
-            )
+            ) || es_volver_a_mover(a) // también se puede desde el buscador
         };
         let se_va =
-            matches!(tono, Tono::Bien | Tono::Nota) && botones.iter().all(|(_, a)| solo_abre(a));
+            matches!(tono, Tono::Bien | Tono::Nota) && botones.iter().all(|(_, a)| puede_irse(a));
         let dura = CARTEL * if botones.is_empty() { 1 } else { 2 };
         self.carteles.retain(|c| c.texto != texto);
         if self.carteles.len() >= 3 {
@@ -1828,6 +1876,20 @@ impl Modelo {
             botones,
             hasta: se_va.then(|| self.ahora + dura),
         });
+    }
+
+    /// Los que ofrecen volver atrás algo que ya se cambió de otra manera, o en una carpeta que se
+    /// cerró, no sirven más.
+    fn sacar_carteles_viejos(&mut self) {
+        let pestanas = &self.pestanas;
+        let vale = |a: &Accion| match a {
+            Accion::VolverAMover { carpeta, que } => pestanas
+                .iter()
+                .any(|p| p.ruta == *carpeta && p.preferencias.no_mover.contains(que)),
+            _ => true,
+        };
+        self.carteles
+            .retain(|c| c.botones.iter().all(|(_, a)| vale(a)));
     }
 
     /// Un dato que se va solo («Copiado»).
@@ -1855,6 +1917,7 @@ impl Modelo {
             Accion::AbrirPapelera => self.afuera(Path::new("la Papelera"), |s| s.abrir_papelera()),
             Accion::Enlace(url) => self.abrir_enlace(&url),
             Accion::CrearRegla => self.crear_regla(),
+            Accion::VolverAMover { carpeta, que } => self.volver_a_mover(&carpeta, &[que]),
             Accion::Reiniciar => self.editar_automatico(|_| {}),
             Accion::Copiar(_) => {}
         }
@@ -1985,6 +2048,10 @@ impl Modelo {
         }
         // Al soltar la fila se espera a que termine de escribir.
     }
+}
+
+fn es_volver_a_mover(a: &Accion) -> bool {
+    matches!(a, Accion::VolverAMover { .. })
 }
 
 /// Lo que pasó con una de las carpetas que se ordenaron. `None` si se detuvo antes de llegar

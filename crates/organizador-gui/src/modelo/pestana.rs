@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use organizador_core::categorias::separar_extension;
-use organizador_core::nucleo::{Plan, Reacomodar, Subcarpeta};
+use organizador_core::nucleo::{excluye, Plan, Reacomodar, Subcarpeta};
 use organizador_core::protegidos::Motivo;
 
 use super::hecho::Hecho;
@@ -102,6 +102,10 @@ pub struct Pestana {
     pub(super) elegidas: BTreeMap<PathBuf, String>,
     vista: Option<Arc<Vista>>,
     al_dia: bool,
+    /// Lo que había en «No mover nunca» al pedir el último análisis, y con lo que se hizo la vista:
+    /// lo que se ve sigue siendo eso hasta que llegue otra.
+    no_mover_pedido: Vec<String>,
+    no_mover_visto: Vec<String>,
     /// Archivos que la persona sacó. Se recuerdan por su ruta: la vista puede cambiar.
     sacados: HashSet<PathBuf>,
     /// Lo mismo, por posición en la vista.
@@ -128,6 +132,8 @@ impl Pestana {
             id,
             ruta,
             nombre,
+            no_mover_pedido: p.no_mover.clone(),
+            no_mover_visto: Vec::new(),
             preferencias: p,
             estado: Estado::Analizando,
             ver: Ver::Ordenada,
@@ -246,6 +252,12 @@ impl Pestana {
             .map(String::as_str)
     }
 
+    /// Lo que hay escrito en «No mover nunca» que dejó quieto a un archivo de la vista.
+    pub fn no_mover_de(&self, nombre: &str) -> Vec<String> {
+        let escrito = self.no_mover_visto.iter();
+        escrito.filter(|p| excluye(p, nombre)).cloned().collect()
+    }
+
     /// El plan, sin lo que la persona sacó. Es lo que se aplica.
     pub fn plan(&self) -> Option<Plan> {
         self.vista.as_ref().map(|v| v.plan_sin(&self.sacados))
@@ -350,6 +362,7 @@ impl Pestana {
         self.al_dia = true;
         self.empezo = None;
         self.termino = Some(ahora);
+        self.no_mover_visto.clone_from(&self.no_mover_pedido);
         // Si no cambió nada, tampoco cambia lo que se está mirando.
         if self.vista.as_ref().is_some_and(|v| Arc::ptr_eq(v, &vista)) {
             return;
@@ -389,6 +402,7 @@ impl Pestana {
         self.dejar_de_analizar();
         self.cancelar = Arc::default();
         self.vistos = Arc::default();
+        self.no_mover_pedido.clone_from(&self.preferencias.no_mover);
         self.al_dia &= self.pendiente.is_none();
         self.pendiente = None;
         self.otra_vez = false;

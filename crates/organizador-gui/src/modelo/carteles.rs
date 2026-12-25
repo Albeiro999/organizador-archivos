@@ -39,6 +39,13 @@ pub enum Accion {
     Copiar(String),
     /// Crear la regla que se sugirió en la pestaña actual.
     CrearRegla,
+    /// Sacar esto de «No mover nunca» en esa carpeta.
+    VolverAMover {
+        /// La carpeta, tal como está abierta.
+        carpeta: PathBuf,
+        /// Lo que se había agregado.
+        que: String,
+    },
     /// Volver a prender el proceso que cuida las carpetas.
     Reiniciar,
 }

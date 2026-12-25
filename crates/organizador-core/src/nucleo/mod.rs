@@ -33,7 +33,7 @@ pub use mover::{mover_archivo, son_iguales};
 pub(crate) use nombres::Ocupados;
 pub(crate) use planificar::{es_anio, es_mes, largo, nombres_de_destino, propios, LARGO_MAXIMO};
 pub use planificar::{
-    mejorables, planificar, planificar_con, subcarpetas, EstadoSubcarpeta, Subcarpeta,
+    excluye, mejorables, planificar, planificar_con, subcarpetas, EstadoSubcarpeta, Subcarpeta,
 };
 pub(crate) use validar::resolver;
 pub use validar::{motivo_rechazo, validar_carpeta, Lugares};

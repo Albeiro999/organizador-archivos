@@ -20,7 +20,7 @@ pub mod widgets;
 
 use eframe::egui;
 
-pub(crate) use foco::{flechas, Pasos};
+pub(crate) use foco::{flechas, traer, Pasos};
 pub use fuentes::Letra;
 pub use iconos::Icono;
 pub(crate) use lector::conjunto;

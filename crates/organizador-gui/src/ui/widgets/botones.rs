@@ -180,6 +180,7 @@ pub struct Boton<'a> {
     nombre: Option<Cow<'a, str>>,
     icono: Option<(Icono, f32)>,
     chico: bool,
+    con_tab: bool,
     /// Los que abren un menú llevan una flecha, y quedan marcados mientras está abierto.
     pub(super) abierto: Option<bool>,
 }
@@ -191,6 +192,7 @@ impl<'a> Boton<'a> {
             nombre: None,
             icono: None,
             chico: false,
+            con_tab: true,
             abierto: None,
         }
     }
@@ -211,6 +213,12 @@ impl<'a> Boton<'a> {
     /// Un poco más bajo, para ir al final de una fila.
     pub fn chico(mut self) -> Self {
         self.chico = true;
+        self
+    }
+
+    /// Si se llega con Tab.
+    pub(crate) fn con_tab(mut self, con_tab: bool) -> Self {
+        self.con_tab = con_tab;
         self
     }
 }
@@ -234,7 +242,7 @@ impl Widget for Boton<'_> {
                 antes + galley.size().x + despues + 2.0 * MARGEN,
                 alto.max(galley.size().y + 12.0),
             ),
-            Sense::click(),
+            apretable(self.con_tab),
         );
         let r = una_vez(r);
         foco::traer(ui, &r, rect);
