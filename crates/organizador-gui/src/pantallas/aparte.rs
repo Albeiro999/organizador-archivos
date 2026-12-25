@@ -1,0 +1,567 @@
+//! Lo que se abre encima de la ventana: preguntas, opciones y listas.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use eframe::egui::{vec2, Align, Layout, ScrollArea, Ui};
+use organizador_core::categorias::{nombres_de_categorias, nombres_simples, CARPETAS, COPIAS};
+use organizador_core::nucleo::{EstadoSubcarpeta, Movimiento, Reacomodar};
+use organizador_core::reglas::{problema_de_carpeta, Accion, Regla};
+use organizador_core::textos::plural;
+
+use super::lugar::{chica, fuerte, linea, si_o_no};
+use super::ordenar::{elegir, lista_de_quietos, Quieto};
+use super::{Luego, Pantallas};
+use crate::ajustes::{separar_nombres, Preferencias};
+use crate::modelo::hecho::{Hecho, Problemas};
+use crate::modelo::pestana::Pestana;
+use crate::modelo::{self, Modelo};
+use crate::textos;
+use crate::ui::{
+    Boton, Campo, Casilla, Dialogo, Letra, Nombre, OpcionCarpeta, Respuesta, Segmentos, Texto,
+};
+use crate::vista::{nombre, Quietos};
+
+/// Una ventana abierta encima, con lo que la persona lleva elegido en ella.
+pub(super) enum Aparte {
+    /// A qué carpeta mandar un archivo.
+    Destino {
+        origen: PathBuf,
+        nombre: String,
+        /// La que se eligió de la lista.
+        elegida: Option<String>,
+        /// La que se escribió.
+        otra: String,
+    },
+    /// Todo lo que se puede cambiar de cómo se ordena una carpeta.
+    Opciones {
+        p: Box<Preferencias>,
+        no_mover: String,
+        /// Volver a acomodar también lo que ya está en su lugar.
+        todo: bool,
+    },
+    /// Una regla nueva.
+    Regla(ReglaNueva),
+    /// Qué archivos no se pudieron mover.
+    Problemas {
+        problemas: Vec<Problemas>,
+        texto: String,
+    },
+    /// Qué archivos se quedaron donde estaban.
+    Quietos {
+        raiz: PathBuf,
+        quietos: Vec<Quietos>,
+        renglones: Vec<Quieto>,
+    },
+}
+
+/// Lo que se va escribiendo de una regla.
+#[derive(Default)]
+pub(super) struct ReglaNueva {
+    extension: String,
+    contiene: String,
+    no_mover: bool,
+    carpeta: String,
+}
+
+impl Aparte {
+    pub(super) fn destino(p: &Pestana, m: &Movimiento, grupo: &str) -> Aparte {
+        let _ = p;
+        Aparte::Destino {
+            origen: m.origen.clone(),
+            nombre: nombre(m).to_string(),
+            elegida: Some(grupo.to_string()),
+            otra: String::new(),
+        }
+    }
+
+    pub(super) fn opciones(p: &Pestana) -> Aparte {
+        Aparte::Opciones {
+            no_mover: p.preferencias.no_mover.join(", "),
+            todo: p.reacomodar() == Reacomodar::Todo,
+            p: Box::new(p.preferencias.clone()),
+        }
+    }
+
+    pub(super) fn problemas(h: &Hecho) -> Aparte {
+        Aparte::Problemas {
+            problemas: h.problemas.clone(),
+            texto: h.lista_de_problemas(),
+        }
+    }
+}
+
+pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego) {
+    if let Some(d) = m.dialogo() {
+        return pregunta(ui, m, d, luego);
+    }
+    let Some(mut a) = v.aparte.take() else { return };
+    let sigue = match &mut a {
+        Aparte::Destino {
+            origen,
+            nombre,
+            elegida,
+            otra,
+        } => destino(ui, m, origen, nombre, elegida, otra, luego),
+        Aparte::Opciones { p, no_mover, todo } => opciones(ui, m, p, no_mover, todo, luego),
+        Aparte::Regla(r) => regla(ui, m, r, luego),
+        Aparte::Problemas { problemas, texto } => lista_de_problemas(ui, problemas, texto, luego),
+        Aparte::Quietos {
+            raiz,
+            quietos,
+            renglones,
+        } => {
+            let r = Dialogo::nuevo("Se quedaron donde estaban", "Abrir la carpeta")
+                .cancelar("Cerrar")
+                .ancho(560.0)
+                .mostrar_con(ui.ctx(), "quietos", |ui| {
+                    ui.add_space(6.0);
+                    let alto = alto_comodo(ui, 380.0);
+                    ui.allocate_ui(vec2(ui.available_width(), alto), |ui| {
+                        ui.set_height(alto);
+                        lista_de_quietos(ui, "quietos", quietos, renglones, raiz, None);
+                    });
+                });
+            if r == Some(Respuesta::Confirmar) {
+                let raiz = raiz.clone();
+                luego.hacer(move |m| m.abrir_afuera(&raiz));
+            }
+            r.is_none()
+        }
+    };
+    if sigue {
+        v.aparte = Some(a);
+    }
+}
+
+/// Hasta `quiere` puntos de alto, sin que los botones queden afuera de la ventana.
+fn alto_comodo(ui: &Ui, quiere: f32) -> f32 {
+    (ui.ctx().content_rect().height() - 260.0).clamp(120.0, quiere)
+}
+
+// ----------------------------------------------------------------- preguntas
+
+fn pregunta(ui: &Ui, m: &Modelo, d: &modelo::Dialogo, luego: &Luego) {
+    let t = textos::dialogo(d, m.operacion());
+    let mut otra = false;
+    let id = std::mem::discriminant(d);
+    let r = Dialogo::nuevo(t.titulo, t.si)
+        .texto(t.parrafos.join("\n\n"))
+        .cancelar(t.no)
+        .mostrar_con(ui.ctx(), ("pregunta", id), |ui| {
+            if let Some(texto) = &t.otra {
+                ui.add_space(18.0);
+                otra = ui.add(Boton::nuevo(texto.as_str())).clicked();
+            }
+        });
+    if r == Some(Respuesta::Cancelar) {
+        return luego.hacer(|m| m.cancelar_dialogo());
+    }
+    if r.is_none() && !otra {
+        return;
+    }
+    match d {
+        modelo::Dialogo::Deshacer(_) => luego.hacer(move |m| m.confirmar_deshacer(otra)),
+        modelo::Dialogo::Cerrar => luego.hacer(move |m| m.cerrar_al_terminar(otra)),
+        modelo::Dialogo::Olvidar(_) | modelo::Dialogo::OlvidarTodo => {
+            luego.hacer(|m| m.confirmar_olvidar());
+        }
+    }
+}
+
+// ------------------------------------------------------------- elegir carpeta
+
+/// Las carpetas que ya existen para el programa: primero las que inventó la persona.
+fn carpetas_posibles(m: &Modelo) -> Vec<String> {
+    let mut v = m.ajustes().carpetas_propias.clone();
+    let del_programa = if m.ajustes().simples {
+        nombres_simples()
+    } else {
+        nombres_de_categorias()
+    };
+    for c in del_programa {
+        let sirve = c != CARPETAS && c != COPIAS;
+        if sirve && !v.iter().any(|x| x == c) {
+            v.push(c.to_string());
+        }
+    }
+    v
+}
+
+/// La lista de carpetas para elegir una y un lugar para escribir otra. Devuelve la que vale.
+fn elegir_carpeta(
+    ui: &mut Ui,
+    posibles: &[String],
+    elegida: &mut Option<String>,
+    otra: &mut String,
+) -> Option<String> {
+    const ENTRE: f32 = 6.0;
+    let por_fila = 3;
+    let ancho = (ui.available_width() - 12.0 - ENTRE * (por_fila - 1) as f32) / por_fila as f32;
+    let filas = posibles.len().div_ceil(por_fila) as f32;
+    let alto = filas * (OpcionCarpeta::ALTO + ENTRE);
+    ScrollArea::vertical()
+        .id_salt("carpetas")
+        .max_height(alto.min(alto_comodo(ui, 290.0)))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(ENTRE, ENTRE);
+            for fila in posibles.chunks(por_fila) {
+                ui.horizontal(|ui| {
+                    for c in fila {
+                        let es = otra.is_empty() && elegida.as_ref() == Some(c);
+                        if ui
+                            .add(OpcionCarpeta::nueva(c.as_str(), es, ancho))
+                            .clicked()
+                        {
+                            *elegida = Some(c.clone());
+                            otra.clear();
+                        }
+                    }
+                });
+            }
+        });
+    ui.add_space(16.0);
+    let error = (!otra.trim().is_empty())
+        .then(|| problema_de_carpeta(otra))
+        .flatten();
+    let mal = error.is_some();
+    ui.add(
+        Campo::nuevo(otra, "O escribí otra")
+            .ayuda("Facturas, o Casa/Recibos")
+            .error(error),
+    );
+    match otra.trim() {
+        "" => elegida.clone(),
+        t if !mal => Some(t.replace('\\', "/")),
+        _ => None,
+    }
+}
+
+fn destino(
+    ui: &Ui,
+    m: &Modelo,
+    origen: &std::path::Path,
+    nombre: &str,
+    elegida: &mut Option<String>,
+    otra: &mut String,
+    luego: &Luego,
+) -> bool {
+    let vale = match otra.trim() {
+        "" => elegida.clone(),
+        t if problema_de_carpeta(t).is_none() => Some(t.replace('\\', "/")),
+        _ => None,
+    };
+    let boton = match &vale {
+        Some(c) => format!("Mandar a {}", c.replace('/', " › ")),
+        None => "Mandar".to_string(),
+    };
+    let r = Dialogo::nuevo("¿A qué carpeta va?", boton)
+        .ancho(580.0)
+        .se_puede(vale.is_some())
+        .mostrar_con(ui.ctx(), "destino", |ui| {
+            ui.add_space(4.0);
+            ui.add(Nombre::nuevo(nombre).letra(Letra::Cuerpo).suave());
+            ui.add_space(16.0);
+            elegir_carpeta(ui, &carpetas_posibles(m), elegida, otra);
+        });
+    if let (Some(Respuesta::Confirmar), Some(c)) = (r, vale) {
+        let origen = origen.to_path_buf();
+        luego.hacer(move |m| elegir(m, &origen, Some(&c)));
+    }
+    r.is_none()
+}
+
+// ----------------------------------------------------------------- opciones
+
+fn opciones(
+    ui: &Ui,
+    m: &Modelo,
+    p: &mut Preferencias,
+    no_mover: &mut String,
+    todo: &mut bool,
+    luego: &Luego,
+) -> bool {
+    // Si mientras tanto se pasó a otra carpeta, ya no se sabe de cuál se habla.
+    let Some(pestana) = m.pestana().filter(|x| x.ruta == p.ruta) else {
+        return false;
+    };
+    let titulo = format!("Cómo ordenar {}", pestana.nombre);
+    let r = Dialogo::nuevo(titulo, "Listo")
+        .ancho(580.0)
+        .mostrar_con(ui.ctx(), "opciones", |ui| {
+            ui.add_space(8.0);
+            let alto = alto_comodo(ui, 520.0);
+            ScrollArea::vertical()
+                .id_salt("opciones")
+                .max_height(alto)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width() - 14.0);
+                    opciones_por_dentro(ui, pestana, p, no_mover, todo);
+                });
+        });
+    if r == Some(Respuesta::Confirmar) {
+        p.no_mover = separar_nombres(no_mover);
+        let (nuevas, todo) = (p.clone(), *todo);
+        luego.hacer(move |m| {
+            m.cambiar_preferencias(|p| *p = nuevas);
+            m.reacomodar(if todo {
+                Reacomodar::Todo
+            } else {
+                Reacomodar::Nada
+            });
+        });
+    }
+    r.is_none()
+}
+
+fn opciones_por_dentro(
+    ui: &mut Ui,
+    pestana: &Pestana,
+    p: &mut Preferencias,
+    no_mover: &mut String,
+    todo: &mut bool,
+) {
+    const AIRE: f32 = 14.0;
+    let separar = |ui: &mut Ui| {
+        ui.add_space(AIRE);
+        linea(ui);
+        ui.add_space(AIRE);
+    };
+    ui.add_space(AIRE);
+    si_o_no(
+        ui,
+        &mut p.recursivo,
+        "Ordenar también lo que hay en las subcarpetas",
+        "Saca los archivos de adentro y quita las que queden vacías.",
+    );
+    if p.recursivo {
+        subcarpetas(ui, pestana, &mut p.subcarpetas);
+    }
+    separar(ui);
+    si_o_no(
+        ui,
+        &mut p.juntar_carpetas,
+        "Juntar las carpetas sueltas",
+        "Van enteras a una que se llama Carpetas. No se toca lo que tienen adentro.",
+    );
+    separar(ui);
+    si_o_no(
+        ui,
+        todo,
+        "Volver a acomodar lo que ya está ordenado",
+        "Sirve si cambiaste de tipo a fecha, o al revés. Vale solo para esta vez.",
+    );
+    separar(ui);
+    ui.add(Campo::nuevo(no_mover, "No mover nunca").ayuda("presupuesto.xlsx, *.iso"));
+    ui.add_space(6.0);
+    ui.add(chica(
+        "Separá los nombres con comas. *.iso son todos los que terminan en .iso.",
+    ));
+    separar(ui);
+    si_o_no(
+        ui,
+        &mut p.accesos_directos,
+        "Mover también accesos directos",
+        "Los íconos que abren tus programas y páginas.",
+    );
+    separar(ui);
+    si_o_no(
+        ui,
+        &mut p.internos,
+        "Mover también archivos de programas",
+        "Temporales y piezas sueltas que algún programa puede necesitar.",
+    );
+    separar(ui);
+    si_o_no(
+        ui,
+        &mut p.ocultos,
+        "Mover también archivos ocultos",
+        "Los que el sistema no muestra normalmente.",
+    );
+    ui.add_space(AIRE);
+}
+
+/// En cuáles entrar. `elegidas`: `None` son todas.
+fn subcarpetas(ui: &mut Ui, pestana: &Pestana, elegidas: &mut Option<BTreeSet<String>>) {
+    let Some(todas) = &pestana.subcarpetas else {
+        ui.add_space(12.0);
+        ui.add(chica("Mirando qué subcarpetas hay…"));
+        return;
+    };
+    let posibles: Vec<_> = todas
+        .iter()
+        .filter(|s| s.estado != EstadoSubcarpeta::Destino)
+        .collect();
+    ui.add_space(12.0);
+    if posibles.is_empty() {
+        ui.add(chica("No tiene subcarpetas para ordenar."));
+        return;
+    }
+    let disponibles = || {
+        posibles
+            .iter()
+            .filter(|s| s.estado == EstadoSubcarpeta::Disponible)
+            .map(|s| s.nombre.clone())
+    };
+    let alto = posibles.len() as f32 * 34.0;
+    ScrollArea::vertical()
+        .id_salt("subcarpetas")
+        .max_height(alto.min(204.0))
+        .show_rows(ui, 34.0, posibles.len(), |ui, rango| {
+            for s in &posibles[rango] {
+                let cuantos = plural(s.archivos, "archivo", "archivos");
+                let fila = vec2(ui.available_width() - 10.0, 34.0);
+                let layout = Layout::left_to_right(Align::Center);
+                ui.allocate_ui_with_layout(fila, layout, |ui| {
+                    ui.set_height(34.0);
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if let EstadoSubcarpeta::Protegida(motivo) = s.estado {
+                        ui.add_enabled(false, Casilla::nueva(false, s.nombre.as_str()).con_texto());
+                        ui.add(chica(motivo.explicacion()).una_linea());
+                        return;
+                    }
+                    let entra = elegidas.as_ref().is_none_or(|e| e.contains(&s.nombre));
+                    let casilla = Casilla::nueva(entra, s.nombre.as_str()).con_texto();
+                    if ui.add(casilla).clicked() {
+                        let mut e = elegidas.take().unwrap_or_else(|| disponibles().collect());
+                        if entra {
+                            e.remove(&s.nombre);
+                        } else {
+                            e.insert(s.nombre.clone());
+                        }
+                        // Si vuelven a estar todas, también entran las que aparezcan después.
+                        *elegidas = Some(e).filter(|e| !disponibles().all(|d| e.contains(&d)));
+                    }
+                    ui.add(chica(cuantos));
+                });
+            }
+        });
+}
+
+// -------------------------------------------------------------------- reglas
+
+impl ReglaNueva {
+    /// La regla, como la guarda el programa.
+    fn armar(&self) -> Regla {
+        let texto = |t: &str| Some(t.trim().to_string()).filter(|t| !t.is_empty());
+        Regla {
+            // Se puede escribir «xml», «.xml» o «*.XML».
+            extension: texto(self.extension.trim().trim_start_matches(['*', '.']))
+                .map(|e| format!(".{}", e.to_lowercase())),
+            contiene: texto(&self.contiene),
+            accion: if self.no_mover {
+                Accion::NoMover
+            } else {
+                Accion::Carpeta(self.carpeta.trim().replace('\\', "/"))
+            },
+        }
+    }
+}
+
+fn regla(ui: &Ui, m: &Modelo, r: &mut ReglaNueva, luego: &Luego) -> bool {
+    let armada = r.armar();
+    let se_puede = armada.problema().is_none();
+    let respuesta = Dialogo::nuevo("Una regla nueva", "Guardar la regla")
+        .texto("Vale para todas las carpetas que ordenes, y también cuando se ordenan solas.")
+        .ancho(580.0)
+        .se_puede(se_puede)
+        .mostrar_con(ui.ctx(), "regla", |ui| {
+            ui.add_space(18.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                let ancho = (ui.available_width() - 16.0) / 2.0;
+                let extension = Campo::nuevo(&mut r.extension, "Los que terminan en");
+                ui.add(extension.ayuda(".xml").ancho(ancho));
+                let contiene = Campo::nuevo(&mut r.contiene, "Y su nombre dice");
+                ui.add(contiene.ayuda("factura").ancho(ancho));
+            });
+            ui.add_space(6.0);
+            ui.add(chica("Podés completar uno solo de los dos."));
+            ui.add_space(20.0);
+            let que = [(false, "Van a una carpeta"), (true, "No se mueven")];
+            ui.add(Segmentos::nuevo("Qué hacer", &mut r.no_mover, &que));
+            if !r.no_mover {
+                ui.add_space(14.0);
+                let mut elegida = Some(r.carpeta.clone());
+                let mut otra = String::new();
+                let posibles = carpetas_posibles(m);
+                if !posibles.contains(&r.carpeta) {
+                    otra = std::mem::take(&mut r.carpeta);
+                    elegida = None;
+                }
+                elegir_carpeta(ui, &posibles, &mut elegida, &mut otra);
+                r.carpeta = if otra.is_empty() {
+                    elegida.unwrap_or_default()
+                } else {
+                    otra
+                };
+            }
+        });
+    if respuesta == Some(Respuesta::Confirmar) && se_puede {
+        luego.hacer(move |m| m.cambiar_ajustes(|a| a.agregar_regla(armada)));
+    }
+    respuesta.is_none()
+}
+
+// ----------------------------------------------------------------- problemas
+
+fn lista_de_problemas(ui: &Ui, problemas: &[Problemas], texto: &str, luego: &Luego) -> bool {
+    /// Un renglón de la lista. Todos miden lo mismo.
+    enum Renglon<'a> {
+        Que(&'a Problemas),
+        Hacer(&'a str),
+        Archivo(&'a (String, String)),
+        Nada,
+    }
+    const ALTO: f32 = 26.0;
+    let mut renglones = Vec::new();
+    for p in problemas {
+        if !renglones.is_empty() {
+            renglones.push(Renglon::Nada);
+        }
+        renglones.push(Renglon::Que(p));
+        renglones.extend(p.clase.que_hacer().map(Renglon::Hacer));
+        renglones.extend(p.archivos.iter().map(Renglon::Archivo));
+    }
+    let r = Dialogo::nuevo("Lo que no se pudo mover", "Copiar la lista")
+        .cancelar("Cerrar")
+        .ancho(560.0)
+        .mostrar_con(ui.ctx(), "problemas", |ui| {
+            ui.add_space(14.0);
+            let alto = (renglones.len() as f32 * ALTO).min(alto_comodo(ui, 380.0));
+            ScrollArea::vertical()
+                .id_salt("problemas")
+                .max_height(alto)
+                .show_rows(ui, ALTO, renglones.len(), |ui, rango| {
+                    let ancho = ui.available_width() - 10.0;
+                    for r in &renglones[rango] {
+                        let layout = Layout::left_to_right(Align::Center);
+                        ui.allocate_ui_with_layout(vec2(ancho, ALTO), layout, |ui| {
+                            ui.set_height(ALTO);
+                            ui.set_width(ancho);
+                            match r {
+                                Renglon::Que(p) => {
+                                    let cuantos = p.clase.contar(p.archivos.len());
+                                    ui.add(fuerte(cuantos).una_linea());
+                                }
+                                Renglon::Hacer(que) => {
+                                    ui.add(chica(*que).una_linea());
+                                }
+                                Renglon::Archivo((nombre, detalle)) if detalle.is_empty() => {
+                                    ui.add(Nombre::nuevo(nombre).letra(Letra::Chica));
+                                }
+                                Renglon::Archivo((nombre, detalle)) => {
+                                    let t = Texto::nuevo(format!("{nombre}: {detalle}"));
+                                    ui.add(t.letra(Letra::Chica).una_linea());
+                                }
+                                Renglon::Nada => {}
+                            }
+                        });
+                    }
+                });
+        });
+    if r == Some(Respuesta::Confirmar) {
+        luego.copiar(ui, texto.to_string());
+    }
+    r.is_none()
+}

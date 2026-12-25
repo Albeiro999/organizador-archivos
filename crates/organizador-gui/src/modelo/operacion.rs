@@ -99,6 +99,21 @@ impl Operacion {
             .is_some_and(|t| *t != NUNCA && (*t as usize) < self.hechos())
     }
 
+    /// Lo mismo que [`Operacion::fraccion`], contando solo los archivos de esa pestaña.
+    pub fn fraccion_de(&self, pestana: u64) -> f32 {
+        let Some(t) = self.turnos.get(&pestana) else {
+            return 0.0;
+        };
+        // Los de una carpeta van todos seguidos.
+        let suyos = t.iter().filter(|t| **t != NUNCA);
+        let (n, primero) = suyos.fold((0, NUNCA), |(n, p), t| (n + 1, p.min(*t)));
+        if n == 0 {
+            return 0.0;
+        }
+        let van = self.hechos().saturating_sub(primero as usize).min(n);
+        van as f32 / n as f32
+    }
+
     /// Si se están ordenando los archivos de esa pestaña.
     pub fn es_de(&self, pestana: u64) -> bool {
         self.turnos.contains_key(&pestana)

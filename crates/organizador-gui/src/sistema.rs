@@ -189,7 +189,7 @@ impl Sistema for Escritorio {
 }
 
 /// Un sistema de mentira que anota lo que le piden.
-#[cfg(any(test, feature = "demo"))]
+#[cfg(test)]
 pub mod prueba {
     use super::*;
     use std::sync::Mutex;

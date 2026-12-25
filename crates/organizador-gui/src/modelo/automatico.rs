@@ -26,6 +26,8 @@ pub struct Automatico {
     /// No se pudo cambiar algo, y por qué.
     pub error: Option<String>,
     pub(super) version: u64,
+    /// Ya se intentó ponerlo en marcha al abrir la ventana.
+    pub(super) retomado: bool,
 }
 
 impl Automatico {

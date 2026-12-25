@@ -2497,6 +2497,8 @@ dependencies = [
  "image",
  "organizador-core",
  "organizador-sistema",
+ "pollster",
+ "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",

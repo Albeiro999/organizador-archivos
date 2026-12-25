@@ -1329,6 +1329,7 @@ impl Modelo {
                         m.automatico.config = c;
                         m.automatico.arranque = Some(arranque);
                         m.automatico.en_marcha = en_marcha;
+                        m.retomar_automatico();
                     }
                 }));
                 Vigilante::abrir()
@@ -1341,6 +1342,14 @@ impl Modelo {
                 }
             },
         );
+    }
+
+    /// Al abrir la ventana, si hay carpetas para cuidar y nadie las cuida (se cerró, se
+    /// actualizó el programa), vuelve a poner en marcha al que lo hace. Lo intenta una vez.
+    fn retomar_automatico(&mut self) {
+        if !std::mem::replace(&mut self.automatico.retomado, true) && self.automatico.parado() {
+            self.editar_automatico(|_| {});
+        }
     }
 
     /// Cambia la configuración: primero lo que se ve y después lo guardado, en orden.
@@ -1537,6 +1546,11 @@ impl Modelo {
         });
     }
 
+    /// Un dato que se va solo («Copiado»).
+    pub fn nota(&mut self, texto: &str) {
+        self.avisar(Tono::Nota, texto, Vec::new(), Vec::new());
+    }
+
     fn avisar_error(&mut self, texto: &str, detalle: &str) {
         self.avisar(Tono::Mal, texto, vec![detalle.to_string()], Vec::new());
     }
@@ -1598,6 +1612,16 @@ impl Modelo {
     pub fn abrir_enlace(&self, url: &str) {
         let u = url.to_string();
         self.afuera(Path::new(url), move |s| s.abrir_enlace(&u));
+    }
+
+    /// Las licencias de lo que usa el programa. Vienen en su carpeta.
+    pub fn ver_licencias(&self) {
+        let aca = std::env::current_exe().ok();
+        let al_lado = aca.map(|e| e.with_file_name("LICENCIAS-DE-TERCEROS.txt"));
+        match al_lado.filter(|r| r.is_file()) {
+            Some(r) => self.abrir_afuera(&r),
+            None => self.abrir_enlace(&novedades::licencia()),
+        }
     }
 
     fn afuera(
