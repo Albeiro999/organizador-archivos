@@ -110,14 +110,17 @@ fn una(ui: &mut Ui, m: &Modelo, c: &Conocida, luego: &Luego) {
             }
         }
     }
-    let detalle = match &c.cuanto {
-        Cuanto::NoSePuede(_) => texto.texto,
-        _ if m.automatico().cuida(&c.lugar.ruta) => format!("{}. Se ordena sola", texto.detalle),
-        _ => texto.detalle,
+    let detalle = if m.automatico().cuida(&c.lugar.ruta) && !texto.detalle.is_empty() {
+        format!("{}. Se ordena sola", texto.detalle)
+    } else {
+        texto.detalle
     };
-    let tarjeta = TarjetaCarpeta::nueva(c.lugar.nombre, sueltos(c))
+    let mut tarjeta = TarjetaCarpeta::nueva(c.lugar.nombre, sueltos(c))
         .detalle(detalle)
         .partes(&partes);
+    if matches!(c.cuanto, Cuanto::NoSePuede(_)) {
+        tarjeta = tarjeta.en_lugar_de_la_cantidad(texto.texto);
+    }
     if ui.add(tarjeta).clicked() {
         let ruta = c.lugar.ruta.clone();
         luego.hacer(move |m| m.abrir(&ruta));

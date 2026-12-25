@@ -8,7 +8,7 @@ use egui::{
     Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
 };
 
-use super::base::{blanco, pintar_renglon, renglon, toque, transicion, MEDIO};
+use super::base::{apretable, pintar_renglon, renglon, reservar, toque, transicion, MEDIO};
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::{self, Icono};
 use crate::ui::tema::{mezclar, Tema};
@@ -197,8 +197,7 @@ impl<'a> Interruptor<'a> {
 
 impl Widget for Interruptor<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let (rect, lugar) = ui.allocate_exact_size(vec2(46.0, 26.0), Sense::hover());
-        let mut r = ui.interact(blanco(rect), lugar.id, Sense::click());
+        let (rect, mut r) = reservar(ui, vec2(46.0, 26.0), Sense::click());
         if r.clicked() {
             *self.prendido = !*self.prendido;
             r.mark_changed();
@@ -305,8 +304,7 @@ impl Widget for Casilla<'_> {
             Some(g) => vec2(lado + AIRE + g.size().x, lado.max(g.size().y)),
             None => Vec2::splat(lado),
         };
-        let (rect, lugar) = ui.allocate_exact_size(tamano, Sense::hover());
-        let r = ui.interact(blanco(rect), lugar.id, Sense::click());
+        let (rect, r) = reservar(ui, tamano, Sense::click());
         r.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::CheckBox, ui.is_enabled(), &*self.nombre);
             info.selected = match self.marca {
@@ -380,6 +378,7 @@ pub struct Opcion<'a> {
     elegida: bool,
     nombre: Cow<'a, str>,
     con_texto: bool,
+    con_tab: bool,
 }
 
 impl<'a> Opcion<'a> {
@@ -389,12 +388,20 @@ impl<'a> Opcion<'a> {
             elegida,
             nombre: nombre.into(),
             con_texto: false,
+            con_tab: true,
         }
     }
 
     /// Muestra el nombre al lado; también se puede apretar.
     pub fn con_texto(mut self) -> Self {
         self.con_texto = true;
+        self
+    }
+
+    /// Si se llega con Tab. De varias opciones, solo a la elegida: a las demás se va con las
+    /// flechas (ver [`flechas`](crate::ui::flechas)).
+    pub fn con_tab(mut self, con_tab: bool) -> Self {
+        self.con_tab = con_tab;
         self
     }
 }
@@ -410,8 +417,7 @@ impl Widget for Opcion<'_> {
             Some(g) => vec2(LADO + AIRE + g.size().x, LADO.max(g.size().y)),
             None => Vec2::splat(LADO),
         };
-        let (rect, lugar) = ui.allocate_exact_size(tamano, Sense::hover());
-        let r = ui.interact(blanco(rect), lugar.id, Sense::click());
+        let (rect, r) = reservar(ui, tamano, apretable(self.con_tab));
         r.widget_info(|| {
             WidgetInfo::selected(
                 Role::RadioButton,

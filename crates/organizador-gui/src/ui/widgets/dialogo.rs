@@ -34,6 +34,7 @@ pub struct Dialogo<'a> {
     confirmar: Cow<'a, str>,
     cancelar: Cow<'a, str>,
     se_puede: bool,
+    con_campos: bool,
     ancho: f32,
 }
 
@@ -60,6 +61,7 @@ impl<'a> Dialogo<'a> {
             confirmar: confirmar.into(),
             cancelar: "Cancelar".into(),
             se_puede: true,
+            con_campos: false,
             ancho: 440.0,
         }
     }
@@ -78,6 +80,13 @@ impl<'a> Dialogo<'a> {
     /// `false` si todavía falta algo para poder confirmar.
     pub fn se_puede(mut self, se_puede: bool) -> Self {
         self.se_puede = se_puede;
+        self
+    }
+
+    /// Para completar algo: el foco no empieza en cancelar (lo pide el campo que corresponda) y
+    /// Enter confirma.
+    pub fn con_campos(mut self) -> Self {
+        self.con_campos = true;
         self
     }
 
@@ -174,13 +183,17 @@ impl<'a> Dialogo<'a> {
         let mut cancelado = false;
         if let Some(cancelar) = boton_cancelar {
             cancelado = cancelar.clicked();
-            if !std::mem::replace(&mut estado.enfocado, true) {
+            if !std::mem::replace(&mut estado.enfocado, true) && !self.con_campos {
                 cancelar.request_focus();
             }
         }
         cancelado |= armado && modal.backdrop_response.clicked();
         if modal.is_top_modal && !modal.any_popup_open {
             cancelado |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+            // Solo desde un campo: en un botón, Enter es apretar ese botón.
+            if self.con_campos && self.se_puede && escribiendo(ctx) {
+                confirmado |= ctx.input(|i| i.key_pressed(Key::Enter));
+            }
         }
         // Si llegan las dos cosas juntas, gana no hacer nada.
         let respuesta = if cancelado {
@@ -201,4 +214,11 @@ impl<'a> Dialogo<'a> {
         }
         respuesta
     }
+}
+
+/// Si el foco está, o estaba recién, en un campo de texto (Enter lo saca de ahí).
+fn escribiendo(ctx: &Context) -> bool {
+    let id = Id::unique("dialogo::escribiendo");
+    let ahora = ctx.egui_wants_keyboard_input();
+    ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(id), ahora)) || ahora
 }

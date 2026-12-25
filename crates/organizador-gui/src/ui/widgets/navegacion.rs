@@ -93,6 +93,7 @@ fn boton_riel(
 ) -> Response {
     let rect = Rect::from_min_size(pos2(zona.center().x - 40.0, y), vec2(80.0, alto_riel(ui)));
     let r = ui.interact(rect, ui.scope_id().with(("riel", nombre)), Sense::click());
+    foco::traer(ui, &r, rect);
     r.widget_info(|| WidgetInfo::selected(Role::Tab, ui.is_enabled(), abierta, nombre));
     if !ui.is_rect_visible(rect) {
         return r;
@@ -225,6 +226,7 @@ impl<'a> Pestana<'a> {
 
         let alto = if self.elegida { Self::ALTO } else { 38.0 };
         let (lugar, mut r) = ui.allocate_exact_size(vec2(ancho, Self::ALTO), Sense::click());
+        foco::traer(ui, &r, lugar);
         let rect = Rect::from_min_max(pos2(lugar.left(), lugar.bottom() - alto), lugar.max);
         r.widget_info(|| {
             let dicho = match &self.cantidad {
@@ -326,6 +328,7 @@ impl Widget for Agregar<'_> {
         let galley = renglon(ui, self.texto, Letra::CuerpoMedio);
         let ancho = 2.0 * MARGEN + ICONO + AIRE + galley.size().x;
         let (lugar, r) = ui.allocate_exact_size(vec2(ancho, Pestana::ALTO), Sense::click());
+        foco::traer(ui, &r, lugar);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.texto));
         let rect = Rect::from_min_max(pos2(lugar.left(), lugar.bottom() - 38.0), lugar.max);
         if ui.is_rect_visible(rect) {

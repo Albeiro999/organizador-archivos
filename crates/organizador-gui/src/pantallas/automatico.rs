@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{vec2, Frame, Margin, Rect, Sense, Ui, Vec2};
+use eframe::egui::{vec2, Align, Frame, Layout, Margin, Rect, Sense, Ui, Vec2};
 use organizador_core::automatico::{Cada, Cuidado, Espera, Vigilada};
 use organizador_core::nucleo::norm;
 
 use super::historial::resumida;
-use super::lugar::{ajuste, chica, desplazable, dos_columnas, linea, marco};
+use super::lugar::{ajuste, chica, desplazable, dos_columnas, en, linea, marco};
 use super::{Luego, Pantallas, Para};
 use crate::formato::momento;
 use crate::modelo::carteles::Accion;
@@ -163,7 +163,8 @@ fn una_carpeta(
     luego: &Luego,
 ) {
     const CUADRO: f32 = 40.0;
-    const CONTROLES: f32 = 46.0 + 8.0 + 36.0;
+    const ENTRE: f32 = 8.0;
+    const CONTROLES: f32 = 46.0 + ENTRE + 36.0;
     let t = Tema::de(ui);
     let nombre = m.nombre(ruta);
     let activa = vigilada.is_some_and(|x| x.activa);
@@ -187,18 +188,19 @@ fn una_carpeta(
                 como(ui, m, v, &nombre, x, luego);
             }
         });
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let mut si = activa;
-        let r = ui.add(Interruptor::nuevo(
-            &mut si,
-            format!("Mantener {nombre} ordenada"),
-        ));
-        if r.changed() {
-            let ruta = ruta.to_path_buf();
-            luego.hacer(move |m| m.cambiar_automatico(&ruta, move |x| x.activa = si));
-        }
-        let mas = BotonIcono::nuevo(Icono::Opciones, format!("Más opciones para {nombre}"));
-        let mas = ui.add(mas.suave());
+        // A la altura del cuadro, aunque el texto ocupe varios renglones.
+        let (zona, _) = ui.allocate_exact_size(vec2(CONTROLES, CUADRO), Sense::hover());
+        let mas = en(ui, zona, Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = ENTRE;
+            let mut si = activa;
+            let que = format!("Mantener {nombre} ordenada");
+            if ui.add(Interruptor::nuevo(&mut si, que)).changed() {
+                let ruta = ruta.to_path_buf();
+                luego.hacer(move |m| m.cambiar_automatico(&ruta, move |x| x.activa = si));
+            }
+            let mas = BotonIcono::nuevo(Icono::Opciones, format!("Más opciones para {nombre}"));
+            ui.add(mas.suave())
+        });
         menu(&mas, |ui| {
             let ver = ItemMenu::nuevo("Ver cómo quedaría").icono(Icono::Ordenar);
             if ui.add(ver).clicked() {

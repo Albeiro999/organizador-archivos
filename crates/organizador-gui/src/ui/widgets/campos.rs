@@ -11,6 +11,7 @@ use egui::{
 use super::base::{pintar_renglon, renglon, transicion, RAPIDO};
 use super::botones::BotonIcono;
 use super::texto::Texto;
+use crate::ui::foco;
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::{self, Icono};
 use crate::ui::tema::{mezclar, Tema};
@@ -171,7 +172,7 @@ impl Caja<'_> {
             .ancho
             .unwrap_or(f32::INFINITY)
             .min(ui.available_width());
-        let (rect, fondo) = ui.allocate_exact_size(vec2(ancho, self.alto), Sense::click());
+        let (rect, fondo) = ui.allocate_exact_size(vec2(ancho, self.alto), Sense::CLICK);
         let id: Id = fondo.id.with("texto");
 
         // Escape borra lo escrito antes de que egui saque el foco.
@@ -240,6 +241,7 @@ impl Caja<'_> {
                 .font(fuente)
                 .text_color(t.tinta),
         );
+        foco::traer(ui, &r, rect);
         // En cualquier parte de la caja se empieza a escribir.
         if fondo.clicked() {
             r.request_focus();

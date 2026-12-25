@@ -9,7 +9,7 @@ use egui::{
 };
 use std::sync::Arc;
 
-use super::base::{blanco, pintar_renglon, renglon, toque, BLANCO};
+use super::base::{apretable, pintar_renglon, renglon, reservar, toque, BLANCO};
 use crate::ui::dibujo::{cuadradito, Cuadradito};
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::{self, Icono};
@@ -78,6 +78,7 @@ impl Widget for BotonPrincipal<'_> {
             vec2(ancho + 2.0 * margen, alto.max(galley.size().y + 16.0)),
             sentido,
         );
+        foco::traer(ui, &r, rect);
         r.widget_info(|| {
             WidgetInfo::labeled(Role::Button, ui.is_enabled() && !self.ocupado, &*self.texto)
         });
@@ -221,6 +222,7 @@ impl Widget for Boton<'_> {
             ),
             Sense::click(),
         );
+        foco::traer(ui, &r, rect);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &*self.texto));
         if !ui.is_rect_visible(rect) {
             return r;
@@ -265,6 +267,7 @@ pub struct BotonIcono<'a> {
     nombre: Cow<'a, str>,
     lado: f32,
     suave: bool,
+    con_tab: bool,
 }
 
 impl<'a> BotonIcono<'a> {
@@ -274,6 +277,7 @@ impl<'a> BotonIcono<'a> {
             nombre: nombre.into(),
             lado: 36.0,
             suave: false,
+            con_tab: true,
         }
     }
 
@@ -293,11 +297,18 @@ impl<'a> BotonIcono<'a> {
         self.suave = true;
         self
     }
+
+    /// Si se llega con Tab.
+    pub(crate) fn con_tab(mut self, con_tab: bool) -> Self {
+        self.con_tab = con_tab;
+        self
+    }
 }
 
 impl Widget for BotonIcono<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let (rect, r) = ui.allocate_exact_size(Vec2::splat(self.lado), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(Vec2::splat(self.lado), apretable(self.con_tab));
+        foco::traer(ui, &r, rect);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &*self.nombre));
         if ui.is_rect_visible(rect) {
             let t = Tema::de(ui);
@@ -354,9 +365,8 @@ impl<'a> Enlace<'a> {
 impl Widget for Enlace<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let galley = renglon(ui, &self.texto, self.letra);
-        let (rect, lugar) = ui.allocate_exact_size(galley.size(), Sense::hover());
         // Ocupa un renglón, pero se puede apretar en una zona más alta.
-        let r = ui.interact(blanco(rect), lugar.id, Sense::click());
+        let (rect, r) = reservar(ui, galley.size(), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), &*self.texto));
         if ui.is_rect_visible(rect) {
             let t = Tema::de(ui);

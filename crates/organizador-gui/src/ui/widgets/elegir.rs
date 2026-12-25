@@ -3,11 +3,9 @@
 use std::borrow::Cow;
 
 use eframe::egui;
-use egui::{
-    pos2, vec2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
-};
+use egui::{pos2, vec2, Rect, Response, Role, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo};
 
-use super::base::{pintar_renglon, toque, transicion, RAPIDO};
+use super::base::{apretable, pintar_renglon, toque, transicion, RAPIDO};
 use super::bloques::cuadro_en;
 use super::texto::cortar_al_final;
 use crate::ui::foco;
@@ -20,6 +18,7 @@ pub struct OpcionCarpeta<'a> {
     nombre: Cow<'a, str>,
     elegida: bool,
     ancho: f32,
+    con_tab: bool,
 }
 
 impl<'a> OpcionCarpeta<'a> {
@@ -30,7 +29,14 @@ impl<'a> OpcionCarpeta<'a> {
             nombre: nombre.into(),
             elegida,
             ancho,
+            con_tab: true,
         }
+    }
+
+    /// Si se llega con Tab. De todas, solo a la elegida; a las demás se va con las flechas.
+    pub fn con_tab(mut self, con_tab: bool) -> Self {
+        self.con_tab = con_tab;
+        self
     }
 }
 
@@ -38,7 +44,9 @@ impl Widget for OpcionCarpeta<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         const CUADRO: f32 = 26.0;
         const MARGEN: f32 = 8.0;
-        let (rect, r) = ui.allocate_exact_size(vec2(self.ancho, Self::ALTO), Sense::click());
+        let tamano = vec2(self.ancho, Self::ALTO);
+        let (rect, r) = ui.allocate_exact_size(tamano, apretable(self.con_tab));
+        foco::traer(ui, &r, rect);
         r.widget_info(|| {
             WidgetInfo::selected(
                 Role::RadioButton,

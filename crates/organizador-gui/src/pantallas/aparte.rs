@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use eframe::egui::{vec2, Align, Layout, ScrollArea, Ui};
+use eframe::egui::{vec2, Align, Key, Layout, ScrollArea, Ui};
 use organizador_core::categorias::{nombres_de_categorias, nombres_simples, CARPETAS, COPIAS};
 use organizador_core::nucleo::{EstadoSubcarpeta, Movimiento, Reacomodar};
 use organizador_core::reglas::{problema_de_carpeta, Accion, Regla};
@@ -18,7 +18,8 @@ use crate::modelo::pestana::Pestana;
 use crate::modelo::{self, Modelo};
 use crate::textos;
 use crate::ui::{
-    Boton, Campo, Casilla, Dialogo, Letra, Nombre, OpcionCarpeta, Respuesta, Segmentos, Texto,
+    flechas, Boton, Campo, Casilla, Desplegable, Dialogo, ItemMenu, Letra, Nombre, OpcionCarpeta,
+    Pasos, Respuesta, Segmentos, Texto,
 };
 use crate::vista::{nombre, Quietos};
 
@@ -32,6 +33,8 @@ pub(super) enum Aparte {
         elegida: Option<String>,
         /// La que se escribió.
         otra: String,
+        /// El foco ya se puso en la elegida.
+        enfocada: bool,
     },
     /// Todo lo que se puede cambiar de cómo se ordena una carpeta.
     Opciones {
@@ -62,6 +65,8 @@ pub(super) struct ReglaNueva {
     contiene: String,
     no_mover: bool,
     carpeta: String,
+    /// El foco ya se puso en el primer campo.
+    enfocada: bool,
 }
 
 impl Aparte {
@@ -72,6 +77,7 @@ impl Aparte {
             nombre: nombre(m).to_string(),
             elegida: Some(grupo.to_string()),
             otra: String::new(),
+            enfocada: false,
         }
     }
 
@@ -102,7 +108,8 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego)
             nombre,
             elegida,
             otra,
-        } => destino(ui, m, origen, nombre, elegida, otra, luego),
+            enfocada,
+        } => destino(ui, m, origen, nombre, elegida, otra, enfocada, luego),
         Aparte::Opciones { p, no_mover, todo } => opciones(ui, m, p, no_mover, todo, luego),
         Aparte::Regla(r) => regla(ui, m, r, luego),
         Aparte::Problemas { problemas, texto } => lista_de_problemas(ui, problemas, texto, luego),
@@ -188,18 +195,24 @@ fn carpetas_posibles(m: &Modelo) -> Vec<String> {
     v
 }
 
-/// La lista de carpetas para elegir una y un lugar para escribir otra. Devuelve la que vale.
+/// La lista de carpetas para elegir una y un lugar para escribir otra. Devuelve si se apretó
+/// Enter en una de la lista: con las flechas ya quedó elegida, así que es seguir.
 fn elegir_carpeta(
     ui: &mut Ui,
     posibles: &[String],
     elegida: &mut Option<String>,
     otra: &mut String,
-) -> Option<String> {
+    enfocada: &mut bool,
+) -> bool {
     const ENTRE: f32 = 6.0;
-    let por_fila = 3;
+    let por_fila = if ui.available_width() > 660.0 { 3 } else { 2 };
     let ancho = (ui.available_width() - 12.0 - ENTRE * (por_fila - 1) as f32) / por_fila as f32;
     let filas = posibles.len().div_ceil(por_fila) as f32;
     let alto = filas * (OpcionCarpeta::ALTO + ENTRE);
+    let actual = posibles.iter().position(|c| elegida.as_ref() == Some(c));
+    let actual = actual.unwrap_or(0);
+    let mut ids = Vec::with_capacity(posibles.len());
+    let mut seguir = false;
     ScrollArea::vertical()
         .id_salt("carpetas")
         .max_height(alto.min(alto_comodo(ui, 290.0)))
@@ -209,34 +222,48 @@ fn elegir_carpeta(
                 ui.horizontal(|ui| {
                     for c in fila {
                         let es = otra.is_empty() && elegida.as_ref() == Some(c);
-                        if ui
-                            .add(OpcionCarpeta::nueva(c.as_str(), es, ancho))
-                            .clicked()
-                        {
+                        let opcion = OpcionCarpeta::nueva(c.as_str(), es, ancho);
+                        let r = ui.add(opcion.con_tab(ids.len() == actual));
+                        if r.clicked() {
                             *elegida = Some(c.clone());
                             otra.clear();
                         }
+                        ids.push(r.id);
                     }
                 });
+            }
+            let Some(id) = ids.get(actual).copied() else {
+                return;
+            };
+            if !std::mem::replace(enfocada, true) {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            seguir = ui.memory(|m| m.had_focus_last_frame(id) && m.has_focus(id))
+                && ui.input(|i| i.key_pressed(Key::Enter));
+            let pasos = Pasos {
+                fila: por_fila,
+                costado: 1,
+                pagina: 4 * por_fila,
+            };
+            if let Some(n) = flechas(ui, id, actual, ids.len(), pasos) {
+                *elegida = Some(posibles[n].clone());
+                otra.clear();
+                ui.memory_mut(|m| m.request_focus(ids[n]));
             }
         });
     ui.add_space(16.0);
     let error = (!otra.trim().is_empty())
         .then(|| problema_de_carpeta(otra))
         .flatten();
-    let mal = error.is_some();
     ui.add(
         Campo::nuevo(otra, "O escribí otra")
             .ayuda("Facturas, o Casa/Recibos")
             .error(error),
     );
-    match otra.trim() {
-        "" => elegida.clone(),
-        t if !mal => Some(t.replace('\\', "/")),
-        _ => None,
-    }
+    seguir
 }
 
+#[allow(clippy::too_many_arguments)]
 fn destino(
     ui: &Ui,
     m: &Modelo,
@@ -244,6 +271,7 @@ fn destino(
     nombre: &str,
     elegida: &mut Option<String>,
     otra: &mut String,
+    enfocada: &mut bool,
     luego: &Luego,
 ) -> bool {
     let vale = match otra.trim() {
@@ -255,20 +283,23 @@ fn destino(
         Some(c) => format!("Mandar a {}", c.replace('/', " › ")),
         None => "Mandar".to_string(),
     };
+    let mut seguir = false;
     let r = Dialogo::nuevo("¿A qué carpeta va?", boton)
-        .ancho(580.0)
+        .ancho(744.0)
+        .con_campos()
         .se_puede(vale.is_some())
         .mostrar_con(ui.ctx(), "destino", |ui| {
             ui.add_space(4.0);
             ui.add(Nombre::nuevo(nombre).letra(Letra::Cuerpo).suave());
             ui.add_space(16.0);
-            elegir_carpeta(ui, &carpetas_posibles(m), elegida, otra);
+            seguir = elegir_carpeta(ui, &carpetas_posibles(m), elegida, otra, enfocada);
         });
-    if let (Some(Respuesta::Confirmar), Some(c)) = (r, vale) {
+    seguir &= r.is_none();
+    if let (true, Some(c)) = (seguir || r == Some(Respuesta::Confirmar), vale) {
         let origen = origen.to_path_buf();
         luego.hacer(move |m| elegir(m, &origen, Some(&c)));
     }
-    r.is_none()
+    r.is_none() && !seguir
 }
 
 // ----------------------------------------------------------------- opciones
@@ -290,9 +321,10 @@ fn opciones(
         .ancho(580.0)
         .mostrar_con(ui.ctx(), "opciones", |ui| {
             ui.add_space(8.0);
-            let alto = alto_comodo(ui, 520.0);
+            let alto = alto_comodo(ui, 560.0);
             ScrollArea::vertical()
                 .id_salt("opciones")
+                .auto_shrink([false, true])
                 .max_height(alto)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width() - 14.0);
@@ -464,38 +496,49 @@ fn regla(ui: &Ui, m: &Modelo, r: &mut ReglaNueva, luego: &Luego) -> bool {
     let respuesta = Dialogo::nuevo("Una regla nueva", "Guardar la regla")
         .texto("Vale para todas las carpetas que ordenes, y también cuando se ordenan solas.")
         .ancho(580.0)
+        .con_campos()
         .se_puede(se_puede)
         .mostrar_con(ui.ctx(), "regla", |ui| {
             ui.add_space(18.0);
+            let entre = 16.0;
+            let ancho = (ui.available_width() - entre) / 2.0;
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
-                let ancho = (ui.available_width() - 16.0) / 2.0;
+                ui.spacing_mut().item_spacing.x = entre;
                 let extension = Campo::nuevo(&mut r.extension, "Los que terminan en");
-                ui.add(extension.ayuda(".xml").ancho(ancho));
+                let campo = ui.add(extension.ayuda(".xml").ancho(ancho));
+                if !std::mem::replace(&mut r.enfocada, true) {
+                    campo.request_focus();
+                }
                 let contiene = Campo::nuevo(&mut r.contiene, "Y su nombre dice");
                 ui.add(contiene.ayuda("factura").ancho(ancho));
             });
             ui.add_space(6.0);
             ui.add(chica("Podés completar uno solo de los dos."));
-            ui.add_space(20.0);
+            ui.add_space(22.0);
             let que = [(false, "Van a una carpeta"), (true, "No se mueven")];
             ui.add(Segmentos::nuevo("Qué hacer", &mut r.no_mover, &que));
-            if !r.no_mover {
-                ui.add_space(14.0);
-                let mut elegida = Some(r.carpeta.clone());
-                let mut otra = String::new();
-                let posibles = carpetas_posibles(m);
-                if !posibles.contains(&r.carpeta) {
-                    otra = std::mem::take(&mut r.carpeta);
-                    elegida = None;
-                }
-                elegir_carpeta(ui, &posibles, &mut elegida, &mut otra);
-                r.carpeta = if otra.is_empty() {
-                    elegida.unwrap_or_default()
-                } else {
-                    otra
-                };
+            if r.no_mover {
+                return;
             }
+            ui.add_space(16.0);
+            let error = (!r.carpeta.trim().is_empty())
+                .then(|| problema_de_carpeta(&r.carpeta))
+                .flatten();
+            let carpeta = Campo::nuevo(&mut r.carpeta, "Qué carpeta");
+            ui.add(carpeta.ayuda("Facturas, o Casa/Recibos").error(error));
+            ui.add_space(10.0);
+            Desplegable::nuevo("Elegir una de las que hay")
+                .chico()
+                .mostrar(ui, |ui| {
+                    let alto = (ui.ctx().content_rect().height() * 0.45).min(320.0);
+                    ScrollArea::vertical().max_height(alto).show(ui, |ui| {
+                        for c in carpetas_posibles(m) {
+                            if ui.add(ItemMenu::nuevo(c.as_str())).clicked() {
+                                r.carpeta = c;
+                            }
+                        }
+                    });
+                });
         });
     if respuesta == Some(Respuesta::Confirmar) && se_puede {
         luego.hacer(move |m| m.cambiar_ajustes(|a| a.agregar_regla(armada)));

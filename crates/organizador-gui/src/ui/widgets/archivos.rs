@@ -11,7 +11,7 @@ use egui::{
 };
 use organizador_core::textos::miles;
 
-use super::base::{blanco, pintar_renglon, renglon, toque, transicion, RAPIDO};
+use super::base::{apretable, blanco, pintar_renglon, renglon, toque, transicion, RAPIDO};
 use super::bloques::pintar_cuadro;
 use super::botones::BotonIcono;
 use super::controles::{pintar_casilla, Marca};
@@ -31,6 +31,7 @@ pub struct TarjetaCarpeta<'a> {
     nombre: Cow<'a, str>,
     detalle: Cow<'a, str>,
     cantidad: Option<usize>,
+    en_lugar: Option<Cow<'a, str>>,
     partes: &'a [(&'a str, usize)],
 }
 
@@ -44,6 +45,7 @@ impl<'a> TarjetaCarpeta<'a> {
             nombre: nombre.into(),
             detalle: "".into(),
             cantidad,
+            en_lugar: None,
             partes: &[],
         }
     }
@@ -51,6 +53,13 @@ impl<'a> TarjetaCarpeta<'a> {
     /// Lo que va debajo del nombre: cuánto ocupan.
     pub fn detalle(mut self, detalle: impl Into<Cow<'a, str>>) -> Self {
         self.detalle = detalle.into();
+        self
+    }
+
+    /// Qué decir en lugar de la cantidad, si no se puede saber.
+    pub fn en_lugar_de_la_cantidad(mut self, frase: impl Into<Cow<'a, str>>) -> Self {
+        self.cantidad = None;
+        self.en_lugar = Some(frase.into());
         self
     }
 
@@ -62,7 +71,7 @@ impl<'a> TarjetaCarpeta<'a> {
 
     fn frase(&self) -> String {
         match self.cantidad {
-            None => "Contando…".to_owned(),
+            None => self.en_lugar.as_deref().unwrap_or("Contando…").to_owned(),
             Some(0) => "Sin archivos sueltos".to_owned(),
             Some(1) => "1 archivo suelto".to_owned(),
             Some(n) => format!("{} archivos sueltos", miles(n)),
@@ -105,6 +114,7 @@ impl Widget for TarjetaCarpeta<'_> {
         let alto_nombre = Letra::Seccion.renglon().unwrap_or_default();
         let alto = Self::DIBUJO + 10.0 + alto_nombre + 1.0 + alto_de(ui, Letra::Chica) + 2.0;
         let (rect, r) = ui.allocate_exact_size(vec2(ancho, alto), Sense::click());
+        foco::traer(ui, &r, rect);
         r.widget_info(|| {
             let mut dicho = format!("{}, {}", self.nombre, self.frase());
             if !self.detalle.is_empty() {
@@ -322,6 +332,7 @@ pub struct FilaCarpeta<'a> {
     icono: Option<Icono>,
     elegida: bool,
     aparece: f32,
+    con_tab: bool,
 }
 
 /// Lo que devuelve una [`FilaCarpeta`].
@@ -354,6 +365,7 @@ impl<'a> FilaCarpeta<'a> {
             icono: None,
             elegida: false,
             aparece: 1.0,
+            con_tab: true,
         }
     }
 
@@ -376,16 +388,23 @@ impl<'a> FilaCarpeta<'a> {
         self
     }
 
+    /// Si se llega con Tab. En una lista donde siempre hay una elegida, solo a esa.
+    pub fn con_tab(mut self, con_tab: bool) -> Self {
+        self.con_tab = con_tab;
+        self
+    }
+
     pub fn mostrar(self, ui: &mut Ui) -> RespuestaCarpeta {
         const MARGEN: f32 = FilaCarpeta::MARGEN;
         const CUADRO: f32 = FilaCarpeta::CUADRO;
         let t = Tema::de(ui);
         let sentido = if self.aparece > 0.5 {
-            Sense::click()
+            apretable(self.con_tab)
         } else {
             Sense::hover()
         };
         let (rect, fila) = ui.allocate_exact_size(vec2(ui.available_width(), Self::ALTO), sentido);
+        foco::traer(ui, &fila, rect);
         let x = rect.left() + MARGEN + CUADRO + 12.0;
         let para_el_nombre = Self::ancho_del_nombre(rect.width());
         let zona = Rect::from_min_max(
@@ -453,6 +472,7 @@ pub struct FilaArchivo<'a> {
     miniatura: Miniatura<'a>,
     marcada: Option<bool>,
     ultima: bool,
+    con_tab: bool,
 }
 
 /// Lo que se hizo con una [`FilaArchivo`].
@@ -461,6 +481,8 @@ pub struct RespuestaFila {
     pub fila: Response,
     /// La casilla, si tiene.
     pub casilla: Option<Response>,
+    /// El botón de más opciones, si tiene.
+    pub opciones: Option<Response>,
 }
 
 impl<'a> FilaArchivo<'a> {
@@ -477,6 +499,7 @@ impl<'a> FilaArchivo<'a> {
             miniatura,
             marcada: None,
             ultima: false,
+            con_tab: true,
         }
     }
 
@@ -489,6 +512,12 @@ impl<'a> FilaArchivo<'a> {
     /// La última de la lista no lleva línea abajo.
     pub fn ultima(mut self, ultima: bool) -> Self {
         self.ultima = ultima;
+        self
+    }
+
+    /// Si se llega con Tab. En una lista larga, solo a una fila; a las demás se va con las flechas.
+    pub fn con_tab(mut self, con_tab: bool) -> Self {
+        self.con_tab = con_tab;
         self
     }
 
@@ -508,8 +537,8 @@ impl<'a> FilaArchivo<'a> {
         const AIRE: f32 = 12.0;
         let t = Tema::de(ui);
         // Se llega con Tab a la casilla y al botón; la fila en sí sería una parada de más.
-        let sentido = Sense::click() - Sense::FOCUSABLE;
-        let (rect, fila) = ui.allocate_exact_size(vec2(ui.available_width(), Self::ALTO), sentido);
+        let tamano = vec2(ui.available_width(), Self::ALTO);
+        let (rect, fila) = ui.allocate_exact_size(tamano, Sense::CLICK);
         fila.widget_info(|| {
             WidgetInfo::labeled(
                 Role::ListItem,
@@ -522,7 +551,9 @@ impl<'a> FilaArchivo<'a> {
         let casilla = self.marcada.map(|marcada| {
             let cuadro = Rect::from_min_size(pos2(x, centro - CASILLA / 2.0), Vec2::splat(CASILLA));
             x += CASILLA + AIRE;
-            let r = ui.interact(blanco(cuadro), fila.id.with("casilla"), Sense::click());
+            let id = fila.id.with("casilla");
+            let r = ui.interact(blanco(cuadro), id, apretable(self.con_tab));
+            foco::traer(ui, &r, rect);
             r.widget_info(|| {
                 WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), marcada, self.nombre)
             });
@@ -533,6 +564,7 @@ impl<'a> FilaArchivo<'a> {
         });
 
         let mut fin = rect.right();
+        let mut opciones = None;
         if let Some(contenido) = contenido {
             let zona = Rect::from_center_size(pos2(rect.right() - 16.0, centro), Vec2::splat(32.0));
             fin = zona.left() - 4.0;
@@ -550,7 +582,8 @@ impl<'a> FilaArchivo<'a> {
                     format!("Más opciones para {}", self.nombre),
                 )
                 .lado(32.0)
-                .suave(),
+                .suave()
+                .con_tab(self.con_tab),
             );
             let en_uso = boton.has_focus() || esta_abierto(ui.ctx(), boton.id);
             ui.data_mut(|d| d.insert_temp(recuerdo, en_uso));
@@ -560,6 +593,7 @@ impl<'a> FilaArchivo<'a> {
             } else {
                 menu(&boton, contenido);
             }
+            opciones = Some(boton);
         }
 
         if ui.is_rect_visible(rect) {
@@ -607,7 +641,11 @@ impl<'a> FilaArchivo<'a> {
                     .on_hover_text(self.nombre);
             }
         }
-        RespuestaFila { fila, casilla }
+        RespuestaFila {
+            fila,
+            casilla,
+            opciones,
+        }
     }
 }
 
