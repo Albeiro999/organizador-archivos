@@ -3,15 +3,17 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use organizador_core::apartadas::{Envio, Porque};
 use organizador_core::automatico::{Cada, Cuidado, Espera, Situacion, Vigilada};
+use organizador_core::fechas::{Fecha, Fuente};
 use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
+use organizador_core::nucleo::Movimiento;
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::{Accion, Regla};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
 
-use crate::formato::{leer_momento, momento, momento_corto, tamano};
+use crate::formato::{dia, leer_momento, momento, momento_corto, tamano};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
 use crate::modelo::hecho::{Destino, Hecho};
 use crate::modelo::historial::Hallado;
@@ -91,7 +93,17 @@ pub fn carpeta(p: &Pestana) -> Titulo {
     let (de_archivos, de_carpetas) = (v.len() - v.carpetas, v.carpetas);
     if v.is_empty() {
         let n = v.plan.carpetas_sueltas;
+        // Las fotos de Imágenes, por tipo: están sueltas y es ahí donde van.
+        let ya_estan = match v.ya_estan() {
+            0 => String::new(),
+            ya => format!(
+                "{} ya {} en la carpeta de su tipo.",
+                archivos(ya),
+                segun(ya, "está", "están")
+            ),
+        };
         return match n {
+            0 if !ya_estan.is_empty() => titulo(format!("{nombre} está en orden"), ya_estan),
             0 if v.quietos.is_empty() => titulo(
                 format!("{nombre} está en orden"),
                 "No hay archivos sueltos.",
@@ -100,14 +112,17 @@ pub fn carpeta(p: &Pestana) -> Titulo {
                 format!("{nombre} está en orden"),
                 "Lo único suelto es lo que conviene dejar donde está.",
             ),
-            n => titulo(
-                "Los archivos sueltos ya están en su lugar",
-                format!(
+            n => {
+                let quedan = format!(
                     "{} {} sin tocar.",
                     segun(n, "Queda", "Quedan"),
                     segun(n, "1 carpeta tuya", &format!("{} carpetas tuyas", miles(n)))
-                ),
-            ),
+                );
+                titulo(
+                    "Los archivos sueltos ya están en su lugar",
+                    format!("{ya_estan} {quedan}").trim_start(),
+                )
+            }
         };
     }
     let cuantos = if v.plan.recursivo {
@@ -261,6 +276,24 @@ pub fn advertencia(m: Motivo) -> Titulo {
             "Esta carpeta parece un programa",
             "Si se separan sus archivos, el programa deja de abrir.",
         ),
+    }
+}
+
+/// La fecha con la que se eligió la carpeta de `m`, y de dónde salió: «sacada el 16 de abril de
+/// 2024». La del archivo suele ser la de cuando se copió, y al que acompaña a otro le toca la de
+/// ese otro.
+pub fn fecha_usada(m: &Movimiento, f: Fecha, con: Option<&str>, hoy: NaiveDate) -> String {
+    let d = dia(f.dia, hoy);
+    if let Some(otro) = con {
+        return format!("del {d}, como {otro}");
+    }
+    match f.fuente {
+        Fuente::Camara if m.categoria == "Videos" => format!("grabado el {d}"),
+        Fuente::Camara => format!("sacada el {d}"),
+        Fuente::Nombre => format!("{d} según su nombre"),
+        Fuente::Modificacion => format!("modificado el {d}"),
+        // La del archivo es imposible, como la de los .zip sin fechas.
+        Fuente::Creacion | Fuente::Cambio => format!("llegó el {d}"),
     }
 }
 
@@ -830,7 +863,7 @@ mod tests {
     use crate::modelo::hecho::Problemas;
     use crate::vista::Vista;
     use organizador_core::categorias::categoria_de;
-    use organizador_core::nucleo::{Ensayo, Huella, Modo, Movimiento, Plan, Razon};
+    use organizador_core::nucleo::{Ensayo, Huella, Modo, Omitido, Plan, Razon};
     use organizador_core::textos::ClaseFallo;
     use std::sync::Arc;
 
@@ -1007,6 +1040,78 @@ mod tests {
         assert!(titulos(&pestana(con))
             .1
             .ends_with("2 carpetas quedan vacías y se quitan."));
+    }
+
+    /// Las fotos de Imágenes, por tipo: están sueltas y es ahí donde van.
+    #[test]
+    fn cuando_ya_es_la_carpeta_de_su_tipo() {
+        let con = |n: usize, carpetas| {
+            let mut p = plan(0, 0);
+            p.carpetas_sueltas = carpetas;
+            p.omitidos.extend((0..n).map(|i| Omitido {
+                ruta: format!("/d/{i}.jpg").into(),
+                motivo: Motivo::YaEsta("Imágenes"),
+                es_carpeta: false,
+            }));
+            p.omitidos.push(Omitido {
+                ruta: "/d/x.lnk".into(),
+                motivo: Motivo::AccesoDirecto,
+                es_carpeta: false,
+            });
+            let (titulo, bajada) = titulos(&pestana(p));
+            format!("{titulo}: {bajada}")
+        };
+        assert_eq!(
+            con(1, 0),
+            "Descargas está en orden: 1 archivo ya está en la carpeta de su tipo."
+        );
+        assert_eq!(
+            con(1200, 0),
+            "Descargas está en orden: 1.200 archivos ya están en la carpeta de su tipo."
+        );
+        assert_eq!(
+            con(12, 2),
+            "Los archivos sueltos ya están en su lugar: 12 archivos ya están en la carpeta de \
+             su tipo. Quedan 2 carpetas tuyas sin tocar."
+        );
+    }
+
+    #[test]
+    fn que_fecha_se_uso() {
+        let hoy = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
+        let p = plan(1, 0);
+        let mut m = p[0].clone();
+        let mut de = |categoria: &str, fuente, anio, con| {
+            m.categoria = categoria.into();
+            let dia = NaiveDate::from_ymd_opt(anio, 4, 16).unwrap();
+            let t = fecha_usada(&m, Fecha { dia, fuente }, con, hoy);
+            revisar(&t);
+            t
+        };
+        assert_eq!(
+            de("Imágenes", Fuente::Camara, 2024, None),
+            "sacada el 16 de abril de 2024"
+        );
+        assert_eq!(
+            de("Videos", Fuente::Camara, 2024, None),
+            "grabado el 16 de abril de 2024"
+        );
+        assert_eq!(
+            de("Imágenes", Fuente::Nombre, 2024, None),
+            "16 de abril de 2024 según su nombre"
+        );
+        assert_eq!(
+            de("PDF", Fuente::Modificacion, 2026, None),
+            "modificado el 16 de abril"
+        );
+        for fuente in [Fuente::Creacion, Fuente::Cambio] {
+            assert_eq!(de("PDF", fuente, 2026, None), "llegó el 16 de abril");
+        }
+        // La de los subtítulos es la de la película.
+        assert_eq!(
+            de("Videos", Fuente::Camara, 2024, Some("Peli.mkv")),
+            "del 16 de abril de 2024, como Peli.mkv"
+        );
     }
 
     #[test]

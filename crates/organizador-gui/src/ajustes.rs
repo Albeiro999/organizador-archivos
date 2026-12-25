@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use organizador_core::disco::escribir_seguro;
+use organizador_core::lugares::{self, Nombres};
 use organizador_core::nucleo::{norm, Modo, Opciones};
 use organizador_core::reglas::{Accion, Regla};
 use serde::de::DeserializeOwned;
@@ -111,9 +112,12 @@ impl Default for Preferencias {
 }
 
 impl Preferencias {
-    /// Las de fábrica para `ruta`.
+    /// Las de fábrica para `ruta`. Las fotos se buscan por cuándo se sacaron: Imágenes empieza
+    /// por fecha, que por tipo ya está en orden.
     pub fn nuevas(ruta: PathBuf) -> Self {
+        let de_fotos = Nombres::de(&ruta, &lugares::conocidos()).es("Imágenes");
         Preferencias {
+            modo: if de_fotos { Modo::Fecha } else { Modo::Tipo },
             ruta,
             ..Default::default()
         }
@@ -754,6 +758,54 @@ mod tests {
         // Volver a lo de fábrica no deja basura guardada.
         a.poner_preferencias(Preferencias::nuevas("/d".into()));
         assert!(a.preferencias.is_empty());
+    }
+
+    #[test]
+    fn imagenes_empieza_por_fecha() {
+        let mut a = Ajustes::default();
+        let fotos = Path::new("/d/Imágenes");
+        for (ruta, modo) in [
+            ("/d/Imágenes", Modo::Fecha),
+            ("/d/Pictures", Modo::Fecha),
+            ("/d/Descargas", Modo::Tipo),
+            ("/d/Videos", Modo::Tipo),
+        ] {
+            let ruta = Path::new(ruta);
+            assert_eq!(a.preferencias_de(ruta).modo, modo);
+            // El automático la ordena igual que la ventana.
+            assert_eq!(a.para_automatico(ruta).0, modo);
+        }
+        // Quien prefiere por tipo lo elige una vez y se recuerda.
+        let mut p = a.preferencias_de(fotos);
+        p.modo = Modo::Tipo;
+        a.poner_preferencias(p.clone());
+        let t = tempfile::tempdir().unwrap();
+        a.guardar(t.path()).unwrap();
+        let mut a = Ajustes::leer(t.path()).ajustes;
+        assert_eq!(a.preferencias_de(fotos), p);
+        assert_eq!(a.para_automatico(fotos).0, Modo::Tipo);
+        p.modo = Modo::Fecha;
+        a.poner_preferencias(p);
+        assert!(a.preferencias.is_empty());
+    }
+
+    /// Lo que ya estaba guardado dice cómo se ordenaba: no cambia solo.
+    #[test]
+    fn lo_guardado_antes_no_cambia_de_criterio() {
+        let t = tempfile::tempdir().unwrap();
+        let guardado =
+            r#"{"preferencias":[{"ruta":"/d/Imágenes","modo":"tipo","recursivo":true}]}"#;
+        fs::write(Ajustes::ruta(t.path()), guardado).unwrap();
+        let p = Ajustes::leer(t.path())
+            .ajustes
+            .preferencias_de(Path::new("/d/Imágenes"));
+        assert_eq!((p.modo, p.recursivo), (Modo::Tipo, true));
+        // La 1.0 usaba el mismo criterio para todas.
+        let t = tempfile::tempdir().unwrap();
+        let viejo = r#"{"carpetas":["/d/Imágenes"],"modo":"tipo"}"#;
+        fs::write(t.path().join("config.json"), viejo).unwrap();
+        let a = Ajustes::leer(t.path()).ajustes;
+        assert_eq!(a.para_automatico(Path::new("/d/Imágenes")).0, Modo::Tipo);
     }
 
     #[test]

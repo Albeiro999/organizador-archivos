@@ -40,7 +40,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, hoja: Rect, lu
         let (titulo, bajada) = if en_orden {
             (
                 "Está todo en orden",
-                "No hay archivos sueltos en tus carpetas de siempre.",
+                "No hay nada para ordenar en tus carpetas de siempre.",
             )
         } else {
             (
@@ -129,14 +129,14 @@ fn una(ui: &mut Ui, m: &Modelo, c: &Conocida, luego: &Luego) {
     }
 }
 
-/// Las que no tienen nada suelto. Igual se pueden abrir.
+/// Las que no tienen nada para mover. Igual se pueden abrir.
 fn sin_nada(ui: &mut Ui, cuales: &[&Conocida], solas: bool, luego: &Luego) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(12.0, 6.0);
         let texto = if solas {
             "Igual podés abrirlas:"
         } else {
-            "Sin archivos sueltos:"
+            "Sin nada para ordenar:"
         };
         ui.add(Texto::nuevo(texto).suave());
         for c in cuales {

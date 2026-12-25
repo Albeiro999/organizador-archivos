@@ -291,26 +291,26 @@ fn si_la_de_creacion_tampoco_sirve_vale_la_del_ultimo_cambio() {
         hoy.month(),
         MESES[hoy.month0() as usize]
     );
-    for (n, desde_1970) in [("viejo.pdf", ts(1980, 1, 1)), ("nada.pdf", -11_644_473_600)] {
+    let dias = |n| std::time::Duration::from_secs(n * 86_400);
+    let de_1970 = std::time::UNIX_EPOCH;
+    for (n, t) in [
+        ("de 1980.pdf", de_1970 + dias(3_652)),
+        ("de 1601.pdf", de_1970 - dias(134_773)),
+    ] {
         let r = crear(&c.join(n), "x", None);
-        let lapso = std::time::Duration::from_secs(desde_1970.unsigned_abs());
-        let t = if desde_1970 < 0 {
-            std::time::UNIX_EPOCH - lapso
-        } else {
-            std::time::UNIX_EPOCH + lapso
-        };
         let f = fs::File::options().write(true).open(&r).unwrap();
         f.set_times(fs::FileTimes::new().set_modified(t).set_created(t))
             .unwrap();
     }
     let p = plan(&c, Modo::Fecha, &rec());
     let d = destinos(&p);
-    assert_eq!(d["viejo.pdf"], format!("{mes}/viejo.pdf"));
-    assert_eq!(d["nada.pdf"], format!("{mes}/nada.pdf"));
+    for n in ["de 1601.pdf", "de 1980.pdf"] {
+        assert_eq!(d[n], format!("{mes}/{n}"));
+    }
     let reg = aplicar(&p, true).unwrap();
     assert!(plan(&c, Modo::Fecha, &rec()).is_empty());
     assert!(deshacer(&reg).unwrap().fallos.is_empty());
-    assert_eq!(archivos(&c), ["nada.pdf", "viejo.pdf"]);
+    assert_eq!(archivos(&c), ["de 1601.pdf", "de 1980.pdf"]);
 }
 
 #[test]

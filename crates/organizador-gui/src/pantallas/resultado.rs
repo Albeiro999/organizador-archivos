@@ -1,7 +1,9 @@
 //! Una carpeta que se acaba de ordenar, o que ya estaba en orden.
 
 use eframe::egui::{pos2, vec2, Rect, ScrollArea, Ui};
+use organizador_core::categorias::CARPETAS;
 use organizador_core::historial::Corte;
+use organizador_core::nucleo::Modo;
 use organizador_core::textos::{plural, segun};
 
 use super::aparte::Aparte;
@@ -318,8 +320,23 @@ pub(super) fn en_orden(
                     });
                     ui.add_space(16.0);
                 }
+                if x.ya_estan() > 0 {
+                    Aviso::nuevo(Tono::Nota, "¿Preferís ordenarlos por fecha?")
+                        .detalle("Van a una carpeta por año, y adentro cada mes.")
+                        .mostrar(ui, |ui| {
+                            let boton = Boton::nuevo("Ver cómo quedaría")
+                                .nombre("Ver cómo quedaría por fecha")
+                                .chico();
+                            if ui.add(boton).clicked() {
+                                luego.hacer(|m| m.cambiar_preferencias(|p| p.modo = Modo::Fecha));
+                            }
+                        });
+                    ui.add_space(16.0);
+                }
                 let sueltas = x.plan.carpetas_sueltas;
-                if sueltas > 1 && !p.preferencias.juntar_carpetas {
+                // En la que se llama Carpetas ya están juntas.
+                let juntas = p.preferencias.juntar_carpetas || p.nombre == CARPETAS;
+                if sueltas > 1 && !juntas {
                     Aviso::nuevo(Tono::Nota, "¿También querés juntar tus carpetas?")
                         .detalle("Van enteras a una que se llama Carpetas. No se toca lo que tienen adentro.")
                         .mostrar(ui, |ui| {
