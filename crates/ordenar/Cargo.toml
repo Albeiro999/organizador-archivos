@@ -3,8 +3,13 @@ name = "ordenar"
 description = "Comando `ordenar`: ordena archivos de carpetas por categoría, con vista previa y deshacer."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
 
 [lib]
 name = "ordenar"

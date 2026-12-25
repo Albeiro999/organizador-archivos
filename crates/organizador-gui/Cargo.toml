@@ -3,8 +3,13 @@ name = "organizador-gui"
 description = "Aplicación de escritorio (eframe/egui) del organizador de archivos."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "organizador"

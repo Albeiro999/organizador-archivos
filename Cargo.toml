@@ -10,8 +10,10 @@ members = [
 [workspace.package]
 version = "2.0.0"
 edition = "2021"
+rust-version = "1.97"
 license = "MIT"
 repository = "https://github.com/Albeiro999/organizador-archivos"
+publish = false
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -21,6 +23,16 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 tempfile = "3"
 trycmd = "0.15"
 winresource = { version = "0.1", default-features = false }
+
+# Rigen en todos los paquetes. En las pruebas automáticas, cualquier aviso es un error.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
 
 [profile.release]
 lto = true

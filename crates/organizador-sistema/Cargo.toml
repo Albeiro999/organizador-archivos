@@ -3,8 +3,13 @@ name = "organizador-sistema"
 description = "Lo que depende del sistema operativo: mover sin pisar, atributos de Windows, integración con el escritorio."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
 
 [lib]
 name = "organizador_sistema"
