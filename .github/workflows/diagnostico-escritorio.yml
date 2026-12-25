@@ -2,7 +2,7 @@ name: Diagnóstico del escritorio
 
 on:
   push:
-    branches: [v2-escritorio]
+    branches: [v2-rev-windows]
 
 permissions:
   contents: read
