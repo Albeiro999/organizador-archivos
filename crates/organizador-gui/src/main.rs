@@ -19,10 +19,12 @@ use organizador_gui::pedidos::Pedido;
 use organizador_gui::sistema::{Escritorio, IDENTIDAD};
 use organizador_gui::{fallos, segundo_plano};
 use organizador_sistema::escritorio::instancia::{self, Instancia, Papel};
-use organizador_sistema::escritorio::pantalla;
+use organizador_sistema::escritorio::pantalla::{self, Zona};
 
 /// La que se abre la primera vez, si entra.
 const COMODO: [f32; 2] = [1180.0, 760.0];
+/// Alto de la barra de título en Windows, en puntos.
+const BARRA: f32 = 32.0;
 /// Cuánto se espera a que termine lo que esté abierto.
 const ESPERA: Duration = Duration::from_secs(15);
 
@@ -131,10 +133,18 @@ fn icono() -> egui::IconData {
 }
 
 /// El tamaño con el que se cerró la última vez o uno cómodo, sin pasarse de la pantalla.
-fn tamano(guardado: Option<Ventana>) -> [f32; 2] {
+fn tamano(guardado: Option<Ventana>, zona: Option<Zona>) -> [f32; 2] {
     let quiere = guardado.map_or(COMODO, |v| [v.ancho, v.alto]);
-    let entra = pantalla::zona_util().map_or(quiere, |z| [z.ancho * 0.94, z.alto * 0.92]);
+    let entra = zona.map_or(quiere, |z| [z.ancho * 0.94, z.alto * 0.92]);
     [0, 1].map(|i| quiere[i].min(entra[i]).max(MINIMO[i].min(entra[i])))
+}
+
+/// Dónde abrirla para que quede centrada en lo que deja libre la barra de tareas.
+fn lugar([ancho, alto]: [f32; 2], z: Zona) -> [f32; 2] {
+    [
+        z.x + ((z.ancho - ancho) / 2.0).max(0.0),
+        z.y + ((z.alto - alto - BARRA) / 2.0).max(0.0),
+    ]
 }
 
 fn ventana(datos: PathBuf, pedido: Pedido, instancia: Option<Arc<Instancia>>) -> ExitCode {
@@ -145,17 +155,23 @@ fn ventana(datos: PathBuf, pedido: Pedido, instancia: Option<Arc<Instancia>>) ->
         let guardada = lectura.ajustes.ventana;
         let (datos, pedido, instancia) = (datos.clone(), pedido.clone(), instancia.clone());
         let sistema = Arc::new(Escritorio::nuevo(datos.clone()));
+        let zona = pantalla::zona_util();
+        let tamano = tamano(guardada, zona);
+        let mut marco = egui::ViewportBuilder::default();
+        if let Some(z) = zona {
+            marco = marco.with_position(lugar(tamano, z));
+        }
         let opciones = eframe::NativeOptions {
             renderer,
-            viewport: egui::ViewportBuilder::default()
+            viewport: marco
                 .with_title(IDENTIDAD.nombre)
                 .with_app_id("organizador")
-                .with_inner_size(tamano(guardada))
+                .with_inner_size(tamano)
                 .with_min_inner_size(MINIMO)
                 .with_maximized(guardada.is_some_and(|v| v.maximizada))
                 .with_icon(icono())
                 .with_drag_and_drop(true),
-            centered: true,
+            centered: zona.is_none(),
             ..Default::default()
         };
         let r = eframe::run_native(
@@ -194,4 +210,30 @@ fn no_se_puede(por_que: &str) -> ExitCode {
         ))
         .show();
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Una notebook de 1920 × 1080 al 150 %, y otras más chicas.
+    #[test]
+    fn la_ventana_no_queda_atras_de_la_barra_de_tareas() {
+        for (ancho, alto) in [(1280.0, 672.0), (1366.0, 720.0), (1024.0, 552.0)] {
+            // Con la barra de tareas arriba y a la izquierda, que corre el origen.
+            for (x, y) in [(0.0, 0.0), (62.0, 48.0)] {
+                let z = Zona {
+                    x,
+                    y,
+                    ancho,
+                    alto,
+                    escala: 1.5,
+                };
+                let t = tamano(None, Some(z));
+                let l = lugar(t, z);
+                assert!(l[0] >= x && l[0] + t[0] <= x + ancho, "{t:?} {l:?}");
+                assert!(l[1] >= y && l[1] + BARRA + t[1] <= y + alto, "{t:?} {l:?}");
+            }
+        }
+    }
 }

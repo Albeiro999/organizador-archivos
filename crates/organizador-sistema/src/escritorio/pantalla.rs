@@ -3,7 +3,11 @@
 /// Lugar libre del monitor donde se va a abrir la ventana, sin la barra de tareas.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Zona {
-    /// Ancho en puntos (ya dividido por la escala).
+    /// Borde izquierdo en puntos (ya dividido por la escala).
+    pub x: f32,
+    /// Borde de arriba en puntos.
+    pub y: f32,
+    /// Ancho en puntos.
     pub ancho: f32,
     /// Alto en puntos.
     pub alto: f32,
@@ -11,7 +15,8 @@ pub struct Zona {
     pub escala: f32,
 }
 
-/// Lugar libre del monitor donde está el mouse, si el sistema lo informa.
+/// Lugar libre del monitor principal, que es donde se abren las ventanas, si el sistema lo
+/// informa.
 pub fn zona_util() -> Option<Zona> {
     interno::zona_util()
 }
@@ -37,30 +42,27 @@ mod interno {
         DWMWA_USE_IMMERSIVE_DARK_MODE,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
     };
     use windows_sys::Win32::UI::HiDpi::{
         GetDpiForMonitor, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, USER_DEFAULT_SCREEN_DPI,
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, USER_DEFAULT_SCREEN_DPI,
     };
 
     pub fn zona_util() -> Option<Zona> {
         // Sin esto, a un programa que todavía no dijo cómo maneja la escala Windows le
         // contesta con medidas inventadas.
         let _escala = EscalaReal::pedir();
-        let mut mouse = POINT { x: 0, y: 0 };
-        // SAFETY: escribe solo en `mouse`. Si falla queda en (0, 0), que es del principal.
-        unsafe { GetCursorPos(&mut mouse) };
         let mut datos = MONITORINFO {
             cbSize: mem::size_of::<MONITORINFO>() as u32,
             // SAFETY: es una estructura de C de números, donde cero vale.
             ..unsafe { mem::zeroed() }
         };
         // SAFETY: no toca memoria, y con esta opción siempre devuelve un monitor.
-        let monitor = unsafe { MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST) };
+        let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
         // SAFETY: `datos` tiene puesto su tamaño.
         if unsafe { GetMonitorInfoW(monitor, &mut datos) } == 0 {
             return None;
@@ -74,6 +76,8 @@ mod interno {
         let escala = ppp as f32 / USER_DEFAULT_SCREEN_DPI as f32;
         let libre = datos.rcWork;
         Some(Zona {
+            x: libre.left as f32 / escala,
+            y: libre.top as f32 / escala,
             ancho: (libre.right - libre.left) as f32 / escala,
             alto: (libre.bottom - libre.top) as f32 / escala,
             escala,
