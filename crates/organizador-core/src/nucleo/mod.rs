@@ -415,6 +415,9 @@ pub struct Movido {
     /// Es una carpeta entera.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub carpeta: bool,
+    /// Si se apartó por estar repetido, el idéntico que quedó en su lugar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub igual_a: Option<String>,
 }
 
 impl Movido {

@@ -11,6 +11,7 @@
 //! Todos los tipos de datos son `Send`, así que se pueden usar desde un hilo de trabajo.
 #![forbid(unsafe_code)]
 
+pub mod apartadas;
 pub mod automatico;
 pub mod categorias;
 pub mod clasificar;

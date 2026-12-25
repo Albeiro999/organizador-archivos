@@ -122,7 +122,7 @@ fn preparar(
         Some(b)
     };
     let mut previsto = Registro {
-        movimientos: plan.iter().map(|m| movido(m, &m.destino)).collect(),
+        movimientos: plan.iter().map(|m| movido(plan, m, &m.destino)).collect(),
         ..registro.clone()
     };
     let diario = Diario::abrir(&mut previsto, &carpetas_por_crear(plan))?;
@@ -130,7 +130,7 @@ fn preparar(
     Ok((bloqueo, diario))
 }
 
-fn movido(m: &Movimiento, destino: &Path) -> Movido {
+fn movido(plan: &Plan, m: &Movimiento, destino: &Path) -> Movido {
     Movido {
         origen: a_texto(&m.origen),
         destino: a_texto(destino),
@@ -138,6 +138,7 @@ fn movido(m: &Movimiento, destino: &Path) -> Movido {
         mtime_ms: (!m.es_carpeta).then_some(m.huella.mtime_ms),
         categoria: Some(m.categoria.clone()),
         carpeta: m.es_carpeta,
+        igual_a: plan.testigos.get(&m.origen).map(|(r, _)| a_texto(r)),
     }
 }
 
@@ -281,7 +282,7 @@ impl<'a> Obra<'a, '_, '_> {
         let mut intentos = 0;
         loop {
             let e = match (self.mover)(&m.origen, &destino) {
-                Ok(()) => return Ok(movido(m, &destino)),
+                Ok(()) => return Ok(movido(self.plan, m, &destino)),
                 Err(e) => e,
             };
             intentos += 1;

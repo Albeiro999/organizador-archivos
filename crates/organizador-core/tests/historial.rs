@@ -306,7 +306,7 @@ fn los_datos_nuevos_van_y_vuelven() {
             tamano: Some(3),
             mtime_ms: Some(-5),
             categoria: Some("PDF".into()),
-            carpeta: false,
+            ..Movido::default()
         }],
         ..Registro::default()
     };
