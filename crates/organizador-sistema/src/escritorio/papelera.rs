@@ -29,15 +29,20 @@ mod interno {
         FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
         IShellItem, SHCreateItemFromParsingName, COPYENGINE_E_CANCELLED,
         COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE,
-        FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+        FOF_NO_CONNECTED_ELEMENTS, FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
     };
 
     use super::super::win::{comprobar, sin_prefijo, Com};
 
     /// Sin ventanas, salvo una. Un archivo que no entra en la Papelera, sin
-    /// `FOF_WANTNUKEWARNING`, Windows lo borra para siempre y dice que salió bien.
+    /// `FOF_WANTNUKEWARNING`, Windows lo borra para siempre y dice que salió bien. Y sin
+    /// `FOF_NO_CONNECTED_ELEMENTS`, con `nota.htm` se lleva también la carpeta `nota_archivos`.
     const OPCIONES: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(
-        FOF_NO_UI.0 | FOF_WANTNUKEWARNING.0 | FOFX_ADDUNDORECORD.0 | FOFX_RECYCLEONDELETE.0,
+        FOF_NO_UI.0
+            | FOF_WANTNUKEWARNING.0
+            | FOF_NO_CONNECTED_ELEMENTS.0
+            | FOFX_ADDUNDORECORD.0
+            | FOFX_RECYCLEONDELETE.0,
     );
 
     /// La persona contestó que no.
@@ -54,7 +59,12 @@ mod interno {
 
     pub fn mandar(ruta: &Path) -> io::Result<()> {
         let _com = Com::iniciar();
-        let ruta = std::path::absolute(ruta)?;
+        let ruta = sin_prefijo(&std::path::absolute(ruta)?);
+        // Sin el prefijo, Windows le saca a un nombre el punto o el espacio del final: se iría
+        // otro archivo.
+        if std::path::absolute(&ruta)? != ruta {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let novedades = Rc::new(Novedades::default());
         let hecho = pedir(&ruta, &novedades);
         let resultado = novedades.resultado.get().map_or(0, |r| r.0);
@@ -74,7 +84,7 @@ mod interno {
     }
 
     fn pedir(ruta: &Path, novedades: &Rc<Novedades>) -> Result<()> {
-        let nombre = HSTRING::from(sin_prefijo(ruta).as_os_str());
+        let nombre = HSTRING::from(ruta.as_os_str());
         let freno: IFileOperationProgressSink = Freno(novedades.clone()).into();
         // SAFETY: son llamadas a COM, ya iniciado en este hilo, con objetos que viven hasta el
         // final de la función.
@@ -217,6 +227,7 @@ mod tests {
     use super::*;
     use crate::escritorio::win::es_wine;
     use std::fs;
+    use std::path::PathBuf;
 
     /// Todo lo que hay en la Papelera de esta persona, en el disco de `ruta`: el contenido de
     /// cada archivo.
@@ -266,6 +277,42 @@ mod tests {
         let e = mandar(&ruta).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Unsupported, "{e}");
         assert_eq!(fs::read(&local).unwrap(), "única".as_bytes());
+    }
+
+    /// Para el Explorador, una página guardada y su carpeta son una sola cosa.
+    #[test]
+    fn va_solo_lo_que_se_pidio() {
+        if es_wine() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        for carpeta in ["nota_archivos", "nota_files"] {
+            let (pagina, foto) = (
+                t.path().join("nota.htm"),
+                t.path().join(carpeta).join("a.jpg"),
+            );
+            fs::create_dir(t.path().join(carpeta)).unwrap();
+            fs::write(&pagina, "<html></html>").unwrap();
+            fs::write(&foto, "la única").unwrap();
+            mandar(&pagina).unwrap();
+            assert!(!pagina.exists());
+            assert_eq!(fs::read(&foto).unwrap(), "la única".as_bytes());
+        }
+    }
+
+    #[test]
+    fn no_confunde_un_nombre_con_otro() {
+        let t = tempfile::tempdir().unwrap();
+        let sin = t.path().join("informe");
+        fs::write(&sin, "sin punto").unwrap();
+        for final_ in [".", " "] {
+            let con = PathBuf::from(format!(r"\\?\{}{final_}", sin.display()));
+            fs::write(&con, "con punto").unwrap();
+            assert!(mandar(&con).is_err());
+            assert_eq!(fs::read(&con).unwrap(), b"con punto");
+            fs::remove_file(&con).unwrap();
+        }
+        assert_eq!(fs::read(&sin).unwrap(), b"sin punto");
     }
 
     #[test]
