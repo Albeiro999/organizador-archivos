@@ -31,6 +31,14 @@ impl Ocupados {
         })
     }
 
+    /// El nombre de `ruta` no se puede usar, aunque ahí no haya nada.
+    pub fn ocupar(&mut self, ruta: &Path) {
+        if let (Some(d), Some(n)) = (ruta.parent(), ruta.file_name()) {
+            let n = casefold(&n.to_string_lossy());
+            self.carpeta(d).insert(n);
+        }
+    }
+
     /// Reserva en `directorio` un nombre para cada miembro del grupo. Si alguno está
     /// ocupado, todos llevan el mismo número, así se siguen encontrando entre ellos; si el
     /// grupo no admite cambios de nombre, devuelve `None`.
