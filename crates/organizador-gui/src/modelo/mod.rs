@@ -181,7 +181,7 @@ pub struct Modelo {
     /// Cambió algo mientras se contaba: hay que contar otra vez.
     contar_otra_vez: bool,
     contadas: Option<Instant>,
-    /// Cuándo volver a mirar todo, si lo que se ve puede haber quedado viejo.
+    /// Cuándo volver a mirar lo que se había mirado recién y puede haber quedado viejo.
     mirar_a: Option<Instant>,
     revisar_automatico_a: Option<Instant>,
     preparando_deshacer: bool,
@@ -389,7 +389,7 @@ impl Modelo {
         }
         if self.mirar_a.is_some_and(|t| t <= ahora) {
             self.mirar_a = None;
-            self.al_volver();
+            self.mirar_otra_vez();
         }
         self.carteles.retain(|c| c.hasta.is_none_or(|h| h > ahora));
 
@@ -484,15 +484,19 @@ impl Modelo {
         // mirar en un rato en vez de hacerlo dos veces seguidas.
         let ahora = self.ahora;
         let reciente = |t: Instant| ahora.saturating_duration_since(t) < RECIENTE;
-        let mut falta = self.contando || self.contadas.is_some_and(reciente);
-        falta &= self.seccion == Seccion::Ordenar && self.actual.is_none();
+        let mut falta = false;
+        if self.seccion == Seccion::Ordenar && self.actual.is_none() {
+            self.contar_otra_vez |= self.contando;
+            falta = self.contadas.is_some_and(reciente);
+        }
         for i in 0..self.pestanas.len() {
-            let p = &self.pestanas[i];
+            let p = &mut self.pestanas[i];
+            let recien = p.termino.is_some_and(reciente);
             if p.pendiente.is_some() {
                 continue;
-            }
-            if p.analizando() || p.termino.is_some_and(reciente) {
-                falta = true;
+            } else if p.analizando() || recien {
+                p.otra_vez = true;
+                falta |= recien;
             } else {
                 self.analizar(i);
             }
@@ -508,6 +512,21 @@ impl Modelo {
                 self.leer_historial();
             }
             _ => {}
+        }
+    }
+
+    fn mirar_otra_vez(&mut self) {
+        // Si se está moviendo algo, al terminar se mira todo.
+        if self.operacion.is_some() {
+            return;
+        }
+        for i in 0..self.pestanas.len() {
+            if self.pestanas[i].otra_vez && !self.pestanas[i].analizando() {
+                self.analizar(i);
+            }
+        }
+        if self.seccion == Seccion::Ordenar && self.actual.is_none() {
+            self.contar_conocidas();
         }
     }
 
@@ -727,6 +746,9 @@ impl Modelo {
         let Some(p) = self.pestanas.iter_mut().find(vigente) else {
             return;
         };
+        if p.otra_vez {
+            self.mirar_a = Some(ahora);
+        }
         match r {
             Some((Ok(v), mejorables, _)) => {
                 if let Some(n) = mejorables {

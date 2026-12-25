@@ -115,6 +115,9 @@ pub struct Pestana {
     pub(super) vistos: Arc<AtomicUsize>,
     pub(super) empezo: Option<Instant>,
     pub(super) termino: Option<Instant>,
+    /// La persona volvió a la ventana mientras se analizaba, o recién analizada: hay que mirar
+    /// otra vez.
+    pub(super) otra_vez: bool,
     /// Cuándo volver a analizar, si hay cambios.
     pub(super) pendiente: Option<Instant>,
 }
@@ -149,6 +152,7 @@ impl Pestana {
             empezo: None,
             termino: None,
             pendiente: None,
+            otra_vez: false,
         }
     }
 
@@ -387,6 +391,7 @@ impl Pestana {
         self.vistos = Arc::default();
         self.al_dia &= self.pendiente.is_none();
         self.pendiente = None;
+        self.otra_vez = false;
         self.empezo = Some(ahora);
         self.version
     }
