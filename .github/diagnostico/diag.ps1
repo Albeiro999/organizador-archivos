@@ -139,7 +139,7 @@ $h = @(Ventanas)[0]; "adelante: $([W]::GetForegroundWindow() -eq $h)"
 Leer-Ventana $h
 Cpu $v.Id 10
 Captura '02-ventana'
-& $probar barra $h; Start-Sleep 1; Captura '03-barra-pintada'
+Start-Sleep 1; Captura '03-barra-pintada'
 $n = Start-Process notepad -PassThru -WindowStyle Maximized; Start-Sleep 4; 'tapada:'; Cpu $v.Id 10
 [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 2; 'minimizada:'; Cpu $v.Id 10; [W]::ShowWindow($h, 9) | Out-Null
 Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue; Start-Sleep 1
