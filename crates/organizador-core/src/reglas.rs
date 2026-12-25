@@ -106,6 +106,16 @@ pub fn sin_tildes(s: &str) -> String {
         .collect()
 }
 
+/// Qué impide usar `extension` en una regla, o `None` si sirve. Una que ningún archivo puede
+/// tener (dos juntas, `.jpg, .png`, o un nombre entero) dejaría una regla que no hace nada.
+pub fn problema_de_extension(extension: &str) -> Option<String> {
+    let raro = |c: char| c.is_whitespace() || c.is_control() || ",;<>:\"/\\|?*".contains(c);
+    let nombre = format!("a{extension}");
+    (extension.contains(raro) || separar_extension(&nombre).1 != extension).then(|| {
+        "Va una sola terminación, como .jpg. Si son varias, hacé una regla para cada una.".into()
+    })
+}
+
 /// Qué impide usar `carpeta` como nombre de destino en Windows, o `None` si sirve.
 /// Acepta subcarpetas separadas por `/` o `\`.
 pub fn problema_de_carpeta(carpeta: &str) -> Option<String> {
@@ -192,6 +202,26 @@ mod tests {
         assert_eq!(elegir(&reglas, "recibo.jpg").unwrap().accion, a("2"));
         assert_eq!(elegir(&reglas, "otro.pdf").unwrap().accion, a("4"));
         assert!(elegir(&reglas, "otro.jpg").is_none());
+    }
+
+    #[test]
+    fn terminaciones() {
+        for bien in [".xml", ".7z", ".tar.gz", ".c++", ".ñandú"] {
+            assert_eq!(problema_de_extension(bien), None, "{bien}");
+            let r = regla(Some(bien), None, Accion::NoMover);
+            assert!(r.coincide(&format!("algo{bien}")), "{bien}");
+        }
+        for mal in [
+            ".jpg, .png",
+            ".jpg png",
+            ".jpg,png",
+            ".jpg/.png",
+            ".factura.xml",
+            ".j?g",
+            ".x.",
+        ] {
+            assert!(problema_de_extension(mal).is_some(), "{mal}");
+        }
     }
 
     #[test]

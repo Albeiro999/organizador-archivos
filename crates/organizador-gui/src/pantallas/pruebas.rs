@@ -607,6 +607,77 @@ fn nada_se_encima_con_letra_mas_grande() {
     revisar_lugares(Letra::MasGrande);
 }
 
+/// Escribir una regla va diciendo qué falta y qué va a pasar; al volver, la carpeta abierta ya la
+/// tiene en cuenta; y se puede cambiar sin hacerla de nuevo.
+#[test]
+fn una_regla_se_hace_y_se_cambia() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.xml", "b.xml", "c.pdf"]);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.m().ir_a(Seccion::Ajustes);
+    x.quieta();
+    x.tocar("Agregar regla");
+    assert_eq!(x.foco().as_deref(), Some("Los que terminan en"));
+    let guardar = |x: &Mesa| !x.boton("Guardar la regla").accesskit_node().is_disabled();
+    assert!(!guardar(&x) && x.dice("Falta decir cuáles") && x.dice("Falta el nombre"));
+    x.boton("Los que terminan en").type_text("xml");
+    x.esperar("Entran los que terminen en .xml.");
+    assert!(!guardar(&x) && !x.dice("Falta decir cuáles") && x.dice("Falta el nombre"));
+    x.boton("Nombre de la carpeta").focus();
+    x.boton("Nombre de la carpeta").type_text("Mis facturas");
+    x.esperar("Se crea dentro de la carpeta que ordenes. Por ejemplo, Descargas › Mis facturas.");
+    assert!(guardar(&x) && !x.dice("Falta"));
+    // Lo mismo dice el lector de pantalla al llegar al campo.
+    let nombre = x.boton("Nombre de la carpeta");
+    let nota = nombre.accesskit_node().description().unwrap_or_default();
+    assert!(nota.contains("Descargas › Mis facturas"), "{nota}");
+    x.tecla(Modifiers::NONE, Key::Enter);
+    assert!(x.dialogo().is_none());
+    x.m().ir_a(Seccion::Ordenar);
+    x.quieta();
+    x.esperar("Mis facturas");
+
+    // Otra más, para ver que la primera no cambia de lugar.
+    let zip = Regla {
+        extension: Some(".zip".into()),
+        contiene: None,
+        accion: Accion::NoMover,
+    };
+    x.m().cambiar_ajustes(|a| a.agregar_regla(zip.clone()));
+    x.m().ir_a(Seccion::Ajustes);
+    x.quieta();
+    // Tocar la frase es lo mismo que «Cambiar».
+    x.0.get_by_label("Los .xml van a Mis facturas").click();
+    x.quieta();
+    assert!(x.dice("Cambiar la regla"));
+    let nodo = |x: &Mesa, n: &str| x.boton(n).accesskit_node().value();
+    assert_eq!(nodo(&x, "Los que terminan en").as_deref(), Some(".xml"));
+    assert_eq!(
+        nodo(&x, "Nombre de la carpeta").as_deref(),
+        Some("Mis facturas")
+    );
+    assert!(!x.dice("Ya tenés una regla"), "es la misma");
+    x.tecla(Modifiers::NONE, Key::Escape);
+    x.tocar("Cambiar la regla: Los .xml van a Mis facturas");
+    x.boton("Los que tienen en el nombre").focus();
+    x.boton("Los que tienen en el nombre").type_text("a");
+    x.esperar("Entran los que terminen en .xml y además tengan «a» en el nombre.");
+    x.tocar("Guardar la regla");
+    let r = &x.m().ajustes().reglas;
+    assert_eq!((r.len(), r[0].contiene.as_deref()), (2, Some("a")));
+    assert_eq!(r[1], zip);
+    // Si queda igual que otra, avisa antes.
+    x.tocar("Agregar regla");
+    x.boton("Los que terminan en").type_text(".zip");
+    x.esperar("Ya tenés una regla para esos (no se mueven): esta la reemplaza.");
+    // Una terminación que no existe se dice al lado del campo.
+    x.boton("Los que terminan en").type_text(", .rar");
+    x.esperar("Va una sola terminación");
+    assert!(!guardar(&x));
+}
+
 /// Una casa con de todo: carpetas que se cuidan solas, reglas, archivos repetidos e historial.
 fn casa_llena() -> (Banco, PathBuf) {
     let mut b = Banco::nuevo();
@@ -837,6 +908,8 @@ fn los_dialogos_entran() {
         (Letra::MasGrande, 720.0, 1300.0),
         (Letra::Normal, 720.0, 480.0),
         (Letra::MasGrande, 720.0, 480.0),
+        // La ventana más chica con la letra más grande, en puntos.
+        (Letra::MasGrande, 554.0, 369.0),
     ] {
         let (b, d) = casa_llena();
         let mut x = Mesa::nueva(b, ancho, alto);

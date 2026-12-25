@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use eframe::egui;
 use egui::{
-    Align, AsIdSalt, Color32, Context, Frame, Id, Key, Layout, Margin, Modal, Modifiers, Role,
-    Shadow, Ui,
+    vec2, Align, AsIdSalt, Color32, Context, Frame, Id, Key, Layout, Margin, Modal, Modifiers,
+    Rect, Role, ScrollArea, Shadow, Ui, UiBuilder,
 };
 
 use super::botones::{Boton, BotonPrincipal};
@@ -53,6 +53,19 @@ struct Abierto {
 
 /// Lo que tarda en hacer caso a un clic: más que un doble clic apurado.
 const ESPERA: f64 = 0.3;
+
+/// Aire entre el borde y lo de adentro.
+const MARGEN: Margin = Margin {
+    left: 28,
+    right: 28,
+    top: 26,
+    bottom: 24,
+};
+/// Entre lo del medio y los botones, y lo que miden estos.
+const ANTES_DE_LOS_BOTONES: f32 = 24.0;
+const BOTONES: f32 = 44.0;
+/// Lugar para la barra, que va en el margen.
+const BARRA: f32 = 20.0;
 
 impl<'a> Dialogo<'a> {
     /// `confirmar`: el botón dice lo que va a pasar («Deshacer»), nunca «Aceptar».
@@ -156,12 +169,7 @@ impl<'a> Dialogo<'a> {
                 Frame::new()
                     .fill(t.hoja)
                     .corner_radius(18)
-                    .inner_margin(Margin {
-                        left: 28,
-                        right: 28,
-                        top: 26,
-                        bottom: 24,
-                    })
+                    .inner_margin(MARGEN)
                     .shadow(Shadow {
                         offset: [0, 18],
                         blur: 50,
@@ -173,15 +181,19 @@ impl<'a> Dialogo<'a> {
                 ui.set_width(ancho);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add(Texto::subtitulo(&*self.titulo));
-                if let Some(texto) = &self.texto {
+                if self.texto.is_some() {
                     ui.add_space(10.0);
-                    ui.add(Texto::parrafo(&**texto).suave());
                 }
-                contenido(ui);
-                ui.add_space(24.0);
+                desplazable(ui, ancho, !estado.enfocado, |ui| {
+                    if let Some(texto) = &self.texto {
+                        ui.add(Texto::parrafo(&**texto).suave());
+                    }
+                    contenido(ui);
+                });
+                ui.add_space(ANTES_DE_LOS_BOTONES);
                 // El que confirma va a la derecha, pero primero se llega a cancelar.
                 let botones = Layout::right_to_left(Align::Center);
-                ui.allocate_ui_with_layout(egui::vec2(ancho, 44.0), botones, |ui| {
+                ui.allocate_ui_with_layout(vec2(ancho, BOTONES), botones, |ui| {
                     let confirmar = BotonPrincipal::nuevo(&*self.confirmar)
                         .mediano()
                         .peligro(self.peligro);
@@ -227,6 +239,29 @@ impl<'a> Dialogo<'a> {
         }
         respuesta
     }
+}
+
+/// Lo que va entre el título y los botones. En una ventana baja se desplaza: los botones tienen
+/// que quedar siempre a la vista.
+fn desplazable(ui: &mut Ui, ancho: f32, recien_abierto: bool, f: impl FnOnce(&mut Ui)) {
+    let fijo = MARGEN.sum().y + ui.min_rect().height() + ANTES_DE_LOS_BOTONES + BOTONES;
+    let queda = (ui.ctx().content_rect().height() - fijo - 8.0).max(60.0);
+    let zona = Rect::from_min_size(ui.cursor().min, vec2(ancho + BARRA, queda));
+    let mut hijo = ui.new_child(UiBuilder::new().max_rect(zona));
+    let mut medio = ScrollArea::vertical()
+        .id_salt("lo del medio")
+        .max_height(queda)
+        .auto_shrink([false, true]);
+    if recien_abierto {
+        // Recuerda dónde había quedado la vez anterior.
+        medio = medio.vertical_scroll_offset(0.0);
+    }
+    medio.show(&mut hijo, |ui| {
+        ui.set_width(ancho);
+        f(ui);
+    });
+    let usado = vec2(ancho, hijo.min_rect().height());
+    ui.advance_cursor_after_rect(Rect::from_min_size(zona.min, usado));
 }
 
 /// Si el foco está, o estaba recién, en un campo de texto (Enter lo saca de ahí).

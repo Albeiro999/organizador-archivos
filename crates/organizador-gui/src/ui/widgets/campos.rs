@@ -79,6 +79,7 @@ pub struct Campo<'a> {
     texto: &'a mut String,
     etiqueta: Cow<'a, str>,
     ayuda: Cow<'a, str>,
+    nota: Cow<'a, str>,
     error: Option<Cow<'a, str>>,
     ancho: Option<f32>,
 }
@@ -89,6 +90,7 @@ impl<'a> Campo<'a> {
             texto,
             etiqueta: etiqueta.into(),
             ayuda: "".into(),
+            nota: "".into(),
             error: None,
             ancho: None,
         }
@@ -97,6 +99,13 @@ impl<'a> Campo<'a> {
     /// Un ejemplo de lo que va, que se ve mientras está vacío.
     pub fn ayuda(mut self, ayuda: impl Into<Cow<'a, str>>) -> Self {
         self.ayuda = ayuda.into();
+        self
+    }
+
+    /// La aclaración que va cerca del campo. No la muestra: es para que el lector de pantalla la
+    /// diga al llegar.
+    pub fn nota(mut self, nota: impl Into<Cow<'a, str>>) -> Self {
+        self.nota = nota.into();
         self
     }
 
@@ -143,6 +152,8 @@ impl Widget for Campo<'_> {
                     nodo.set_invalid(egui::accesskit::Invalid::True);
                     nodo.set_description(&**error);
                 });
+            } else if !self.nota.is_empty() {
+                ui.accesskit_node_builder(r.id, |nodo| nodo.set_description(&*self.nota));
             }
             r
         })
