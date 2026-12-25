@@ -214,7 +214,7 @@ fn ordenar_y_volver_atras() {
     let c = m.carteles().last().unwrap();
     assert_eq!(
         (c.tono, c.texto.as_str()),
-        (Tono::Bien, "Volvieron 3 archivos a su lugar")
+        (Tono::Bien, "3 archivos volvieron a donde estaban")
     );
     // Lo que solo cuenta algo se va solo.
     let luego = Instant::now() + Duration::from_secs(60);

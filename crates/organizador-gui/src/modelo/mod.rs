@@ -938,7 +938,7 @@ impl Modelo {
         let o = Operacion::nueva(Que::Ordenar, total, self.ahora)
             .por_pestana(de.iter().map(|(id, _)| *id).zip(&planes));
         let (hechos, detener) = (o.hechos.clone(), o.detener.clone());
-        self.operacion = Some(o);
+        self.empezar(o);
         self.lanzar(
             "ordenar",
             move || {
@@ -1002,6 +1002,15 @@ impl Modelo {
         }
         if self.cierre == Cierre::AlTerminar {
             self.cierre = Cierre::Ya;
+        }
+    }
+
+    /// Lo que se contó antes de esto ya es viejo, salvo lo que espere una respuesta.
+    fn empezar(&mut self, o: Operacion) {
+        self.carteles.retain(|c| c.hasta.is_none());
+        self.operacion = Some(o);
+        for p in &mut self.pestanas {
+            p.dejar_de_analizar();
         }
     }
 
@@ -1104,10 +1113,7 @@ impl Modelo {
         }
         let o = Operacion::nueva(Que::Deshacer, total, self.ahora);
         let (hechos, detener) = (o.hechos.clone(), o.detener.clone());
-        self.operacion = Some(o);
-        for p in &mut self.pestanas {
-            p.dejar_de_analizar();
-        }
+        self.empezar(o);
         self.lanzar(
             "deshacer",
             move || {
@@ -1131,10 +1137,7 @@ impl Modelo {
         if self.operacion.is_some() || self.preparando_deshacer {
             return;
         }
-        self.operacion = Some(Operacion::nueva(Que::Deshacer, 1, self.ahora));
-        for p in &mut self.pestanas {
-            p.dejar_de_analizar();
-        }
+        self.empezar(Operacion::nueva(Que::Deshacer, 1, self.ahora));
         let (id, ruta) = (a.id.clone(), a.ruta.clone());
         self.lanzar(
             "devolver",
@@ -1431,10 +1434,7 @@ impl Modelo {
         let raices = self.copias.elegidas();
         let o = Operacion::nueva(Que::Apartar, cuantas, self.ahora);
         let (hechos, detener) = (o.hechos.clone(), o.detener.clone());
-        self.operacion = Some(o);
-        for p in &mut self.pestanas {
-            p.dejar_de_analizar();
-        }
+        self.empezar(o);
         self.lanzar(
             "apartar",
             move || {
@@ -1709,7 +1709,15 @@ impl Modelo {
         self.proximo_id += 1;
         let texto = texto.into();
         // Lo que falló o pide decidir algo se queda hasta que la persona lo cierre.
-        let se_va = matches!(tono, Tono::Bien | Tono::Nota) && botones.is_empty();
+        let solo_abre = |a: &Accion| {
+            matches!(
+                a,
+                Accion::Abrir(_) | Accion::AbrirPapelera | Accion::VerHistorial
+            )
+        };
+        let se_va =
+            matches!(tono, Tono::Bien | Tono::Nota) && botones.iter().all(|(_, a)| solo_abre(a));
+        let dura = CARTEL * if botones.is_empty() { 1 } else { 2 };
         self.carteles.retain(|c| c.texto != texto);
         if self.carteles.len() >= 3 {
             self.carteles.remove(0);
@@ -1720,7 +1728,7 @@ impl Modelo {
             texto,
             detalles,
             botones,
-            hasta: se_va.then(|| self.ahora + CARTEL),
+            hasta: se_va.then(|| self.ahora + dura),
         });
     }
 

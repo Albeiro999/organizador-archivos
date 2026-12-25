@@ -34,6 +34,8 @@ pub fn instalar(ctx: &egui::Context, animaciones: bool) {
     ctx.add_glyph_rasterizer(iconos::dibujante());
     tema::instalar(ctx, animaciones);
     ctx.add_plugin(foco::Teclado);
+    // Lo que trae Windows: hay quien hace el doble clic más despacio que lo que espera egui.
+    ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.5);
 }
 
 /// Si hay que animar. Sigue a `Style::animation_time`, que es lo que mira egui.

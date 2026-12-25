@@ -9,7 +9,7 @@ use egui::{
 };
 use std::sync::Arc;
 
-use super::base::{apretable, pintar_renglon, renglon, reservar, toque, BLANCO};
+use super::base::{apretable, pintar_renglon, renglon, reservar, toque, una_vez, BLANCO};
 use super::texto::cortar_al_final;
 use crate::ui::dibujo::{cuadradito, Cuadradito};
 use crate::ui::fuentes::Letra;
@@ -24,6 +24,7 @@ pub struct BotonPrincipal<'a> {
     icono: Option<Icono>,
     mediano: bool,
     ocupado: bool,
+    peligro: bool,
 }
 
 impl<'a> BotonPrincipal<'a> {
@@ -33,6 +34,7 @@ impl<'a> BotonPrincipal<'a> {
             icono: None,
             mediano: false,
             ocupado: false,
+            peligro: false,
         }
     }
 
@@ -44,6 +46,12 @@ impl<'a> BotonPrincipal<'a> {
     /// Más chico, para cuando va adentro de un recuadro.
     pub fn mediano(mut self) -> Self {
         self.mediano = true;
+        self
+    }
+
+    /// Lo que hace no se puede volver atrás: va en rojo.
+    pub fn peligro(mut self, peligro: bool) -> Self {
+        self.peligro = peligro;
         self
     }
 
@@ -79,6 +87,7 @@ impl Widget for BotonPrincipal<'_> {
             vec2(ancho + 2.0 * margen, alto.max(galley.size().y + 16.0)),
             sentido,
         );
+        let r = una_vez(r);
         foco::traer(ui, &r, rect);
         r.widget_info(|| {
             WidgetInfo::labeled(Role::Button, ui.is_enabled() && !self.ocupado, &*self.texto)
@@ -89,14 +98,16 @@ impl Widget for BotonPrincipal<'_> {
 
         let q = toque(ui, &r);
         let radio = CornerRadius::same(radio);
-        let fondo = if self.ocupado {
-            mezclar(t.amarillo, t.hoja, 0.45)
+        let (color, encima) = if self.peligro {
+            // El rojo del tema oscuro es claro: el texto va oscuro.
+            (t.mal, if t.oscuro { t.mesa } else { t.hoja })
         } else {
-            mezclar(
-                t.amarillo,
-                Color32::WHITE,
-                0.22 * q.encima * (1.0 - q.apretado),
-            )
+            (t.amarillo, t.sobre_amarillo)
+        };
+        let fondo = if self.ocupado {
+            mezclar(color, t.hoja, 0.45)
+        } else {
+            mezclar(color, Color32::WHITE, 0.22 * q.encima * (1.0 - q.apretado))
         };
         // El canto de abajo es lo que se hunde al apretar.
         let canto = if self.ocupado {
@@ -114,18 +125,12 @@ impl Widget for BotonPrincipal<'_> {
         let mut x = rect.left() + margen;
         if self.ocupado {
             let zona = Rect::from_center_size(pos2(x + OCUPADO.x / 2.0, centro), OCUPADO);
-            cuadraditos_en_marcha(ui, zona, t.sobre_amarillo);
+            cuadraditos_en_marcha(ui, zona, encima);
         } else if let Some(icono) = self.icono {
-            iconos::pintar_en(
-                p,
-                pos2(x + lado / 2.0, centro),
-                lado,
-                icono,
-                t.sobre_amarillo,
-            );
+            iconos::pintar_en(p, pos2(x + lado / 2.0, centro), lado, icono, encima);
         }
         x += adorno.map_or(0.0, |a| a + 10.0);
-        pintar_renglon(p, &galley, x, centro, letra, t.sobre_amarillo);
+        pintar_renglon(p, &galley, x, centro, letra, encima);
         foco::anillo(ui, &r, rect, radio);
         r
     }
@@ -231,6 +236,7 @@ impl Widget for Boton<'_> {
             ),
             Sense::click(),
         );
+        let r = una_vez(r);
         foco::traer(ui, &r, rect);
         let dicho = self.nombre.as_ref().unwrap_or(&self.texto);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &**dicho));

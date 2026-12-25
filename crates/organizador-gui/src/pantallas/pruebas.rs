@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{vec2, Context, Key, Modifiers, Rect, Theme};
+use eframe::egui::{vec2, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 
@@ -123,6 +123,22 @@ impl Mesa {
         self.quieta();
     }
 
+    fn doble_clic(&mut self, donde: Pos2) {
+        self.0.event(Event::PointerMoved(donde));
+        self.0.step();
+        for _ in 0..2 {
+            // Juntos: el arnés deja pasar un cuarto de segundo entre un cuadro y el otro.
+            let apretar_y_soltar = [true, false].map(|pressed| Event::PointerButton {
+                pos: donde,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            self.0.input_mut().events.extend(apretar_y_soltar);
+            self.0.step();
+        }
+    }
+
     fn tecla(&mut self, modificador: Modifiers, tecla: Key) {
         self.0.key_press_modifiers(modificador, tecla);
         self.quieta();
@@ -196,8 +212,12 @@ fn ordenar_y_volver_atras_con_el_mouse() {
     x.tocar("Ordenar 4 archivos");
     x.esperar("Listo, 4 archivos en su lugar");
     assert!(hay(&d, "Imágenes/a.jpg") && hay(&d, "PDF/b.pdf"));
+    // Un doble clic no aprieta lo que queda debajo del mouse.
+    let boton = x.boton("Abrir Descargas").rect().center();
+    x.doble_clic(boton);
+    assert_eq!(x.0.state().1.sistema.tomar().len(), 1);
     x.tocar("Deshacer");
-    x.esperar("Volvieron 4 archivos a su lugar");
+    x.esperar("4 archivos volvieron a donde estaban");
     assert!(hay(&d, "a.jpg") && !hay(&d, "PDF"));
 }
 
@@ -217,7 +237,7 @@ fn todo_se_puede_hacer_con_el_teclado() {
     x.esperar("Listo, 3 archivos en su lugar");
     assert!(hay(&d, "Imágenes/a.jpg"));
     x.tecla(Modifiers::COMMAND, Key::Z);
-    x.esperar("Volvieron 3 archivos");
+    x.esperar("3 archivos volvieron");
     assert!(hay(&d, "a.jpg"));
     // Las secciones, por número.
     for (tecla, s) in [
@@ -232,6 +252,21 @@ fn todo_se_puede_hacer_con_el_teclado() {
     }
     x.tecla(Modifiers::COMMAND, Key::F);
     assert_eq!(x.foco().as_deref(), Some("Buscar un archivo"));
+    // Donde no hay buscador, el del historial.
+    for s in [Seccion::Ajustes, Seccion::Copias, Seccion::Historial] {
+        x.m().ir_a(s);
+        x.quieta();
+        x.tecla(Modifiers::COMMAND, Key::F);
+        x.quieta();
+        assert_eq!(x.m().seccion(), Seccion::Historial);
+        assert_eq!(
+            x.foco().as_deref(),
+            Some("Buscar un archivo por su nombre"),
+            "desde {s:?}"
+        );
+    }
+    x.m().ir_a(Seccion::Ordenar);
+    x.quieta();
     x.tecla(Modifiers::COMMAND, Key::Plus);
     assert_eq!(x.m().ajustes().letra, Letra::Grande);
     x.tecla(Modifiers::COMMAND, Key::Equals);
@@ -258,6 +293,16 @@ fn ver_que_archivos_movio_una_operacion() {
     x.tocar("Volver al historial");
     x.esperar("¿Buscás algo que se movió?");
     assert!(!x.dice("contrato.pdf"));
+    // Con Escape también se vuelve, y Ctrl+F va al buscador.
+    x.tocar("2 archivos de Descargas");
+    x.esperar("contrato.pdf");
+    x.tecla(Modifiers::NONE, Key::Escape);
+    x.esperar("¿Buscás algo que se movió?");
+    x.tocar("2 archivos de Descargas");
+    x.esperar("contrato.pdf");
+    x.tecla(Modifiers::COMMAND, Key::F);
+    x.quieta();
+    assert_eq!(x.foco().as_deref(), Some("Buscar un archivo por su nombre"));
 }
 
 #[test]

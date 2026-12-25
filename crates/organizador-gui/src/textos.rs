@@ -377,6 +377,8 @@ pub struct TextoDeDialogo {
     pub otra: Option<String>,
     /// Botón para no hacer nada. Es el que tiene el foco.
     pub no: String,
+    /// Lo que se pierde no vuelve.
+    pub peligro: bool,
 }
 
 /// Los textos de un diálogo. `o`: lo que se está haciendo, si hay algo.
@@ -393,26 +395,31 @@ pub fn dialogo(d: &Dialogo, o: Option<&Operacion>) -> TextoDeDialogo {
             si: "Cerrar al terminar".into(),
             otra: Some("Detener y cerrar".into()),
             no: "Seguir acá".into(),
+            peligro: false,
         },
         Dialogo::Olvidar(_) => TextoDeDialogo {
             titulo: "¿Quitar esto del historial?".into(),
             parrafos: vec![
-                "Los archivos se quedan donde están, pero ya no se va a poder deshacer.".into(),
+                "Los archivos se quedan donde están, pero ya no vas a poder deshacerlo, ni \
+                 buscar adónde fue cada uno."
+                    .into(),
             ],
             si: "Quitar".into(),
             otra: None,
             no: "Dejarlo".into(),
+            peligro: true,
         },
         Dialogo::OlvidarTodo => TextoDeDialogo {
             titulo: "¿Vaciar el historial?".into(),
             parrafos: vec![
-                "Los archivos se quedan donde están, pero ya no se va a poder deshacer nada de \
-                 lo que se ordenó hasta ahora."
+                "Los archivos se quedan donde están, pero ya no vas a poder deshacer nada de lo \
+                 que se ordenó hasta ahora, ni buscar adónde fue cada uno."
                     .into(),
             ],
             si: "Vaciar".into(),
             otra: None,
             no: "Dejarlo".into(),
+            peligro: true,
         },
     }
 }
@@ -432,9 +439,10 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
         ));
     } else if e.vuelven > 0 {
         parrafos.push(format!(
-            "{} {} a su lugar.",
+            "{} {} a donde {}.",
             segun(e.vuelven, "Vuelve", "Vuelven"),
-            archivos(e.vuelven)
+            archivos(e.vuelven),
+            segun(e.vuelven, "estaba", "estaban")
         ));
     }
     if e.cambiados > 0 {
@@ -449,7 +457,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     }
     if e.no_estan > 0 {
         parrafos.push(format!(
-            "{} ya no {} donde se {}: {} a mano. {} no {}.",
+            "{} ya no {} donde se {}: {}. {} no {}.",
             archivos(e.no_estan),
             segun(e.no_estan, "está", "están"),
             segun(e.no_estan, "guardó", "guardaron"),
@@ -481,6 +489,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
             )
         }),
         no: "Dejar como está".into(),
+        peligro: false,
     }
 }
 
@@ -825,6 +834,49 @@ mod tests {
     use organizador_core::textos::ClaseFallo;
     use std::sync::Arc;
 
+    #[test]
+    fn lo_que_paso_con_la_papelera() {
+        let quedaron = |porque: &[Porque], veces: usize| -> Vec<_> {
+            porque
+                .iter()
+                .flat_map(|p| std::iter::repeat_n((std::path::PathBuf::new(), p.clone()), veces))
+                .collect()
+        };
+        let todos = [
+            Porque::Cambio,
+            Porque::EsLaUnica,
+            Porque::SinPapelera,
+            Porque::NoSePudo(ClaseFallo::Abierto),
+        ];
+        let (titulo, detalles) = envio(&Envio {
+            enviadas: 1,
+            bytes: 5_000_000,
+            quedaron: quedaron(&todos, 1),
+        });
+        assert_eq!(titulo, "1 copia en la Papelera");
+        assert_eq!(
+            detalles,
+            [
+                "Cuando la vacíes se liberan 4,8 MB.",
+                "1 se quedó: no encontré la otra igual, así que puede ser la única.",
+                "1 se quedó porque cambió después de apartarla.",
+                "1 se quedó: ahí no hay Papelera, o no entra. Si no la necesitás, borrala vos.",
+                "1 está abierto en otro programa.",
+            ]
+        );
+        let (titulo, detalles) = envio(&Envio {
+            enviadas: 0,
+            bytes: 0,
+            quedaron: quedaron(&todos, 3),
+        });
+        assert_eq!(titulo, "No se mandó ninguna copia a la Papelera");
+        assert_eq!(detalles.len(), todos.len());
+        for d in &detalles {
+            assert!(d.starts_with("3 "), "{d}");
+            revisar(d);
+        }
+    }
+
     /// Todo lo que se arma con números tiene que leerse bien y no dejar huecos.
     fn revisar(t: &str) {
         assert!(!t.contains("  "), "dos espacios: {t}");
@@ -1070,9 +1122,9 @@ mod tests {
         assert_eq!(
             todos.lines().take(6).collect::<Vec<_>>(),
             [
-                "Vuelve 1 archivo a su lugar.",
+                "Vuelve 1 archivo a donde estaba.",
                 "1 archivo cambió desde que se ordenó. Vuelve como está ahora.",
-                "1 archivo ya no está donde se guardó: se movió o se borró a mano. Ese no vuelve.",
+                "1 archivo ya no está donde se guardó: se movió o se borró. Ese no vuelve.",
                 "1 archivo no puede volver con su nombre: en su lugar ya hay otro archivo.",
                 "Deshacer y devolver ese con otro nombre",
                 "También se deshace 1 cosa que se hizo después, porque movió algunos de los \

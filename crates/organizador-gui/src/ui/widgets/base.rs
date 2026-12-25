@@ -5,8 +5,11 @@ use std::sync::Arc;
 use eframe::egui;
 use egui::emath::easing;
 use egui::epaint::TextShape;
+use egui::response::Flags;
 use egui::text::LayoutJob;
-use egui::{pos2, Color32, Galley, Id, Key, Painter, Rect, Response, Sense, Ui, Vec2};
+use egui::{
+    pos2, Color32, Event, Galley, Id, Key, Painter, PointerButton, Rect, Response, Sense, Ui, Vec2,
+};
 
 use crate::ui::foco;
 use crate::ui::fuentes::Letra;
@@ -42,6 +45,29 @@ pub(crate) fn toque(ui: &Ui, r: &Response) -> Toque {
         encima: transicion(ui, r.id.with("encima"), r.hovered() && r.enabled(), RAPIDO),
         apretado: transicion(ui, r.id.with("apretado"), apretado && r.enabled(), RAPIDO),
     }
+}
+
+/// El segundo clic de un doble clic no es otro pedido: el primero ya cambió la pantalla, y
+/// debajo del mouse puede haber quedado otra cosa.
+pub(crate) fn una_vez(mut r: Response) -> Response {
+    // Si los dos llegaron en el mismo cuadro, este es también el primero.
+    let apretado = |e: &Event| {
+        matches!(
+            e,
+            Event::PointerButton {
+                button: PointerButton::Primary,
+                pressed: true,
+                ..
+            }
+        )
+    };
+    if (r.double_clicked() || r.triple_clicked())
+        && r.ctx
+            .input(|i| i.events.iter().filter(|e| apretado(e)).count() < 2)
+    {
+        r.flags.remove(Flags::CLICKED);
+    }
+    r
 }
 
 /// Un renglón de texto, sin color todavía.

@@ -266,9 +266,10 @@ impl Vuelta {
             "No volvió ningún archivo".into()
         } else {
             format!(
-                "{} {} a su lugar",
-                segun(volvieron, "Volvió", "Volvieron"),
-                archivos(volvieron)
+                "{} {} a donde {}",
+                archivos(volvieron),
+                segun(volvieron, "volvió", "volvieron"),
+                segun(volvieron, "estaba", "estaban")
             )
         };
         let n = d.renombrados.len();
@@ -281,7 +282,7 @@ impl Vuelta {
         let n = d.no_encontrados.len();
         if n > 0 {
             v.detalles.push(format!(
-                "{n} ya no {} donde {}: {} a mano.",
+                "{n} ya no {} donde {}: {}.",
                 segun(n, "estaba", "estaban"),
                 segun(n, "se había guardado", "se habían guardado"),
                 segun(n, "se movió o se borró", "se movieron o se borraron")
@@ -439,7 +440,7 @@ mod tests {
             },
             &ids,
         );
-        assert_eq!(v.titulo, "Volvieron 1.210 archivos a su lugar");
+        assert_eq!(v.titulo, "1.210 archivos volvieron a donde estaban");
         assert!(v.completa && v.detalles.is_empty() && v.pendientes.is_empty());
 
         let saltado = Saltado {
@@ -458,13 +459,13 @@ mod tests {
             },
             &ids,
         );
-        assert_eq!(v.titulo, "Volvió 1 archivo a su lugar");
+        assert_eq!(v.titulo, "1 archivo volvió a donde estaba");
         assert!(!v.completa);
         assert_eq!((v.ocupados, v.pendientes.len()), (1, 1));
         assert_eq!(
             v.detalles,
             [
-                "1 ya no estaba donde se había guardado: se movió o se borró a mano.",
+                "1 ya no estaba donde se había guardado: se movió o se borró.",
                 "1 no pudo volver: en su lugar hay otro con el mismo nombre.",
                 "1 está abierto en otro programa.",
                 "Cerrá el programa que lo usa y volvé a intentar.",

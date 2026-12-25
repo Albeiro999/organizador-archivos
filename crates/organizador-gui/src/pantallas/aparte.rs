@@ -160,6 +160,7 @@ fn pregunta(ui: &Ui, m: &Modelo, d: &modelo::Dialogo, luego: &Luego) {
     let r = Dialogo::nuevo(t.titulo, t.si)
         .texto(t.parrafos.join("\n\n"))
         .cancelar(t.no)
+        .peligro(t.peligro)
         .mostrar_con(ui.ctx(), ("pregunta", id), |ui| {
             if let Some(texto) = &t.otra {
                 ui.add_space(18.0);

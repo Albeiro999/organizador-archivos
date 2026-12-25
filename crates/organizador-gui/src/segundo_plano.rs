@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(a.botones[0].0, "Deshacer");
         let boton = Evento::Aviso(a.botones[0].1.clone());
         let v = c.hasta_terminar(boton, dentro_de(25)).remove(0);
-        assert_eq!(v.titulo, "Volvieron 2 archivos a su lugar");
+        assert_eq!(v.titulo, "2 archivos volvieron a donde estaban");
         assert!(d.join("a.pdf").exists() && d.join("b.jpg").exists());
 
         // Los devueltos no se tocan más; lo nuevo sí.

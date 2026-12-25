@@ -36,7 +36,7 @@ impl Modelo {
         }
         let o = Operacion::nueva(Que::Papelera, cuales.len(), self.ahora);
         let (hechos, detener) = (o.hechos.clone(), o.detener.clone());
-        self.operacion = Some(o);
+        self.empezar(o);
         let s = self.sistema.clone();
         self.lanzar(
             "papelera",

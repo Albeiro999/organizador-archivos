@@ -134,7 +134,7 @@ impl Pantallas {
             Seccion::Historial => historial::mostrar(ui, self, m, ventana, &luego),
             Seccion::Ajustes => ajustes::mostrar(ui, self, m, ventana, &luego),
         }
-        self.ir_al_buscador = false;
+        self.sin_buscador(m, &luego);
         carteles::mostrar(ui, m, ventana, &luego);
         aparte::mostrar(ui, self, m, &luego);
         soltar(ui, ventana);
@@ -155,6 +155,23 @@ impl Pantallas {
     /// Si hay una ventana que espera respuesta: lo demás no recibe el teclado.
     fn hay_algo_encima(&self, m: &Modelo) -> bool {
         self.aparte.is_some() || m.dialogo().is_some()
+    }
+
+    /// Si nadie atendió el pedido, acá no hay buscador: el del historial encuentra cualquier
+    /// archivo que se haya movido.
+    fn sin_buscador(&mut self, m: &Modelo, luego: &Luego) {
+        if !self.ir_al_buscador {
+            return;
+        }
+        let h = m.historial();
+        if m.seccion() == Seccion::Historial && h.viendo.is_none() {
+            // Mientras se lee todavía no está; si no hay nada anotado, no va a estar.
+            self.ir_al_buscador = h.filas.is_none() && h.error.is_none();
+        } else if m.pestana().is_some_and(|p| p.analizando()) {
+            self.ir_al_buscador = false;
+        } else {
+            luego.hacer(|m| m.ir_a(Seccion::Historial));
+        }
     }
 
     fn riel(&self, ui: &mut Ui, ventana: Rect, m: &Modelo, luego: &Luego) {
@@ -212,9 +229,6 @@ impl Pantallas {
         }
         if tocado(control, Key::F) {
             self.ir_al_buscador = true;
-            if !matches!(m.seccion(), Seccion::Ordenar | Seccion::Historial) {
-                luego.hacer(|m| m.ir_a(Seccion::Historial));
-            }
         }
         let secciones = [
             (Key::Num1, Seccion::Ordenar),

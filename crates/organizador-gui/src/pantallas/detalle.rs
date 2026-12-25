@@ -1,6 +1,6 @@
 //! Los archivos que movió una operación, para encontrar uno o devolverlo sin deshacer el resto.
 
-use eframe::egui::{Rect, ScrollArea, Ui, Vec2};
+use eframe::egui::{Key, Modifiers, Rect, ScrollArea, Ui, Vec2};
 
 use super::historial::un_archivo;
 use super::lugar::{abajo, cabecera, en, linea, margen};
@@ -28,13 +28,15 @@ pub(super) fn mostrar(
     let nombre = m.nombre(std::path::Path::new(&r.raiz));
     let titulo = textos::detalle(r, &nombre, v.ahora);
     let zona = margen(hoja).with_min_y(hoja.top() + 22.0);
+    let encima = v.hay_algo_encima(m);
     let volver = en(ui, zona, abajo(), |ui| {
         ui.shrink_clip_rect(hoja);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let b = ui.add(BotonIcono::nuevo(Icono::Izquierda, "Volver al historial"));
             let t = ui.add(Texto::nuevo("Volver al historial").suave());
-            if b.clicked() || t.interact(eframe::egui::Sense::CLICK).clicked() {
+            let escape = !encima && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+            if b.clicked() || t.interact(eframe::egui::Sense::CLICK).clicked() || escape {
                 luego.hacer(|m| m.dejar_de_ver());
             }
         });

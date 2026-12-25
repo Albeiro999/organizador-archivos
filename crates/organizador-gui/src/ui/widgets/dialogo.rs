@@ -35,6 +35,7 @@ pub struct Dialogo<'a> {
     cancelar: Cow<'a, str>,
     se_puede: bool,
     con_campos: bool,
+    peligro: bool,
     ancho: f32,
 }
 
@@ -62,6 +63,7 @@ impl<'a> Dialogo<'a> {
             cancelar: "Cancelar".into(),
             se_puede: true,
             con_campos: false,
+            peligro: false,
             ancho: 440.0,
         }
     }
@@ -87,6 +89,12 @@ impl<'a> Dialogo<'a> {
     /// Enter confirma.
     pub fn con_campos(mut self) -> Self {
         self.con_campos = true;
+        self
+    }
+
+    /// Lo que se va a hacer no se puede volver atrás.
+    pub fn peligro(mut self, peligro: bool) -> Self {
+        self.peligro = peligro;
         self
     }
 
@@ -173,7 +181,9 @@ impl<'a> Dialogo<'a> {
                 // El que confirma va a la derecha, pero primero se llega a cancelar.
                 let botones = Layout::right_to_left(Align::Center);
                 ui.allocate_ui_with_layout(egui::vec2(ancho, 44.0), botones, |ui| {
-                    let confirmar = BotonPrincipal::nuevo(&*self.confirmar).mediano();
+                    let confirmar = BotonPrincipal::nuevo(&*self.confirmar)
+                        .mediano()
+                        .peligro(self.peligro);
                     confirmado = ui.add_enabled(self.se_puede, confirmar).clicked();
                     boton_cancelar = Some(ui.add(Boton::nuevo(&*self.cancelar)));
                 });

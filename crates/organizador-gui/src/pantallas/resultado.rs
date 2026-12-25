@@ -194,6 +194,18 @@ fn bloques(
         aire(ui, 24.0);
         que_siga_asi(ui, m, p, luego);
     }
+    if h.is_some_and(|h| h.archivos > 1) {
+        aire(ui, 24.0);
+        ui.add(Texto::seccion("¿Adónde fue cada uno?"));
+        ui.add_space(6.0);
+        let texto = "Buscalo por su nombre. Si preferís que alguno siga donde estaba, desde ahí \
+                     lo devolvés sin deshacer lo demás.";
+        ui.add(Texto::parrafo(texto).suave());
+        ui.add_space(10.0);
+        if ui.add(Enlace::nuevo("Buscar un archivo")).clicked() {
+            v.ir_al_buscador = true;
+        }
+    }
     let n: usize = quietos.iter().map(|q| q.rutas.len()).sum();
     if n > 0 {
         aire(ui, 24.0);
