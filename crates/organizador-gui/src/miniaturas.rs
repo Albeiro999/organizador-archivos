@@ -27,6 +27,8 @@ const HILOS: usize = 2;
 const PESO_MAXIMO: u64 = 80 << 20;
 const LADO_MAXIMO: u32 = 24_000;
 const MEMORIA_MAXIMA: u64 = 512 << 20;
+/// Las que ocupan más que esto se abren de a una.
+const GRANDE: u64 = 64 << 20;
 /// Cuántas pueden esperar turno: si se pasa rápido por la lista, las primeras ya no están a
 /// la vista y no hace falta cargarlas.
 const EN_ESPERA: usize = 40;
@@ -248,6 +250,14 @@ fn cargar(ruta: &Path, lado: u32) -> Option<ColorImage> {
     limites.max_alloc = Some(MEMORIA_MAXIMA);
     lector.limits(limites);
     let mut decodificador = lector.into_decoder().ok()?;
+    // Los límites de arriba no cuentan la imagen ya armada, y un archivo de pocos bytes puede
+    // decir que mide cualquier cosa.
+    let ocupa = decodificador.total_bytes();
+    if ocupa > MEMORIA_MAXIMA {
+        return None;
+    }
+    static TURNO: Mutex<()> = Mutex::new(());
+    let _turno = (ocupa > GRANDE).then(|| TURNO.lock().unwrap_or_else(PoisonError::into_inner));
     let orientacion = decodificador.orientation().ok();
     let imagen = DynamicImage::from_decoder(decodificador).ok()?;
     let (w, h) = medidas(imagen.width(), imagen.height(), lado)?;
@@ -330,6 +340,28 @@ mod tests {
             "vacía no se intenta abrir"
         );
         assert!(!se_puede(Path::new("a.pdf"), &huella(&foto)));
+    }
+
+    /// Un archivo de pocos bytes puede decir que es una imagen gigante. Este es un BMP
+    /// comprimido, válido y vacío, de 20.000 × 20.000.
+    #[test]
+    fn una_imagen_que_no_entra_en_la_memoria_no_se_abre() {
+        let mut bmp = b"BM".to_vec();
+        for v in [1082, 0, 1078, 40, 20_000, 20_000, 0x0008_0001, 1, 4, 0, 0, 256, 0u32] {
+            bmp.extend(v.to_le_bytes());
+        }
+        bmp.extend([0; 1024]); // los colores
+        bmp.extend([0, 1, 0, 1]); // fin del dibujo
+        let d = tempfile::tempdir().unwrap();
+        let ruta = d.path().join("gigante.bmp");
+        fs::write(&ruta, &bmp).unwrap();
+        assert!(cargar(&ruta, 36).is_none());
+        // De un tamaño razonable, el mismo archivo se abre.
+        for i in [18, 22] {
+            bmp[i..i + 4].copy_from_slice(&200u32.to_le_bytes());
+        }
+        fs::write(&ruta, &bmp).unwrap();
+        assert!(cargar(&ruta, 36).is_some());
     }
 
     #[test]
