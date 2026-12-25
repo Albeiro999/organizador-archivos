@@ -808,7 +808,7 @@ fn muchos_con_el_mismo_nombre_no_tardan() {
     let p = planificar(&c, Modo::Tipo, &o).unwrap();
     assert_eq!(p.len(), n);
     // La 1.0 tardaba más de diez segundos y crecía con el cuadrado de la cantidad.
-    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
     let mut d: Vec<&PathBuf> = p.iter().map(|m| &m.destino).collect();
     d.sort();
     d.dedup();

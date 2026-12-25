@@ -163,11 +163,11 @@ fn err(es: &mut Es, texto: &str) {
     let _ = writeln!(es.stderr, "{texto}");
 }
 
+/// Para mostrar. Un nombre puede traer códigos que la terminal obedecería.
 fn relativo(ruta: &Path, base: &Path) -> String {
-    match ruta.strip_prefix(base) {
-        Ok(r) => r.display().to_string(),
-        Err(_) => ruta.display().to_string(),
-    }
+    let r = ruta.strip_prefix(base).unwrap_or(ruta);
+    r.to_string_lossy()
+        .replace(|c: char| c.is_control(), "\u{fffd}")
 }
 
 fn mostrar_vista_previa(es: &mut Es, plan: &Plan) {

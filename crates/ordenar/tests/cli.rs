@@ -363,7 +363,7 @@ fn errores_de_uso_con_texto_en_espanol() {
     let r = t.ordenar(&["--aplicar=1"]);
     assert!(r
         .err
-        .ends_with("ordenar: error: argumento --aplicar: ignored explicit argumento '1'\n"));
+        .ends_with("ordenar: error: argumento --aplicar: no lleva ningún valor, y dice '1'\n"));
     let r = t.ordenar(&["deshacer", "--ultimo", "x"]);
     assert!(r
         .err
@@ -522,4 +522,23 @@ fn junta_carpetas_y_las_devuelve() {
     assert_eq!(r.codigo, 0);
     assert!(r.out.contains("volvieron 2 elementos."), "{}", r.out);
     assert_eq!(archivos(&c), ["Viaje/foto.jpg", "nota.txt"]);
+}
+
+#[test]
+fn los_errores_de_uso_se_entienden() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["d", "--i"]);
+    assert_eq!(r.codigo, 1);
+    let e = "opción ambigua: --i puede ser --incluir-ocultos, --igual";
+    assert!(r.err.contains(e), "{}", r.err);
+}
+
+#[cfg(unix)]
+#[test]
+fn un_nombre_no_puede_darle_ordenes_a_la_terminal() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a\u{1b}[2Jb.txt"));
+    let r = t.ordenar(&[s(&c)]);
+    assert!(r.out.contains("a\u{fffd}[2Jb.txt"), "{:?}", r.out);
 }
