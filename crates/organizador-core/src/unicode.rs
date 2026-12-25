@@ -4,6 +4,10 @@ use crate::unicode_datos::{CASEFOLD_EXTRA, DECIMAL_INICIOS};
 
 /// Equivalente a `str.casefold()` de Python (plegado completo de mayúsculas).
 pub fn casefold(s: &str) -> String {
+    // El caso de casi todos los nombres, y se llama varias veces por archivo.
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if c.is_ascii() {
@@ -44,6 +48,9 @@ mod tests {
         assert_eq!(casefold("Straße"), "strasse");
         assert_eq!(casefold("ΣΑΣ"), "σασ");
         assert_eq!(casefold("FOTO.JPG"), "foto.jpg");
+        let ascii: String = (0u8..128).map(char::from).collect();
+        let uno_por_uno: String = ascii.chars().map(|c| casefold(&format!("{c}é"))).collect();
+        assert_eq!(casefold(&ascii), uno_por_uno.replace('é', ""));
     }
 
     #[test]

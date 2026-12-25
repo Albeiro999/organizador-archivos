@@ -163,6 +163,10 @@ fn indices() -> &'static Indices {
 /// La extensión conserva sus mayúsculas originales. Las longitudes cuentan
 /// caracteres (puntos de código), igual que en Python.
 pub fn separar_extension(nombre: &str) -> (&str, &str) {
+    let simple = splitext(nombre);
+    if !simple.0.contains('.') {
+        return simple; // sin otro punto antes no puede ser doble
+    }
     let bajo = lower(nombre);
     let n_chars = nombre.chars().count();
     for ext in &indices().compuestas {
@@ -175,7 +179,7 @@ pub fn separar_extension(nombre: &str) -> (&str, &str) {
             return (&nombre[..corte], &nombre[corte..]);
         }
     }
-    splitext(nombre)
+    simple
 }
 
 /// Equivalente a `os.path.splitext` de Python para un nombre de archivo.
