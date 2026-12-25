@@ -77,7 +77,6 @@ fn copiar(origen: &Path, temporal: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg_attr(unix, allow(clippy::permissions_set_readonly_false))]
 fn permitir_escribir(ruta: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -88,6 +87,8 @@ fn permitir_escribir(ruta: &Path) -> io::Result<()> {
     #[cfg(not(unix))]
     {
         let mut p = fs::metadata(ruta)?.permissions();
+        // En Windows solo quita esa marca; no le da permisos a nadie.
+        #[allow(clippy::permissions_set_readonly_false)]
         p.set_readonly(false);
         fs::set_permissions(ruta, p)
     }

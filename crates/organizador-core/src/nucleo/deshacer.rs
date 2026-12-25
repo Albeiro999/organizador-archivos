@@ -170,9 +170,14 @@ fn devolver(
         }
     };
     let mut hacia = origen.to_path_buf();
-    // Un archivo llamado como la carpeta que se creó en su lugar: si ya está vacía, se quita.
+    // Un archivo llamado como la carpeta que se creó en su lugar: si ya está vacía, se quita,
+    // con las que se crearon adentro (`2024/05-Mayo`).
     if creadas.contains(&mov.origen) {
-        res.carpetas_borradas.extend(quitar_vacias(&[&mov.origen]));
+        let suyas: Vec<&String> = creadas
+            .iter()
+            .filter(|c| Path::new(c).starts_with(origen))
+            .collect();
+        res.carpetas_borradas.extend(quitar_vacias(&suyas));
     }
     if lexists(origen) {
         if !opciones.con_otro_nombre {

@@ -13,7 +13,7 @@ use super::{
     a_texto, norm, strerror, validar_carpeta, Entrada, Huella, Modo, Movimiento, Omitido, Opciones,
     Plan, Razon, Reacomodar, MESES,
 };
-use crate::categorias::{self, CARPETAS, COPIAS, OTROS};
+use crate::categorias::{self, CARPETAS, COPIAS, OTROS, SIN_FECHA};
 use crate::clasificar::{clasificar, Decision};
 use crate::error::{Error, Resultado};
 use crate::fechas::fecha_para_ordenar;
@@ -36,6 +36,9 @@ struct Hallazgo {
     ruta: PathBuf,
     /// Archivos que se podrían mover.
     entradas: Vec<Entrada>,
+    /// Archivos que se quedan porque la persona lo pidió, porque son este programa o porque se
+    /// están bajando. Los que los acompañan tampoco se mueven.
+    quietos: Vec<(String, Motivo)>,
     /// Lo que ya estaba en `Otros`: se mueve solo si ahora tiene una carpeta mejor.
     de_otros: bool,
     /// Es una de las que arma el programa.
@@ -50,6 +53,8 @@ struct Hallazgo {
 enum Visto {
     Archivo(Entrada),
     Carpeta(usize),
+    /// Un archivo que se queda con los que lo acompañan.
+    Quieto(String, Motivo),
     Queda,
 }
 
@@ -72,12 +77,19 @@ impl PrimerNivel {
             Some(reales) if !reales.iter().any(|r| r == nombre) => reales[0].clone(),
             Some(_) => nombre.to_string(),
             None if self.archivos.contains(&clave) && !self.se_corren.contains(&clave) => {
-                format!("{nombre} (archivos)")
+                con_otro_nombre(nombre)
             }
             None => nombre.to_string(),
         }
     }
 }
+
+/// Cómo se llama una carpeta de destino si su nombre lo tiene un archivo.
+fn con_otro_nombre(nombre: &str) -> String {
+    format!("{nombre}{AGREGADO}")
+}
+
+const AGREGADO: &str = " (archivos)";
 
 struct Recolector<'a> {
     modo: Modo,
@@ -165,6 +177,7 @@ impl Recolector<'_> {
         self.hallazgos.push(Hallazgo {
             ruta: directorio.to_path_buf(),
             entradas: Vec::new(),
+            quietos: Vec::new(),
             de_otros,
             propia: false,
             restan: 0,
@@ -181,6 +194,11 @@ impl Recolector<'_> {
                     self.orden.push((mio, h.entradas.len() - 1));
                 }
                 Visto::Carpeta(hija) => self.hallazgos[mio].hijas.push(hija),
+                Visto::Quieto(nombre, motivo) => {
+                    let h = &mut self.hallazgos[mio];
+                    h.quietos.push((nombre, motivo));
+                    h.restan += 1;
+                }
                 Visto::Queda => self.hallazgos[mio].restan += 1,
             }
         }
@@ -222,7 +240,10 @@ impl Recolector<'_> {
         };
         if let Some(m) = motivo {
             self.omitir(ruta, m, tipo.is_dir());
-            return Visto::Queda;
+            return match nombre {
+                Some(n) if m == Motivo::Excluido && tipo.is_file() => Visto::Quieto(n, m),
+                _ => Visto::Queda,
+            };
         }
         let nombre = nombre.unwrap_or_default();
         if tipo.is_dir() {
@@ -230,12 +251,15 @@ impl Recolector<'_> {
                 .carpeta(ruta, &nombre, nivel, entrar, v)
                 .map_or(Visto::Queda, Visto::Carpeta);
         }
-        if !tipo.is_file() || self.no_tocar.contains(&norm(&ruta)) {
+        if !tipo.is_file() {
             return Visto::Queda;
+        }
+        if self.no_tocar.contains(&norm(&ruta)) {
+            return Visto::Quieto(nombre, Motivo::Excluido);
         }
         if self.propios.contains(&norm(&ruta)) {
             self.omitir(ruta, Motivo::EstePrograma, false);
-            return Visto::Queda;
+            return Visto::Quieto(nombre, Motivo::EstePrograma);
         }
         let meta = match meta {
             Ok(m) => m,
@@ -250,7 +274,13 @@ impl Recolector<'_> {
         };
         if let Some(m) = self.motivo(&nombre, meta.len(), atr, v) {
             self.omitir(ruta, m, false);
-            return Visto::Queda;
+            return match m {
+                // Lo que la acompaña la espera.
+                Motivo::DescargaSinTerminar => {
+                    Visto::Quieto(protegidos::al_terminar(&nombre).to_string(), m)
+                }
+                _ => Visto::Queda,
+            };
         }
         Visto::Archivo(Entrada {
             huella: Huella::de(&meta),
@@ -282,22 +312,23 @@ impl Recolector<'_> {
     ) -> Option<usize> {
         if nivel == 0 {
             let es_destino = self.destinos.contains(&casefold(nombre))
-                || (self.modo == Modo::Fecha && es_anio(nombre));
-            if es_destino || es_anio(nombre) {
-                self.ya_ordenadas.push((nombre.to_string(), ruta.clone()));
-            }
+                || (self.modo == Modo::Fecha
+                    && es_anio(nombre.strip_suffix(AGREGADO).unwrap_or(nombre)));
             if es_destino {
+                self.ya_ordenadas.push((nombre.to_string(), ruta));
                 return None;
             }
             self.sueltas += 1;
-        }
-        if nivel == 0 {
             let entrar = entrar
                 && self
                     .opciones
                     .subcarpetas
                     .as_ref()
                     .is_none_or(|s| s.iter().any(|x| casefold(x) == casefold(nombre)));
+            // Si se entra, se recorre como cualquier otra: dos veces, no.
+            if !entrar && es_anio(nombre) {
+                self.ya_ordenadas.push((nombre.to_string(), ruta.clone()));
+            }
             let juntar = !entrar && self.opciones.juntar_carpetas && !es_anio(nombre);
             if !entrar && !juntar {
                 return None;
@@ -311,6 +342,10 @@ impl Recolector<'_> {
                 return None;
             }
         } else if !entrar {
+            return None;
+        } else if let Some(m) = protegidos::motivo_por_nombre(nombre, v) {
+            // Una página guardada o un DVD, más adentro.
+            self.omitir(ruta, m, true);
             return None;
         }
         self.visitar(&ruta, nivel + 1, true, false)
@@ -373,7 +408,11 @@ impl Recolector<'_> {
             sub.sort_by_key(|e| e.file_name());
             for s in sub {
                 let n = s.file_name().to_string_lossy().into_owned();
-                let propia = if es_fecha { es_mes(&n) } else { es_anio(&n) };
+                let propia = if es_fecha {
+                    es_mes(&n)
+                } else {
+                    es_anio(&n) || casefold(&n) == casefold(SIN_FECHA)
+                };
                 if propia && s.file_type().is_ok_and(|t| t.is_dir()) {
                     self.visitar_propia(&s.path(), 2, de_otros && !todo);
                 }
@@ -448,9 +487,9 @@ fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
     categorias::nombres_de_categorias()
         .into_iter()
         .chain(categorias::nombres_simples())
-        .chain([COPIAS, CARPETAS])
+        .chain([COPIAS, CARPETAS, SIN_FECHA])
         .chain(propias)
-        .map(casefold)
+        .flat_map(|c| [casefold(c), casefold(&con_otro_nombre(c))])
         .collect()
 }
 
@@ -532,12 +571,11 @@ pub fn planificar_con(
     plan.avisos = std::mem::take(&mut r.avisos);
     if !lugares::es_conocida(&plan.raiz, &conocidos) {
         let nivel = &r.primer_nivel;
+        let nombre = plan.raiz.file_name().unwrap_or_default();
         plan.parece = protegidos::parece(
-            nivel
-                .carpetas
-                .keys()
-                .chain(&nivel.archivos)
-                .map(String::as_str),
+            &nombre.to_string_lossy(),
+            nivel.carpetas.keys().map(String::as_str),
+            nivel.archivos.iter().map(String::as_str),
         );
     }
     let mut armador = Armador {
@@ -570,7 +608,7 @@ struct Armador<'a> {
 
 impl Armador<'_> {
     /// Un archivo suelto que se llama igual que una carpeta de destino (`PDF`, sin extensión)
-    /// no deja crearla. Si él también se va a otra carpeta, tiene que salir primero.
+    /// no deja crearla. Si él también se va, tiene que salir primero.
     fn correr_estorbos(
         &mut self,
         hallazgos: &[Hallazgo],
@@ -587,8 +625,11 @@ impl Armador<'_> {
                 continue;
             }
             let d = clasificar(e, self.opciones);
-            let va = self.subruta(e, &d).and_then(|s| primera(&s));
-            let libre = va.is_some_and(|v| !self.primer_nivel.archivos.contains(&casefold(&v)));
+            let va = primera(&self.subruta(e, &d));
+            let libre = va.is_some_and(|v| {
+                let v = casefold(&v);
+                v == casefold(&e.nombre) || !self.primer_nivel.archivos.contains(&v)
+            });
             if libre && !d.quieto {
                 self.primer_nivel.se_corren.insert(casefold(&e.nombre));
                 primero.push((0, i));
@@ -635,29 +676,67 @@ impl Armador<'_> {
         Ok(())
     }
 
-    /// Los acompañantes para los que la persona decidió algo aparte no siguen al resto.
-    fn separar_decididos(&self, h: &Hallazgo, grupos: Vec<Grupo>) -> Vec<Grupo> {
-        if self.opciones.reglas.is_empty() && self.opciones.elegidas.is_empty() {
+    /// Los acompañantes para los que la persona decidió algo aparte no siguen al resto, y los
+    /// de un archivo que se queda se quedan con él.
+    fn separar_decididos(&mut self, h: &Hallazgo, grupos: Vec<Grupo>) -> Vec<Grupo> {
+        let reglas = &self.opciones.reglas;
+        let elegidas = &self.opciones.elegidas;
+        if reglas.is_empty() && elegidas.is_empty() && h.quietos.is_empty() {
             return grupos;
         }
         let mut salida = Vec::with_capacity(grupos.len());
         for g in grupos {
-            let mut miembros = g.miembros.into_iter();
-            let Some(primero) = miembros.next() else {
+            // Si no se pueden separar y una regla deja quieto a uno, se quedan todos.
+            if g.rigido && self.hay_uno_quieto(h, &g) {
+                for e in g.miembros.iter().filter_map(|m| h.entradas.get(m.indice)) {
+                    self.omitir(e, Motivo::Regla);
+                }
                 continue;
-            };
-            let (aparte, juntos): (Vec<Miembro>, Vec<Miembro>) = miembros.partition(|m| {
-                let e = &h.entradas[m.indice];
-                self.opciones.elegidas.contains_key(&e.ruta)
-                    || reglas::elegir(&self.opciones.reglas, &e.nombre).is_some()
-            });
-            salida.push(Grupo {
-                miembros: std::iter::once(primero).chain(juntos).collect(),
-                rigido: g.rigido,
-            });
+            }
+            let mut primero = true;
+            let (aparte, mut juntos): (Vec<Miembro>, Vec<Miembro>) =
+                g.miembros.into_iter().partition(|m| {
+                    let acompana = !std::mem::take(&mut primero);
+                    acompana
+                        && h.entradas.get(m.indice).is_some_and(|e| {
+                            elegidas.contains_key(&e.ruta)
+                                || reglas::elegir(reglas, &e.nombre).is_some()
+                        })
+                });
             salida.extend(aparte.into_iter().map(Grupo::suelto));
+            // Después de los archivos van los que se quedan (ver `nombres`).
+            let quieto =
+                |m: &Miembro| Some(h.quietos.get(m.indice.checked_sub(h.entradas.len())?)?.1);
+            let manda = juntos.first().and_then(quieto);
+            let motivo = manda.or_else(|| juntos.iter().find_map(quieto).filter(|_| g.rigido));
+            if let Some(motivo) = motivo {
+                for e in juntos.iter().filter_map(|m| h.entradas.get(m.indice)) {
+                    self.omitir(e, motivo);
+                }
+                continue;
+            }
+            juntos.retain(|m| quieto(m).is_none());
+            if !juntos.is_empty() {
+                salida.push(Grupo {
+                    miembros: juntos,
+                    rigido: g.rigido,
+                });
+            }
         }
         salida
+    }
+
+    /// Si una regla dice que no se mueva alguno, y la persona no eligió otra cosa para el grupo.
+    fn hay_uno_quieto(&self, h: &Hallazgo, g: &Grupo) -> bool {
+        let mut suyos = g.miembros.iter().map(|m| h.entradas.get(m.indice));
+        let Some(Some(principal)) = suyos.clone().next() else {
+            return false;
+        };
+        !self.opciones.elegidas.contains_key(&principal.ruta)
+            && suyos.any(|e| {
+                e.and_then(|e| reglas::elegir(&self.opciones.reglas, &e.nombre))
+                    .is_some_and(|r| r.accion == Accion::NoMover)
+            })
     }
 
     fn grupo(&mut self, h: &Hallazgo, g: &Grupo) {
@@ -674,17 +753,17 @@ impl Armador<'_> {
         if h.de_otros && d.fijada.is_none() && d.categoria == OTROS {
             return;
         }
-        let Some(sub) = self.subruta(principal, &d) else {
-            for m in &g.miembros {
-                let ruta = h.entradas[m.indice].ruta.display();
-                self.plan.avisos.push(format!(
-                    "Se dejó '{ruta}' en su lugar: tiene una fecha imposible."
-                ));
-            }
-            return;
-        };
-        let carpeta = self.plan.raiz.join(self.con_nombre_real(&sub));
+        let mut real = self.con_nombre_real(&self.subruta(principal, &d));
         let padre = principal.ruta.parent().unwrap_or(Path::new(""));
+        // Un PDF que se llama «PDF» no puede ir adentro de una carpeta con su propio nombre
+        // mientras él lo ocupa: va a otra, y así los demás van a la de siempre.
+        if let Some(p) = primera(&real)
+            .filter(|p| padre == self.plan.raiz && casefold(p) == casefold(&principal.nombre))
+        {
+            real = Path::new(&con_otro_nombre(&p))
+                .join(real.components().skip(1).collect::<PathBuf>());
+        }
+        let carpeta = self.plan.raiz.join(real);
         if norm(padre) == norm(&carpeta) {
             return; // ya está donde corresponde
         }
@@ -769,9 +848,9 @@ impl Armador<'_> {
     }
 
     /// Carpeta de destino, relativa a la raíz.
-    fn subruta(&self, e: &Entrada, d: &Decision) -> Option<PathBuf> {
+    fn subruta(&self, e: &Entrada, d: &Decision) -> PathBuf {
         if let Some(c) = &d.fijada {
-            return Some(c.split(['/', '\\']).filter(|p| !p.is_empty()).collect());
+            return c.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
         }
         let nombre = if self.opciones.simples {
             categorias::simple(d.categoria)
@@ -779,22 +858,26 @@ impl Armador<'_> {
             d.categoria
         };
         if self.plan.modo == Modo::Tipo {
-            return Some(PathBuf::from(nombre));
+            return PathBuf::from(nombre);
         }
-        let (anio, mes, _) = fecha_para_ordenar(
+        let fecha = fecha_para_ordenar(
             &e.ruta,
             &e.nombre,
             d.categoria,
             e.mtime,
             self.opciones.fecha_real,
             !e.atributos.en_la_nube,
-        )?;
-        Some(if self.plan.modo == Modo::Fecha {
-            Path::new(&format!("{anio:04}"))
-                .join(format!("{mes:02}-{}", MESES.get(mes as usize - 1)?))
-        } else {
-            Path::new(nombre).join(format!("{anio:04}"))
-        })
+        );
+        let por_fecha = self.plan.modo == Modo::Fecha;
+        match fecha {
+            Some((anio, mes, _)) if por_fecha => {
+                let nombre = MESES[mes as usize - 1]; // va de 1 a 12
+                Path::new(&format!("{anio:04}")).join(format!("{mes:02}-{nombre}"))
+            }
+            Some((anio, _, _)) => Path::new(nombre).join(format!("{anio:04}")),
+            None if por_fecha => PathBuf::from(SIN_FECHA),
+            None => Path::new(nombre).join(SIN_FECHA),
+        }
     }
 }
 
@@ -805,8 +888,11 @@ fn primera(p: &Path) -> Option<String> {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
 }
 
+/// Los de los archivos que se podrían mover y, al final, los de los que se quedan.
 fn nombres(h: &Hallazgo) -> Vec<&str> {
-    h.entradas.iter().map(|e| e.nombre.as_str()).collect()
+    let quietos = h.quietos.iter().map(|(n, _)| n.as_str());
+    let entradas = h.entradas.iter().map(|e| e.nombre.as_str());
+    entradas.chain(quietos).collect()
 }
 
 /// Largo de una ruta como lo cuenta Windows.

@@ -754,6 +754,8 @@ fn un_archivo_con_el_nombre_de_la_carpeta_no_la_bloquea() {
     let reg = aplicar(&tipo(&c), true).unwrap();
     assert!(reg.fallos.is_empty(), "{:?}", reg.fallos);
     assert!(c.join("PDF").is_dir() && c.join("PDF/x.pdf").is_file());
+    // Es un PDF, pero no puede ir adentro de una carpeta con su mismo nombre.
+    assert!(c.join("PDF (archivos)/PDF").is_file());
     assert!(c.join("Imágenes").is_dir());
     let e = nucleo::ensayar_deshacer(&reg);
     assert_eq!((e.vuelven, e.ocupados), (antes.len(), 0));
@@ -767,6 +769,27 @@ fn un_archivo_con_el_nombre_de_la_carpeta_no_la_bloquea() {
     assert_eq!(archivos(&c).len(), antes.len());
     assert!(deshacer(&reg).fallos.is_empty());
     assert_eq!(archivos(&c), antes);
+    // «PDF (archivos)» es del programa: al ordenar de nuevo no se desarma.
+    for modo in [Modo::Tipo, Modo::Fecha] {
+        let reg = aplicar(&plan(&c, modo, &rec()), true).unwrap();
+        assert!(plan(&c, modo, &rec()).is_empty(), "{modo}");
+        deshacer(&reg);
+    }
+}
+
+#[test]
+fn una_carpeta_con_nombre_de_anio_se_recorre_una_sola_vez() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("2024/05-Mayo/a.pdf"));
+    let o = Opciones {
+        reacomodar: organizador_core::nucleo::Reacomodar::Todo,
+        ..rec()
+    };
+    for modo in Modo::todos() {
+        assert!(plan(&c, modo, &o).iter().count() <= 1, "{modo}");
+    }
+    assert_eq!(origenes(&plan(&c, Modo::Tipo, &o)), ["a.pdf"]);
 }
 
 #[test]
