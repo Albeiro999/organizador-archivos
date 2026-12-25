@@ -3,15 +3,16 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::NaiveDateTime;
+use chrono::{DateTime, Local, NaiveDateTime, TimeDelta};
 use organizador_core::apartadas::{Envio, Porque};
-use organizador_core::automatico::{Cada, Cuidado, Espera, Situacion, Vigilada};
+use organizador_core::automatico::{Cada, Cuidado, Espera, Problema, Situacion, Turno, Vigilada};
 use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
 use organizador_core::protegidos::Motivo;
 use organizador_core::reglas::{Accion, Regla};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
 
-use crate::formato::{leer_momento, momento, momento_corto, tamano};
+use crate::formato::{leer_momento, momento, momento_corto, momento_que_viene, tamano};
+use crate::modelo::automatico::{Automatico, Marcha};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
 use crate::modelo::hecho::{Destino, Hecho};
 use crate::modelo::historial::Hallado;
@@ -598,36 +599,135 @@ pub fn cada(c: Cada) -> &'static str {
     }
 }
 
-/// Lo que se pregunta cuando aparecieron tantos juntos que conviene que lo decida la persona.
-pub fn en_espera(n: usize) -> Titulo {
+/// Cuánto se deja cada archivo en su lugar antes de guardarlo solo.
+pub fn cuanto_espero(e: Espera) -> &'static str {
+    match e {
+        Espera::AlMomento => "Cada archivo se mueve apenas termina de llegar.",
+        Espera::UnDia => {
+            "Espero un día antes de mover cada archivo, así encontrás lo que acabás de bajar."
+        }
+        Espera::TresDias => {
+            "Espero tres días antes de mover cada archivo, así encontrás lo que acabás de bajar."
+        }
+        Espera::UnaSemana => {
+            "Espero una semana antes de mover cada archivo, así encontrás lo que acabás de bajar."
+        }
+    }
+}
+
+/// Lo que se pregunta cuando hay tantos para guardar que conviene que lo decida la persona. En
+/// la ventana y en el aviso del sistema, igual.
+pub fn en_espera(n: usize, nombre: &str) -> Titulo {
     titulo(
-        format!("Aparecieron {} juntos", archivos(n)),
-        "Como son muchos, no se movió nada. ¿Los ordeno?",
+        format!("Hay {} para guardar en {nombre}", archivos(n)),
+        "Como son muchos, no se movió ninguno. ¿Los ordeno?",
     )
 }
 
-/// Cómo está una carpeta que se cuida sola. Vacío si ya se cuenta de otra forma.
-pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> String {
+/// Lo mismo antes de que llegue la hora de preguntar. `None` si no va a hacer falta.
+pub fn va_a_preguntar(
+    v: &Vigilada,
+    s: Option<&Situacion>,
+    marcha: Marcha,
+    ahora: NaiveDateTime,
+) -> Option<Titulo> {
+    let s = s.filter(|s| v.activa && s.disponible && marcha == Marcha::Andando)?;
+    let t = s.turno.filter(|t| t.pregunta)?;
+    Some(titulo(
+        format!("Hay {} sueltos", archivos(s.sueltos)),
+        format!(
+            "Son muchos: {} te voy a preguntar antes de moverlos. También podés ordenarlos ahora.",
+            cuando(&t, ahora)
+        ),
+    ))
+}
+
+/// Por qué no se está cuidando una carpeta, o quedó algo sin guardar.
+pub fn problema(p: &Problema, nombre: &str) -> Titulo {
+    let que = if p.a_todos {
+        format!("{nombre} no se está cuidando")
+    } else {
+        format!("Quedó algo sin guardar en {nombre}")
+    };
+    titulo(que, p.texto.as_str())
+}
+
+/// `mañana a las 20:44` o, si falta muy poco, `en unos minutos`.
+fn cuando(t: &Turno, ahora: NaiveDateTime) -> String {
+    // Se revisa cada un minuto, como mucho: que a la hora que se dice ya esté.
+    let minuto = t.primero.saturating_add(59).div_euclid(60) * 60;
+    let f = DateTime::from_timestamp(minuto, 0).map(|f| f.with_timezone(&Local).naive_local());
+    match f.filter(|f| *f - ahora > TimeDelta::minutes(5)) {
+        Some(f) => momento_que_viene(f, ahora),
+        None => "en unos minutos".into(),
+    }
+}
+
+/// Los archivos sueltos de una carpeta que se ordena sola, y cuándo se van a guardar.
+fn que_queda(s: &Situacion, marcha: Marcha, ahora: NaiveDateTime) -> String {
+    let (n, otros) = (s.sueltos, s.devueltos);
+    let hay = |n| format!("Hay {} {}", archivos(n), segun(n, "suelto", "sueltos"));
+    let porque = segun(
+        otros,
+        "no se va a mover, porque lo devolviste vos.",
+        "no se van a mover, porque los devolviste vos.",
+    );
+    if n == 0 {
+        return match otros {
+            0 => "No hay archivos para guardar.".into(),
+            _ => format!("{} que {porque}", hay(otros)),
+        };
+    }
+    let mut texto = format!("{}.", hay(n));
+    match (marcha, &s.turno) {
+        (Marcha::Andando, Some(t)) => {
+            let quienes = match t.cuantos {
+                _ if n == 1 => "Se guarda".to_string(),
+                c if c >= n => "Se guardan".into(),
+                0 | 1 => "El primero se guarda".into(),
+                c => format!("Los primeros {} se guardan", miles(c)),
+            };
+            texto += &format!(" {quienes} {}.", cuando(t, ahora));
+        }
+        (Marcha::EnPausa, _) => {
+            texto += " Mientras esté en pausa ";
+            texto += segun(n, "se queda ahí.", "se quedan ahí.");
+        }
+        _ => {}
+    }
+    match otros {
+        0 => {}
+        1 => texto += &format!(" Otro {porque}"),
+        _ => texto += &format!(" Otros {} {porque}", miles(otros)),
+    }
+    texto
+}
+
+/// Cómo está una carpeta que se cuida sola: lo que hizo y, en otro renglón, lo que hay ahora.
+/// Vacío si ya se cuenta de otra forma.
+pub fn situacion(
+    v: &Vigilada,
+    s: Option<&Situacion>,
+    marcha: Marcha,
+    ahora: NaiveDateTime,
+) -> String {
     let Some(s) = s.filter(|_| v.activa) else {
         return String::new();
     };
     if !s.disponible {
         return "Ahora no se puede abrir. Sigue cuando vuelva a estar.".into();
     }
-    if s.en_espera.is_some() {
-        return String::new();
-    }
-    let sueltos = |s: &Situacion| {
-        format!(
-            "Hay {} {}.",
-            archivos(s.sueltos),
-            segun(s.sueltos, "suelto", "sueltos")
-        )
-    };
+    let sin_cuidar = s.problema.as_ref().is_some_and(|p| p.a_todos);
     if v.cuidado == Cuidado::Avisar {
-        return match s.sueltos {
-            0 => "No hay archivos sueltos.".into(),
-            _ => sueltos(s),
+        return match (s.sueltos, s.devueltos) {
+            _ if sin_cuidar => String::new(),
+            (0, 0) => "No hay archivos sueltos.".into(),
+            (0, 1) => "Hay 1 archivo suelto. Por ese no te aviso, porque lo devolviste vos.".into(),
+            (0, n) => format!(
+                "Hay {} sueltos. Por esos no te aviso, porque los devolviste vos.",
+                archivos(n)
+            ),
+            (n, _) => format!("Hay {} {}.", archivos(n), segun(n, "suelto", "sueltos")),
         };
     }
     let mut frases = Vec::new();
@@ -643,13 +743,73 @@ pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> S
     if frases.is_empty() {
         frases.push("Todavía no guardó nada.".into());
     }
-    // Lo que hizo y lo que hay ahora, cada cosa en su renglón.
     let mut texto = frases.join(" ");
-    if s.sueltos > 0 {
+    // Si hay que decidir algo o no se puede, lo que falta va en un aviso.
+    let en_un_aviso =
+        s.en_espera.is_some() || sin_cuidar || va_a_preguntar(v, Some(s), marcha, ahora).is_some();
+    if !en_un_aviso {
         texto.push('\n');
-        texto.push_str(&sueltos(s));
+        texto.push_str(&que_queda(s, marcha, ahora));
     }
     texto
+}
+
+/// Qué hace «Arrancar al iniciar Windows» y qué pasa si se apaga. `cuales`: las carpetas que se
+/// cuidan.
+pub fn al_iniciar(si: bool, deshabilitado: bool, cuales: &[String]) -> String {
+    let ellas = match cuales.len() {
+        0 => {
+            return "Solo arranca si hay alguna carpeta en automático. Ahora no hay ninguna."
+                .into();
+        }
+        1..=3 => enumerar(cuales),
+        n => format!("las {} carpetas en automático", miles(n)),
+    };
+    let no_se_cuidan = segun(cuales.len(), "no se cuida", "no se cuidan");
+    if deshabilitado {
+        return format!(
+            "Está deshabilitado en el Administrador de tareas, en «Aplicaciones de arranque». \
+             Habilitalo ahí: si no, cuando prendas la computadora {no_se_cuidan} {ellas} hasta \
+             que abras Organizador."
+        );
+    }
+    if si {
+        return format!(
+            "Queda un ícono al lado del reloj. Si lo apagás, la próxima vez que prendas la \
+             computadora {no_se_cuidan} {ellas} hasta que abras Organizador."
+        );
+    }
+    format!(
+        "La próxima vez que prendas la computadora {no_se_cuidan} {ellas} hasta que abras \
+         Organizador."
+    )
+}
+
+/// Si la lista de carpetas se dañó, qué hay que hacer. Mejor que verla vacía sin saber por qué.
+pub fn lista_danada(a: &Automatico) -> Option<Titulo> {
+    a.danada.as_ref().map(|aparte| {
+        titulo(
+            "Hay que volver a elegir las carpetas en automático.",
+            format!(
+                "La lista estaba dañada: hasta que elijas otra vez no se cuida ninguna. La anterior \
+                 quedó guardada en {}.",
+                aparte.display()
+            ),
+        )
+    })
+}
+
+/// Hay una lista de carpetas, pero ahora no se puede leer.
+pub fn lista_sin_leer(a: &Automatico) -> Option<Titulo> {
+    a.sin_leer.as_ref().map(|e| {
+        titulo(
+            "Ahora no se puede leer qué carpetas están en automático.",
+            format!(
+                "La lista la tiene otro programa o no hay permiso: {e}. Sigue guardada, y en un \
+                 rato se vuelve a probar."
+            ),
+        )
+    })
 }
 
 // ------------------------------------------------------------------ copias
@@ -1187,35 +1347,173 @@ mod tests {
     #[test]
     fn como_estan_las_que_se_cuidan_solas() {
         let ahora = leer_momento("2026-12-25T12:00:00").unwrap();
+        let a_las = |t: &str| {
+            let f = leer_momento(t).unwrap().and_local_timezone(Local);
+            f.unwrap().timestamp()
+        };
+        let turno = |t: &str, cuantos, pregunta| {
+            Some(Turno {
+                primero: a_las(t),
+                cuantos,
+                pregunta,
+            })
+        };
         let mut v = Vigilada::nueva("/d");
         let mut s = Situacion {
             ruta: "/d".into(),
             disponible: true,
             ..Situacion::default()
         };
-        let t = |v: &Vigilada, s: &Situacion| {
-            let t = situacion(v, Some(s), ahora);
-            revisar(&t);
+        let con = |v: &Vigilada, s: &Situacion, marcha| {
+            let t = situacion(v, Some(s), marcha, ahora);
+            t.lines().for_each(revisar);
             t
         };
-        assert_eq!(t(&v, &s), "Todavía no guardó nada.");
-        s.guardados_en_la_semana = 14;
-        s.ultima_vez = Some("2026-12-25T09:20:00".into());
-        s.sueltos = 1;
+        let t = |v: &Vigilada, s: &Situacion| con(v, s, Marcha::Andando);
         assert_eq!(
             t(&v, &s),
-            "Guardó 14 archivos esta semana. La última vez, hoy a las 9:20.\nHay 1 archivo suelto."
+            "Todavía no guardó nada.\nNo hay archivos para guardar."
+        );
+        s.sueltos = 12;
+        s.turno = turno("2026-12-26T20:43:10", 12, false);
+        assert_eq!(
+            t(&v, &s),
+            "Todavía no guardó nada.\nHay 12 archivos sueltos. Se guardan mañana a las 20:44."
+        );
+        let segundo = |s: &Situacion| t(&v, s).lines().nth(1).unwrap_or_default().to_string();
+        s.turno = turno("2026-12-28T20:44:00", 1, false);
+        assert_eq!(
+            segundo(&s),
+            "Hay 12 archivos sueltos. El primero se guarda el lunes a las 20:44."
+        );
+        s.turno = turno("2027-01-01T01:30:00", 5, false);
+        assert_eq!(
+            segundo(&s),
+            "Hay 12 archivos sueltos. Los primeros 5 se guardan el 1 de enero a la 1:30."
+        );
+        // Lo que ya se tendría que haber guardado, o falta muy poco.
+        for cuando in ["2026-12-20T08:00:00", "2026-12-25T12:04:00"] {
+            s.turno = turno(cuando, 12, false);
+            assert_eq!(
+                segundo(&s),
+                "Hay 12 archivos sueltos. Se guardan en unos minutos."
+            );
+        }
+        // Si nadie las está cuidando, no se promete nada.
+        let sin = |m| con(&v, &s, m).lines().nth(1).unwrap().to_string();
+        assert_eq!(sin(Marcha::Parada), "Hay 12 archivos sueltos.");
+        assert_eq!(
+            sin(Marcha::EnPausa),
+            "Hay 12 archivos sueltos. Mientras esté en pausa se quedan ahí."
+        );
+        s.devueltos = 3;
+        assert_eq!(
+            segundo(&s),
+            "Hay 12 archivos sueltos. Se guardan en unos minutos. Otros 3 no se van a mover, \
+             porque los devolviste vos."
+        );
+        (s.sueltos, s.turno) = (0, None);
+        assert_eq!(
+            segundo(&s),
+            "Hay 3 archivos sueltos que no se van a mover, porque los devolviste vos."
+        );
+        s.guardados_en_la_semana = 14;
+        s.ultima_vez = Some("2026-12-25T09:20:00".into());
+        (s.sueltos, s.devueltos) = (1, 1);
+        s.turno = turno("2026-12-25T21:00:00", 1, false);
+        assert_eq!(
+            t(&v, &s),
+            "Guardó 14 archivos esta semana. La última vez, hoy a las 9:20.\n\
+             Hay 1 archivo suelto. Se guarda hoy a las 21:00. Otro no se va a mover, porque lo \
+             devolviste vos."
         );
         v.cuidado = Cuidado::Avisar;
-        s.sueltos = 7;
+        (s.sueltos, s.turno) = (7, None);
         assert_eq!(t(&v, &s), "Hay 7 archivos sueltos.");
-        s.en_espera = Some(320);
-        assert_eq!(t(&v, &s), "");
-        assert_eq!(en_espera(320).titulo, "Aparecieron 320 archivos juntos");
+        s.sueltos = 0;
+        assert_eq!(
+            t(&v, &s),
+            "Hay 1 archivo suelto. Por ese no te aviso, porque lo devolviste vos."
+        );
+        s.devueltos = 0;
+        assert_eq!(t(&v, &s), "No hay archivos sueltos.");
         s.disponible = false;
         assert!(t(&v, &s).starts_with("Ahora no se puede abrir."));
         v.activa = false;
         assert_eq!(t(&v, &s), "");
+    }
+
+    #[test]
+    fn cuando_son_muchos_o_no_se_puede() {
+        let ahora = leer_momento("2026-12-25T12:00:00").unwrap();
+        let manana = leer_momento("2026-12-26T20:44:00").unwrap();
+        let v = Vigilada::nueva("/d");
+        let mut s = Situacion {
+            disponible: true,
+            sueltos: 1434,
+            turno: Some(Turno {
+                primero: manana.and_local_timezone(Local).unwrap().timestamp(),
+                cuantos: 1434,
+                pregunta: true,
+            }),
+            ..Situacion::default()
+        };
+        let avisa = |s: &Situacion, m| va_a_preguntar(&v, Some(s), m, ahora);
+        let t = avisa(&s, Marcha::Andando).unwrap();
+        assert_eq!(t.titulo, "Hay 1.434 archivos sueltos");
+        assert_eq!(
+            t.bajada,
+            "Son muchos: mañana a las 20:44 te voy a preguntar antes de moverlos. También podés \
+             ordenarlos ahora."
+        );
+        // Lo que dice el aviso no se repite. Sin nadie que las cuide, no hay aviso.
+        let texto = |s: &Situacion, m| situacion(&v, Some(s), m, ahora);
+        assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
+        assert_eq!(avisa(&s, Marcha::EnPausa), None);
+        assert!(texto(&s, Marcha::Parada).ends_with("Hay 1.434 archivos sueltos."));
+
+        (s.turno, s.en_espera) = (None, Some(1434));
+        assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
+        assert_eq!(avisa(&s, Marcha::Andando), None);
+        let t = en_espera(1434, "Descargas");
+        revisar(&t.bajada);
+        assert_eq!(t.titulo, "Hay 1.434 archivos para guardar en Descargas");
+
+        s.en_espera = None;
+        s.problema = Some(Problema {
+            texto: "Parece un programa.".into(),
+            a_todos: true,
+        });
+        assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
+        let t = problema(s.problema.as_ref().unwrap(), "Descargas");
+        assert_eq!(t.titulo, "Descargas no se está cuidando");
+        // Si les pasa a algunos, los demás se siguen contando.
+        s.problema.as_mut().unwrap().a_todos = false;
+        assert!(texto(&s, Marcha::Andando).contains("Hay 1.434 archivos sueltos."));
+    }
+
+    #[test]
+    fn que_pasa_al_iniciar_windows() {
+        let v = |n: usize| {
+            ["Descargas", "Escritorio", "Fotos", "Música"].map(String::from)[..n].to_vec()
+        };
+        for n in 0..=4 {
+            for (si, no) in [(true, false), (false, false), (false, true)] {
+                revisar(&al_iniciar(si, no, &v(n)));
+            }
+        }
+        assert_eq!(
+            al_iniciar(true, false, &v(2)),
+            "Queda un ícono al lado del reloj. Si lo apagás, la próxima vez que prendas la \
+             computadora no se cuidan Descargas y Escritorio hasta que abras Organizador."
+        );
+        assert_eq!(
+            al_iniciar(false, false, &v(1)),
+            "La próxima vez que prendas la computadora no se cuida Descargas hasta que abras \
+             Organizador."
+        );
+        assert!(al_iniciar(true, false, &v(4)).contains("no se cuidan las 4 carpetas en"));
+        assert!(al_iniciar(true, false, &[]).starts_with("Solo arranca si hay alguna carpeta"));
     }
 
     #[test]

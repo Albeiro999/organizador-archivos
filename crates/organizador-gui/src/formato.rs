@@ -93,12 +93,17 @@ pub fn momento(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
     }
 }
 
-/// Cuándo va a pasar algo: `hoy a las 15:20`, `mañana a las 9:20`, `el 12 de diciembre`.
+/// Cuándo va a pasar algo: `hoy a las 15:20`, `mañana a las 9:20`, `el martes a las 11:40`,
+/// `el 12 de diciembre a las 18:05`.
 pub fn momento_que_viene(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
-    if (f.date() - ahora.date()).num_days() == 1 {
-        return momento(f, f).replacen("hoy", "mañana", 1);
-    }
-    momento(f, ahora)
+    let que_dia = match (f.date() - ahora.date()).num_days() {
+        1 => "mañana".to_string(),
+        2..=6 => format!("el {}", DIAS[f.weekday().num_days_from_monday() as usize]),
+        // Sin el año: nada de lo que se anuncia está tan lejos.
+        n if n > 6 => format!("el {}", dia(f.date(), f.date())),
+        _ => return momento(f, ahora),
+    };
+    momento(f, f).replacen("hoy", &que_dia, 1)
 }
 
 /// Lo mismo, para encabezar una fila: `Hoy, 9:20`, `Martes, 11:40`, `12 de diciembre`,
@@ -192,7 +197,8 @@ mod tests {
         for (f, texto) in [
             ("2026-12-25T11:00:00", "hoy a las 11:00"),
             ("2026-12-26T01:30:00", "mañana a la 1:30"),
-            ("2027-01-01T10:00:00", "el 1 de enero de 2027"),
+            ("2026-12-29T18:05:00", "el martes a las 18:05"),
+            ("2027-01-01T10:00:00", "el 1 de enero a las 10:00"),
         ] {
             assert_eq!(momento_que_viene(m(f), ahora), texto);
         }

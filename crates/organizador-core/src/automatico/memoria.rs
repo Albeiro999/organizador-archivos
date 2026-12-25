@@ -75,6 +75,9 @@ pub(super) struct Recuerdo {
     /// El último problema que se contó, para no repetirlo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problema: Option<String>,
+    /// Con qué palabras, para seguir mostrándolo mientras dure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queja: Option<String>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -204,7 +207,13 @@ impl Recuerdo {
         self.vistos.retain(|_, x| x.respetar);
         self.juntos = None;
         self.permitida = false;
+        self.sin_problema();
+    }
+
+    /// Se arregló, o ya no viene al caso.
+    pub fn sin_problema(&mut self) {
         self.problema = None;
+        self.queja = None;
     }
 
     /// Si la última vez el programa se cortó mientras movía, averigua en el historial hasta
@@ -315,6 +324,31 @@ impl Recuerdo {
             .filter(|m| listo(m) && m.grupo.is_none_or(|g| !incompletos.contains(&g)))
             .map(|m| (m.origen.clone(), m.huella))
             .collect()
+    }
+
+    /// A qué hora le toca a cada uno de los que se van a guardar. Los que van juntos, cuando
+    /// les toca a todos; los que devolvió la persona y los que van con ellos no están.
+    pub fn turnos(&self, plan: &Plan, espera: i64) -> Vec<i64> {
+        let suyo = |m: &Movimiento| {
+            let x = self.vistos.get(nombre(&m.origen))?;
+            (!x.respetar && !m.es_carpeta).then(|| (x.desde + espera).max(x.no_antes))
+        };
+        let mut grupos: HashMap<u32, Option<i64>> = HashMap::new();
+        for m in plan {
+            if let Some(g) = m.grupo {
+                let t = suyo(m);
+                let del_grupo = grupos.entry(g).or_insert(t);
+                *del_grupo = del_grupo.zip(t).map(|(a, b)| a.max(b));
+            }
+        }
+        let de = |m| suyo(m).and_then(|t| m.grupo.map_or(Some(t), |g| grupos[&g]));
+        plan.iter().filter_map(de).collect()
+    }
+
+    /// Si ya se intentó mover ese archivo y no se pudo.
+    pub fn fallo(&self, m: &Movimiento) -> bool {
+        let x = self.vistos.get(nombre(&m.origen));
+        x.is_some_and(|x| x.intentos > 0)
     }
 
     /// No se pudo mover: se vuelve a probar en un rato.
@@ -578,6 +612,12 @@ mod tests {
             &[("a.mkv", 1, g), ("a.srt", 1, g), ("solo.mkv", 1, None)],
         );
         r.poner_al_dia(&p, 60);
+        let turnos = |r: &Recuerdo, p: &Plan| {
+            let mut v = r.turnos(p, 100);
+            v.sort();
+            v
+        };
+        assert_eq!(turnos(&r, &p), [100, 160, 160]);
         assert_eq!(listos(&r, &p, 100), ["solo.mkv"]);
         assert_eq!(listos(&r, &p, 160), ["a.mkv", "a.srt", "solo.mkv"]);
         // Si cambia uno, esperan todos; si uno no se pudo mover, también.
@@ -587,10 +627,35 @@ mod tests {
         assert_eq!(listos(&r, &p, 260).len(), 2);
         r.postergar(&raiz.join("a.srt"), 260);
         assert!(listos(&r, &p, 300).is_empty());
+        assert_eq!(turnos(&r, &p), [260 + REINTENTO; 2]);
         assert_eq!(listos(&r, &p, 260 + REINTENTO).len(), 2);
         // Si la persona devolvió uno, el otro se queda con él.
         r.vistos.get_mut("a.srt").unwrap().respetar = true;
-        assert!(listos(&r, &p, 1_000_000).is_empty());
+        assert!(listos(&r, &p, 1_000_000).is_empty() && turnos(&r, &p).is_empty());
+    }
+
+    #[test]
+    fn el_problema_de_algunos_se_ve_mientras_sigan_ahi() {
+        let t = tempfile::tempdir().unwrap();
+        let mut r = Recuerdo {
+            raiz: t.path().to_path_buf(),
+            ..Recuerdo::default()
+        };
+        let p = plan(t.path(), &[("a.mkv", 1, None), ("b.mkv", 2, None)]);
+        r.poner_al_dia(&p, 0);
+        r.problema = Some("espacio".into());
+        r.queja = Some("1 archivo no entra en el disco.".into());
+        assert_eq!(
+            r.sigue_el_problema(&p),
+            None,
+            "no le pasa a ninguno de estos"
+        );
+        r.postergar(&t.path().join("a.mkv"), 0);
+        let problema = r.sigue_el_problema(&p).unwrap();
+        assert!(problema.texto.contains("no entra") && !problema.a_todos);
+        // La persona se lo llevó a otro lado.
+        let p = plan(t.path(), &[("b.mkv", 2, None)]);
+        assert_eq!(r.sigue_el_problema(&p), None);
     }
 
     #[test]

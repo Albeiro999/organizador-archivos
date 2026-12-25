@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{Days, Local, NaiveTime, TimeZone};
-use organizador_core::automatico::{Configuracion, Espera, Novedad, Vigilante};
+use organizador_core::automatico::{Configuracion, Espera, Leida, Novedad, Vigilante};
 use organizador_core::controlador;
 use organizador_core::historial;
 use organizador_core::lugares::{self, Lugar};
 use organizador_core::nucleo::{Opciones, OpcionesDeshacer, Seguimiento};
 use organizador_core::textos::{enumerar, plural, segun};
-use organizador_core::Resultado;
+use organizador_core::{Error, Resultado};
 use organizador_sistema::escritorio::instancia::{self, Papel};
 use organizador_sistema::escritorio::residente::{self, Aviso, Evento, Renglon, Siguiente};
 
@@ -26,6 +26,7 @@ use crate::fallos;
 use crate::modelo::hecho::Vuelta;
 use crate::pedidos::Pedido;
 use crate::sistema::{Escritorio, Sistema, IDENTIDAD};
+use crate::textos;
 use crate::vista::nombre_de;
 
 /// Mientras otro hilo trabaja, cada cuánto se mira si terminó.
@@ -35,6 +36,8 @@ const MIRAR: Duration = Duration::from_millis(250);
 const ENTRE_AVISOS: Duration = Duration::from_secs(3 * 60 * 60);
 /// Lo máximo que se espera hasta la próxima revisión.
 const LO_MAS_LEJOS: Duration = Duration::from_secs(60 * 60);
+/// Si no se puede leer qué hay que cuidar, o cómo, cuándo se vuelve a probar.
+const SIN_LEER: Duration = Duration::from_secs(5 * 60);
 /// El mismo problema no se repite antes de esto.
 const ENTRE_PROBLEMAS: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -61,6 +64,8 @@ pub struct Cuidador {
     sistema: Arc<dyn Sistema>,
     lugares: Vec<Lugar>,
     config: Configuracion,
+    /// Hay algo para cuidar, pero no se pudo leer qué: se vuelve a probar en un rato.
+    sin_config: bool,
     /// `None`: hay ajustes, pero no se pueden leer. No se mueve nada: podría haber una regla
     /// que diga que no.
     ajustes: Option<Ajustes>,
@@ -89,9 +94,14 @@ impl Cuidador {
     /// `datos`: la carpeta de datos del programa.
     pub fn nuevo(datos: PathBuf, sistema: Arc<dyn Sistema>) -> Cuidador {
         let (tx, rx) = channel();
+        let leida = Configuracion::leer();
         Cuidador {
             lugares: sistema.conocidos(),
-            config: Configuracion::cargar(),
+            sin_config: matches!(leida, Leida::SinLeer(_)),
+            config: match leida {
+                Leida::Bien(c) => c,
+                _ => Configuracion::default(),
+            },
             ajustes: Ajustes::consultar(&datos),
             vigilante: None,
             tx,
@@ -137,10 +147,16 @@ impl Cuidador {
         if !falta_poco(self.proxima, ahora) {
             self.proxima = UNIX_EPOCH; // atrasaron el reloj
         }
+        if self.sin_config && self.proxima <= ahora {
+            self.leer_config();
+            if self.sin_config {
+                self.proxima = ahora + SIN_LEER;
+            }
+        }
         if !self.trabajando {
             if !self.por_deshacer.is_empty() {
                 self.deshacer();
-            } else if self.saliendo || !self.config.hay_algo_que_hacer() {
+            } else if self.saliendo || !(self.sin_config || self.config.hay_algo_que_hacer()) {
                 return (m, Siguiente::Salir);
             } else if self.proxima <= ahora && !self.en_pausa(ahora) {
                 self.revisar(ahora);
@@ -169,6 +185,14 @@ impl Cuidador {
         self.config.en_pausa(ahora)
     }
 
+    /// Si justo no se puede leer, vale lo que ya se sabía.
+    fn leer_config(&mut self) {
+        match Configuracion::consultar() {
+            Some(c) => (self.config, self.sin_config) = (c, false),
+            None => fallos::anotar("no se pudo leer automatico.json"),
+        }
+    }
+
     /// Revisa apenas pueda.
     fn cuanto_antes(&mut self) {
         self.proxima = UNIX_EPOCH;
@@ -180,11 +204,7 @@ impl Cuidador {
     fn pedido(&mut self, p: Pedido) {
         match p {
             Pedido::Configuracion => {
-                // Si justo no se puede leer, vale lo que ya se sabía.
-                match Configuracion::consultar() {
-                    Some(c) => self.config = c,
-                    None => fallos::anotar("no se pudo leer automatico.json"),
-                }
+                self.leer_config();
                 self.ajustes = Ajustes::consultar(&self.datos);
                 self.cuanto_antes();
             }
@@ -231,14 +251,14 @@ impl Cuidador {
     fn pausar(&mut self, hasta: Option<i64>) {
         // La ventana también escribe este archivo: se parte de lo que haya ahora. Si no se
         // puede leer, la pausa vale igual pero no se pisa lo que haya elegido la persona.
-        let leida = Configuracion::consultar();
-        let se_leyo = leida.is_some();
-        self.config = leida.unwrap_or_else(|| self.config.clone());
         self.config.pausado_hasta = hasta;
-        if !se_leyo {
-            fallos::anotar("no se pudo guardar la pausa: no se pudo leer automatico.json");
-        } else if let Err(e) = self.config.guardar() {
-            fallos::anotar(&format!("no se pudo guardar la pausa: {e}"));
+        let guardada = match Configuracion::consultar() {
+            Some(_) => Configuracion::editar(|c| c.pausado_hasta = hasta),
+            None => Err(Error::OperacionInvalida("no se pudo leer".into())),
+        };
+        match guardada {
+            Ok(c) => self.config = c,
+            Err(e) => fallos::anotar(&format!("no se pudo guardar la pausa: {e}")),
         }
         self.cuanto_antes();
         self.avisar_ventana();
@@ -273,7 +293,7 @@ impl Cuidador {
             self.ajustes = Ajustes::consultar(&self.datos);
         }
         let Some(ajustes) = self.ajustes.clone() else {
-            self.proxima = ahora + Duration::from_secs(5 * 60);
+            self.proxima = ahora + SIN_LEER;
             return;
         };
         let config = self.config.clone();
@@ -384,19 +404,18 @@ impl Cuidador {
                 accion: con_ruta("ver", &carpeta),
                 botones: vec![("Ver cómo quedaría".into(), con_ruta("ver", &carpeta))],
             })),
-            Novedad::Demasiados { carpeta, cantidad } => m.push(Muestra::Aviso(Aviso {
-                titulo: format!(
-                    "Hay {} para guardar en {}",
-                    plural(cantidad, "archivo", "archivos"),
-                    self.nombre(&carpeta)
-                ),
-                texto: "Son muchos juntos, así que no se movió ninguno.".into(),
-                accion: con_ruta("ver", &carpeta),
-                botones: vec![
-                    ("Ordenarlos".into(), con_ruta("permitir", &carpeta)),
-                    ("Ver cómo quedaría".into(), con_ruta("ver", &carpeta)),
-                ],
-            })),
+            Novedad::Demasiados { carpeta, cantidad } => {
+                let t = textos::en_espera(cantidad, &self.nombre(&carpeta));
+                m.push(Muestra::Aviso(Aviso {
+                    titulo: t.titulo,
+                    texto: t.bajada,
+                    accion: con_ruta("ver", &carpeta),
+                    botones: vec![
+                        ("Ordenarlos".into(), con_ruta("permitir", &carpeta)),
+                        ("Ver cómo quedaría".into(), con_ruta("ver", &carpeta)),
+                    ],
+                }));
+            }
             Novedad::Problema { carpeta, error } => {
                 let clave = (carpeta, error);
                 let ultimo = self.problemas.get(&clave);

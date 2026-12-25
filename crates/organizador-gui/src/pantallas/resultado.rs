@@ -250,11 +250,13 @@ fn que_siga_asi(ui: &mut Ui, m: &Modelo, p: &Pestana, luego: &Luego) {
         });
         return;
     }
+    // Si ya la tuvo prendida, vuelve como estaba.
+    let espera = m.automatico().de(&p.ruta).map(|v| v.espera);
     let r = Invitacion::nueva(
         "Que no se vuelva a desordenar",
         format!(
-            "Los archivos nuevos que lleguen a {nombre} pueden ir solos a su lugar. Espero un día \
-             antes de mover cada uno, así encontrás lo que acabás de bajar."
+            "Puedo ir guardando lo que quede suelto en {nombre}, sin que tengas que pedirlo. {}",
+            textos::cuanto_espero(espera.unwrap_or_default())
         ),
         "Poner en automático",
     )
