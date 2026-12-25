@@ -28,7 +28,7 @@ use crate::unicode::{casefold, es_digito_decimal};
 const CADA_CUANTO: usize = 256;
 
 /// Largo máximo de una ruta para que la abran los programas comunes de Windows.
-const LARGO_MAXIMO: usize = 259;
+pub(crate) const LARGO_MAXIMO: usize = 259;
 
 /// Archivos de una misma carpeta.
 struct Hallazgo {
@@ -254,12 +254,12 @@ impl Recolector<'_> {
 }
 
 /// `re.fullmatch(r"\d{4}", nombre)`: cuatro dígitos decimales Unicode.
-fn es_anio(nombre: &str) -> bool {
+pub(crate) fn es_anio(nombre: &str) -> bool {
     nombre.chars().count() == 4 && nombre.chars().all(es_digito_decimal)
 }
 
 /// `03-Marzo`.
-fn es_mes(nombre: &str) -> bool {
+pub(crate) fn es_mes(nombre: &str) -> bool {
     MESES
         .iter()
         .enumerate()
@@ -267,7 +267,7 @@ fn es_mes(nombre: &str) -> bool {
 }
 
 /// Nombres de las carpetas de primer nivel que puede crear el programa.
-fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
+pub(crate) fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
     let propias = opciones
         .reglas
         .iter()
@@ -288,7 +288,7 @@ fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
 }
 
 /// Los ejecutables de este programa, si está en una carpeta cualquiera (versión portátil).
-fn propios() -> HashSet<String> {
+pub(crate) fn propios() -> HashSet<String> {
     let Ok(yo) = std::env::current_exe() else {
         return HashSet::new();
     };
@@ -537,7 +537,7 @@ fn nombres(h: &Hallazgo) -> Vec<&str> {
 }
 
 /// Largo de una ruta como lo cuenta Windows.
-fn largo(p: &Path) -> usize {
+pub(crate) fn largo(p: &Path) -> usize {
     p.to_string_lossy().encode_utf16().count()
 }
 

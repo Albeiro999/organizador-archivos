@@ -346,7 +346,7 @@ const MARCAS_DE_PROGRAMA: &[&str] = &[
 ];
 
 /// Motivo para no entrar en una carpeta, por su nombre.
-fn motivo_por_nombre(nombre: &str, vecinos: &Vecinos) -> Option<Motivo> {
+pub(crate) fn motivo_por_nombre(nombre: &str, vecinos: &Vecinos) -> Option<Motivo> {
     let n = casefold(nombre);
     if CARPETAS_DE_PROYECTO.contains(&n.as_str()) {
         return Some(Motivo::Proyecto);
@@ -380,7 +380,8 @@ pub fn es_pagina_con_carpeta(nombre: &str, vecinos: &Vecinos) -> bool {
 }
 
 /// Motivo por el que lo que hay **directamente** en una carpeta indica que es una unidad.
-fn motivo_por_contenido(nombres: &[String]) -> Option<Motivo> {
+/// Los nombres van en minúsculas.
+pub(crate) fn motivo_por_contenido(nombres: &[String]) -> Option<Motivo> {
     let mut exe = false;
     let mut pieza = false;
     for n in nombres {

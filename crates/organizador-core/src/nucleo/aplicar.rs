@@ -11,8 +11,8 @@ use organizador_sistema::archivos::en_uso;
 
 use super::nombres::siguiente_libre;
 use super::{
-    a_texto, deshacer::raiz_disponible, es_symlink, lexists, mover_archivo, strerror, Fallo,
-    Huella, Movido, Movimiento, Plan, Seguimiento, ESPERA_BLOQUEO,
+    a_texto, deshacer::raiz_disponible, es_symlink, lexists, mover_archivo, sigue_igual, strerror,
+    Fallo, Huella, Movido, Movimiento, Plan, Seguimiento, ESPERA_BLOQUEO,
 };
 use crate::disco::Bloqueo;
 use crate::error::{Error, Resultado};
@@ -251,7 +251,10 @@ impl<'a> Obra<'a, '_, '_> {
         if !meta.is_file() {
             return Err(Problema(ClaseFallo::NoEsta).into());
         }
-        if !Huella::de(&meta).coincide(&m.huella) {
+        let testigo = self.plan.testigos.get(&m.origen);
+        if !Huella::de(&meta).coincide(&m.huella)
+            || testigo.is_some_and(|(ruta, huella)| !sigue_igual(ruta, huella))
+        {
             return Err(Problema(ClaseFallo::Cambio).into());
         }
         let padre = m.destino.parent().unwrap_or(Path::new(""));

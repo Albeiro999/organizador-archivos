@@ -13,7 +13,7 @@ mod nombres;
 mod planificar;
 mod validar;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,8 @@ pub use deshacer::{
     deshacer, deshacer_con, ensayar_deshacer, raiz_disponible, Ensayo, OpcionesDeshacer,
 };
 pub use mover::{mover_archivo, son_iguales};
+pub(crate) use nombres::Ocupados;
+pub(crate) use planificar::{es_anio, es_mes, largo, nombres_de_destino, propios, LARGO_MAXIMO};
 pub use planificar::{
     mejorables, planificar, planificar_con, subcarpetas, EstadoSubcarpeta, Subcarpeta,
 };
@@ -291,6 +293,10 @@ pub struct Plan {
     pub omitidos: Vec<Omitido>,
     /// Problemas al leer la carpeta.
     pub avisos: Vec<String>,
+    /// Para algunos movimientos (por su origen), otro archivo que tiene que seguir en su
+    /// lugar y sin cambios. Si no, ese movimiento no se hace: al apartar copias repetidas es
+    /// la que se conserva, y así nunca se aparta la última.
+    pub testigos: HashMap<PathBuf, (PathBuf, Huella)>,
 }
 
 impl Plan {
@@ -304,6 +310,7 @@ impl Plan {
             limpiar: recursivo,
             omitidos: Vec::new(),
             avisos: Vec::new(),
+            testigos: HashMap::new(),
         }
     }
 
@@ -329,6 +336,7 @@ impl Plan {
             limpiar: self.limpiar,
             omitidos: self.omitidos.clone(),
             avisos: self.avisos.clone(),
+            testigos: self.testigos.clone(),
         }
     }
 
@@ -515,6 +523,11 @@ pub(crate) fn lexists(p: &Path) -> bool {
 
 pub(crate) fn es_symlink(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Si en `ruta` sigue estando el mismo archivo, sin ningún cambio.
+pub(crate) fn sigue_igual(ruta: &Path, huella: &Huella) -> bool {
+    std::fs::symlink_metadata(ruta).is_ok_and(|m| m.is_file() && Huella::de(&m) == *huella)
 }
 
 pub(crate) fn a_texto(p: &Path) -> String {
