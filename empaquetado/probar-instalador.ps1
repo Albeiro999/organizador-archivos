@@ -198,26 +198,31 @@ function Cartel([string]$Que, [string]$Foto, [string[]]$Boton) {
     foreach ($v in [Ventanas]::Con("Desinstalar $Nombre", $null)) {
       foreach ($t in $Boton) {
         $h = [Ventanas]::Boton($v, $t)
-        if ($h -ne [IntPtr]::Zero -and $h -notin $script:Tocados) { $script:Donde = $v; return $h }
+        if ($h -ne [IntPtr]::Zero) { $script:Donde = $v; return $h }
       }
     }
   }
   Start-Sleep 1
   Capturar $Foto $script:Donde
-  $script:Tocados += $b
   $b
+}
+
+# Toca un botón del cartel y espera a que se cierre: el siguiente puede tener botones iguales.
+function Contestar([IntPtr]$Boton) {
+  $cartel = $script:Donde
+  [Ventanas]::Tocar($Boton)
+  Esperar 'que se cierre el cartel' { $cartel -notin [Ventanas]::Con("Desinstalar $Nombre", $null) } | Out-Null
 }
 
 # Desinstala a mano.
 function Quitar([string]$Foto, [switch]$BorrarHistorial) {
-  $script:Tocados = @()
   Start-Process "$Programa\unins000.exe"
-  [Ventanas]::Tocar((Cartel 'la pregunta de desinstalar' "$Foto-1-pregunta" 'Sí', 'Yes'))
+  Contestar (Cartel 'la pregunta de desinstalar' "$Foto-1-pregunta" 'Sí', 'Yes')
   $no = Cartel 'la pregunta del historial' "$Foto-2-historial" 'No'
   Comprobar 'el historial no se borra si se contesta sin leer' ([Ventanas]::PorDefecto($no))
-  if ($BorrarHistorial) { [Ventanas]::Tocar((Cartel 'la pregunta del historial' "$Foto-2-historial" 'Sí', 'Yes')) }
-  else { [Ventanas]::Tocar($no) }
-  [Ventanas]::Tocar((Cartel 'el aviso del final' "$Foto-3-final" 'Aceptar', 'OK'))
+  if ($BorrarHistorial) { $no = Cartel 'la pregunta del historial' "$Foto-2-historial" 'Sí', 'Yes' }
+  Contestar $no
+  Contestar (Cartel 'el aviso del final' "$Foto-3-final" 'Aceptar', 'OK')
   Esperar 'que termine el desinstalador' { -not (Get-Process | Where-Object ProcessName -Match '^(_unins|unins000|_iu)') } | Out-Null
 }
 
@@ -338,6 +343,8 @@ try {
   $ocupado.Dispose()
 
   "`n== Desinstalar en silencio, con todo abierto"
+  # En una cuenta nueva todavía no existe.
+  if (-not (Test-Path $Run)) { New-Item $Run | Out-Null }
   Set-ItemProperty $Run $Id "`"$Exe`" --segundo-plano"
   Set-ItemProperty $Run "$Id.Otro" 'no se toca'
   Abrir | Out-Null
