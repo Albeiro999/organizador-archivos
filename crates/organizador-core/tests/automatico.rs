@@ -185,6 +185,30 @@ fn espera_un_dia_y_guarda() {
     );
 }
 
+/// En Documentos, un Word que llega ya está en su lugar: no se mueve ni se lo cuenta.
+#[test]
+fn lo_que_ya_esta_en_la_carpeta_de_su_tipo() {
+    let mut t = Caso::nuevo(Espera::AlMomento);
+    t.c = t.c.join("Documentos");
+    fs::create_dir(&t.c).unwrap();
+    t.config.carpetas[0].ruta = t.c.clone();
+    assert!(t.revisar().is_empty());
+    t.mk("carta.docx");
+    assert_eq!(t.situacion().sueltos, 0);
+    assert!(t.pasan(MIN).is_empty() && t.pasan(MIN).is_empty());
+    t.mk("factura.pdf");
+    assert_eq!(t.situacion().sueltos, 1);
+    assert!(t.pasan(MIN).is_empty());
+    assert_eq!(guardados(&t.pasan(MIN)).0, 1);
+    assert_eq!(t.archivos(), ["PDF/factura.pdf", "carta.docx"]);
+    // Si la persona la pone por fecha, le toca como a cualquiera.
+    t.modo = Modo::Fecha;
+    assert_eq!(t.situacion().sueltos, 1);
+    assert!(t.pasan(MIN).is_empty());
+    assert_eq!(guardados(&t.pasan(MIN)).0, 1);
+    assert!(!t.hay("carta.docx") && t.pasan(MIN).is_empty());
+}
+
 #[test]
 fn al_momento_espera_a_que_termine_de_llegar() {
     let mut t = Caso::nuevo(Espera::AlMomento);

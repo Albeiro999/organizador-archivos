@@ -530,7 +530,7 @@ impl DeQueEs {
 
     /// Cómo se llama, si es la de un tipo de archivos.
     fn nombre(&self) -> Option<&'static str> {
-        self.categorias.values().next().copied()
+        self.categorias.values().min().copied()
     }
 
     fn es_la_de_las_carpetas(&self) -> bool {
@@ -848,9 +848,10 @@ impl Armador<'_> {
             Adonde::A(sub, fecha) => (sub, fecha),
             Adonde::Aca(motivo) => {
                 // Lo que guardó antes el programa en sus carpetas no hace falta contarlo.
-                let suelto = |m: &&Miembro| !h.propia && h.entradas.get(m.indice).is_some();
-                for m in g.miembros.iter().filter(suelto) {
-                    self.omitir(&h.entradas[m.indice], motivo);
+                if !h.propia {
+                    for m in &g.miembros {
+                        self.omitir(&h.entradas[m.indice], motivo);
+                    }
                 }
                 return;
             }
