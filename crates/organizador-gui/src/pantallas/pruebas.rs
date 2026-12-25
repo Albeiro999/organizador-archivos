@@ -424,6 +424,7 @@ fn dejar_un_archivo_siempre_donde_esta() {
         assert_eq!(x.foco().as_deref(), Some("Moverlo: Contrato.pdf"));
         x.tecla(ninguna, Key::Enter);
         x.esperar("Ordenar 3 archivos");
+        x.quieta();
         // El foco no se pierde: queda en el que se acaba de volver a incluir.
         assert_eq!(x.foco().as_deref(), Some("Contrato.pdf"));
         x.tecla(ninguna, Key::ArrowDown);
@@ -433,6 +434,8 @@ fn dejar_un_archivo_siempre_donde_esta() {
         x.esperar("Ordenar 4 archivos");
 
         // Uno que se saca por esta vez también lo dice.
+        x.quieta();
+        assert_eq!(x.foco().as_deref(), Some("contrato de Linux.iso"));
         x.tecla(ninguna, Key::Home);
         x.tecla(ninguna, Key::Space);
         x.esperar("Se queda por esta vez, ");
