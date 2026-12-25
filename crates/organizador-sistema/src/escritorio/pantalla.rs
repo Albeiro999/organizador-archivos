@@ -32,6 +32,14 @@ pub fn pintar_barra(ventana: isize, fondo: [u8; 3], texto: [u8; 3], oscuro: bool
     interno::pintar_barra(ventana, fondo, texto, oscuro);
 }
 
+/// Le pone a la ventana el ícono del `.exe`. `ventana` es el `HWND`.
+///
+/// Hay que llamarla antes de que se vea: la barra de tareas pregunta por el ícono en ese
+/// momento, y si todavía no está muestra uno cualquiera y se lo queda.
+pub fn poner_icono(ventana: isize) {
+    interno::poner_icono(ventana);
+}
+
 #[cfg(windows)]
 mod interno {
     use super::Zona;
@@ -44,12 +52,15 @@ mod interno {
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
     };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::{
-        GetDpiForMonitor, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT,
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
+        GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, SetThreadDpiAwarenessContext,
+        DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, USER_DEFAULT_SCREEN_DPI,
+        LoadImageW, SendMessageW, SetClassLongPtrW, SystemParametersInfoW, GCLP_HICON, ICON_BIG,
+        IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXICON, SPI_GETCLIENTAREAANIMATION,
+        USER_DEFAULT_SCREEN_DPI, WM_SETICON,
     };
 
     pub fn zona_util() -> Option<Zona> {
@@ -119,6 +130,31 @@ mod interno {
         hay != 0
     }
 
+    pub fn poner_icono(ventana: isize) {
+        // El número con el que lo guarda `empaquetado/recursos.rs`.
+        const EL_DEL_PROGRAMA: usize = 1;
+        // SAFETY: el nombre es un número, no un texto. Si no hay ícono con ese número devuelve
+        // nulo, y si `ventana` no es una ventana de este hilo las otras dos no hacen nada. El
+        // ícono no se libera: lo usan todas las ventanas hasta que termina el programa.
+        unsafe {
+            let lado = GetSystemMetricsForDpi(SM_CXICON, GetDpiForWindow(ventana as _));
+            let icono = LoadImageW(
+                GetModuleHandleW(ptr::null()),
+                ptr::without_provenance(EL_DEL_PROGRAMA),
+                IMAGE_ICON,
+                lado,
+                lado,
+                LR_DEFAULTCOLOR,
+            );
+            if icono.is_null() {
+                return;
+            }
+            SendMessageW(ventana as _, WM_SETICON, ICON_BIG as usize, icono as isize);
+            // Por si la barra pregunta cuando la ventana está ocupada y no contesta.
+            SetClassLongPtrW(ventana as _, GCLP_HICON, icono as isize);
+        }
+    }
+
     pub fn pintar_barra(ventana: isize, fondo: [u8; 3], texto: [u8; 3], oscuro: bool) {
         /// El mismo atributo antes de Windows 10 20H1.
         const OSCURO_ANTES: i32 = 19;
@@ -148,6 +184,8 @@ mod interno {
 #[cfg(not(windows))]
 mod interno {
     use super::Zona;
+
+    pub fn poner_icono(_ventana: isize) {}
 
     pub fn zona_util() -> Option<Zona> {
         None
@@ -179,6 +217,7 @@ mod tests {
     #[test]
     fn no_falla_sin_ventana() {
         animaciones();
+        poner_icono(0);
         pintar_barra(0, [1, 2, 3], [4, 5, 6], true);
         pintar_barra(-1, [1, 2, 3], [4, 5, 6], false);
     }

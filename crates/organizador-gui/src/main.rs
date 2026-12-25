@@ -5,10 +5,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -195,36 +195,36 @@ fn ventana(datos: PathBuf, mut pedido: Pedido, instancia: Option<Arc<Instancia>>
     for renderer in renderizadores() {
         loop {
             let inicio = Instant::now();
-            match una_ventana(renderer, &datos, pedido.clone(), instancia.clone()) {
-                Ok(false) => return ExitCode::SUCCESS,
-                Ok(true) => {
-                    fallos::anotar(&format!("se perdió la placa de video con {renderer}"));
-                    pedido = Pedido::Abrir { carpetas: vec![] };
-                    // Si pasa apenas abre, va a volver a pasar: mejor probar con lo que sigue.
-                    if inicio.elapsed() < Duration::from_secs(10) {
-                        errores.push(format!("{renderer}: la placa de video no responde"));
-                        break;
-                    }
-                }
-                Err(e) => {
+            let abrir = || una_ventana(renderer, &datos, pedido.clone(), instancia.clone());
+            match catch_unwind(AssertUnwindSafe(abrir)) {
+                Ok(Ok(())) => return ExitCode::SUCCESS,
+                Ok(Err(e)) => {
                     fallos::anotar(&format!("no se pudo dibujar con {renderer}: {e}"));
                     errores.push(format!("{renderer}: {e}"));
                     break;
                 }
+                // Lo que se usa para dibujar se rompe si se pierde la placa de video: al
+                // actualizar su controlador, o si se cuelga y Windows la reinicia. Lo que se
+                // esté moviendo sigue en su hilo. Ya quedó anotado.
+                Err(_) if inicio.elapsed() < Duration::from_secs(10) => {
+                    // Recién abierta, va a volver a pasar: mejor probar con lo que sigue.
+                    errores.push(format!("{renderer}: error interno"));
+                    break;
+                }
+                Err(_) => pedido = Pedido::Abrir { carpetas: vec![] },
             }
         }
     }
     no_se_puede(&errores.join("\n"))
 }
 
-/// Muestra la ventana hasta que se cierre. `true` si se cerró porque se perdió la placa de
-/// video.
+/// Muestra la ventana hasta que se cierre.
 fn una_ventana(
     renderer: eframe::Renderer,
     datos: &Path,
     pedido: Pedido,
     instancia: Option<Arc<Instancia>>,
-) -> eframe::Result<bool> {
+) -> eframe::Result {
     let inicio = Instant::now();
     let datos = datos.to_path_buf();
     let lectura = Ajustes::leer(&datos);
@@ -249,8 +249,6 @@ fn una_ventana(
         centered: zona.is_none(),
         ..Default::default()
     };
-    let sin_placa = Arc::new(OnceLock::new());
-    let guardar = sin_placa.clone();
     eframe::run_native(
         IDENTIDAD.nombre,
         opciones,
@@ -261,14 +259,11 @@ fn una_ventana(
             if let Some(w) = &cc.wgpu_render_state {
                 eprintln!("adaptador: {:?}", w.adapter.get_info());
             }
-            let app = App::nueva(cc, datos, lectura, sistema, instancia, pedido);
-            let _ = guardar.set(app.sin_placa());
-            Ok(Box::new(app))
+            Ok(Box::new(App::nueva(
+                cc, datos, lectura, sistema, instancia, pedido,
+            )))
         }),
-    )?;
-    Ok(sin_placa
-        .get()
-        .is_some_and(|s: &Arc<AtomicBool>| s.load(Ordering::Relaxed)))
+    )
 }
 
 fn no_se_puede(por_que: &str) -> ExitCode {
