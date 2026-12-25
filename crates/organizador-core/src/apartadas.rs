@@ -58,12 +58,11 @@ pub struct Envio {
     pub quedaron: Vec<(PathBuf, Porque)>,
 }
 
-/// Las que todavía están, de la primera que se apartó a la última. El orden importa al
-/// mandarlas: la que se había conservado de una pudo apartarse después, cuando apareció otra.
+/// Las que todavía están, de la primera que se apartó a la última.
 pub fn pendientes() -> Resultado<Vec<Apartada>> {
     // Adónde fue a parar después lo que estaba en cada lugar.
     let mut despues: HashMap<String, String> = HashMap::new();
-    let mut v = Vec::new();
+    let mut v: Vec<Apartada> = Vec::new();
     for r in listar()?.into_iter().rev().filter(|r| !r.deshecha) {
         for m in r.movimientos {
             if r.tipo == TipoOperacion::Copias {
@@ -81,6 +80,20 @@ pub fn pendientes() -> Resultado<Vec<Apartada>> {
         }
     }
     v.reverse();
+    // La que se había conservado de una pudo apartarse después, cuando apareció otra más: la que
+    // queda es esa otra.
+    let quedan: HashMap<PathBuf, PathBuf> = v
+        .iter()
+        .map(|a| (a.ruta.clone(), a.igual_a.clone()))
+        .collect();
+    for a in &mut v {
+        for _ in 0..SALTOS {
+            match quedan.get(&a.igual_a) {
+                Some(otra) if *otra != a.ruta => a.igual_a.clone_from(otra),
+                _ => break,
+            }
+        }
+    }
     Ok(v)
 }
 

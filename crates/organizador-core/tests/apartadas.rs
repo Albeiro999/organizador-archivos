@@ -212,6 +212,8 @@ fn se_sigue_a_la_que_se_conservo() {
     apartar(&c);
     let v = pendientes().unwrap();
     assert_eq!(nombres(&v), ["a.pdf", "b.pdf"]);
+    // La que queda no puede ser una que también se va.
+    assert!(v.iter().all(|a| mismo(&a.igual_a, c.join("Casa/c.pdf"))));
     assert_eq!(enviar(&env, &v).enviadas, 2);
     assert_eq!(archivos(&c), ["Casa/c.pdf"]);
 }
