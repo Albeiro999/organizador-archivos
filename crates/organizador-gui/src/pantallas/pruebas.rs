@@ -552,6 +552,32 @@ fn dejar_un_archivo_siempre_donde_esta() {
     }
 }
 
+/// También desde la lista de los que se quedan, aunque la carpeta ya no tenga nada para ordenar.
+#[test]
+fn volver_a_mover_uno_desde_la_lista_de_los_que_se_quedan() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("d", &["Contrato.pdf", "a.iso", "b.iso"]);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.quieta();
+    x.m()
+        .cambiar_preferencias(|p| p.no_mover = vec!["Contrato.pdf".into(), "*.iso".into()]);
+    x.esperar("está en orden");
+    x.tocar("Ver cuáles");
+    assert!(x.dice("Se quedan donde están"));
+    x.todo_en_su_lugar("los que se quedan, sin nada para ordenar");
+    x.tocar("Moverlo: Contrato.pdf");
+    x.esperar("Ordenar 1 archivo");
+    assert!(x.dialogo().is_none(), "ya se ve cómo quedaría");
+    x.0.get_by_label_contains("Se quedan donde están").click();
+    x.quieta();
+    x.todo_en_su_lugar("la lista de los que se quedan");
+    se_recorre_con_tab(&mut x, "la lista de los que se quedan");
+    llegar(&mut x, "Mover los *.iso: a.iso");
+    x.tecla(Modifiers::NONE, Key::Enter);
+    x.esperar("Ordenar 3 archivos");
+}
+
 /// Con Tab se pasa por todo lo que se puede usar, sin quedarse trabado, y siempre se ve dónde
 /// está uno.
 #[track_caller]
