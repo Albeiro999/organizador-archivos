@@ -685,4 +685,57 @@ mod tests {
         rx.recv_timeout(ESPERA).expect("tiene que avisar");
         assert_eq!(yo.recibir(), ["hola"]);
     }
+
+    /// Con otro proceso de verdad: se hablan, y si lo matan deja libre el lugar.
+    #[test]
+    fn otro_proceso_tiene_el_lugar_y_lo_matan() {
+        const DATOS: &str = "ORGANIZADOR_PRUEBA_OTRO_PROCESO";
+        if let Some(datos) = std::env::var_os(DATOS) {
+            // Este es el otro: contesta lo que le digan hasta que lo maten.
+            let datos = PathBuf::from(datos);
+            let yo = tomar(&datos, Papel::SegundoPlano).unwrap().unwrap();
+            let (tx, rx) = mpsc::channel();
+            yo.al_llegar(move || tx.send(()).unwrap());
+            enviar(&datos, Papel::Ventana, "listo").unwrap();
+            while rx.recv_timeout(ESPERA).is_ok() {
+                for m in yo.recibir() {
+                    enviar(&datos, Papel::Ventana, &format!("eco: {m}")).unwrap();
+                }
+            }
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let yo = tomar(t.path(), Papel::Ventana).unwrap().unwrap();
+        let (tx, rx) = mpsc::channel();
+        yo.al_llegar(move || tx.send(()).unwrap());
+        let esperar = || {
+            let limite = Instant::now() + ESPERA;
+            loop {
+                let _ = rx.recv_timeout(ESPERA);
+                let v = yo.recibir();
+                if !v.is_empty() || Instant::now() > limite {
+                    return v;
+                }
+            }
+        };
+        let mut otro = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "escritorio::instancia::tests::otro_proceso_tiene_el_lugar_y_lo_matan",
+            ])
+            .env(DATOS, t.path())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert_eq!(esperar(), ["listo"]);
+        assert!(hay(t.path(), Papel::SegundoPlano));
+        assert!(tomar(t.path(), Papel::SegundoPlano).unwrap().is_none());
+        enviar(t.path(), Papel::SegundoPlano, "ñandú").unwrap();
+        assert_eq!(esperar(), ["eco: ñandú"]);
+
+        otro.kill().unwrap();
+        otro.wait().unwrap();
+        assert!(!hay(t.path(), Papel::SegundoPlano));
+        assert!(tomar(t.path(), Papel::SegundoPlano).unwrap().is_some());
+    }
 }
