@@ -138,7 +138,7 @@ impl Mono {
             hecho: vec![format!("semilla {semilla}")],
         };
         // Cada tanto, muchos: alcanza para detener o cerrar por la mitad.
-        for _ in 0..if semilla % 4 == 0 { 250 } else { 12 } {
+        for _ in 0..if semilla.is_multiple_of(4) { 250 } else { 12 } {
             x.archivo_nuevo();
         }
         x
