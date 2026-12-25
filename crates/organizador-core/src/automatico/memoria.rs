@@ -119,8 +119,9 @@ struct Guardado {
 pub(super) struct Juntos {
     /// Cuántos hay.
     pub cuantos: usize,
-    /// Cuántos había cuando se avisó.
+    /// Cuántos había cuando se avisó, y cuándo fue.
     pub avisados: usize,
+    pub avisado: i64,
 }
 
 fn es_cero<T: Default + PartialEq>(n: &T) -> bool {

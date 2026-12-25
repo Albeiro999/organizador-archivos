@@ -230,19 +230,23 @@ impl Vigilante {
             };
             let ordena = v.activa && v.cuidado == Cuidado::Ordenar;
             let juntos = self.memoria.de(&v.ruta).and_then(|r| r.juntos);
+            let sueltos = match Mirada::nueva(v, como) {
+                Mirada::Hay(m) => m.0.len(),
+                _ => 0,
+            };
             Situacion {
                 ruta: v.ruta.clone(),
                 disponible: raiz_disponible(&v.ruta),
-                sueltos: match Mirada::nueva(v, como) {
-                    Mirada::Hay(m) => m.0.len(),
-                    _ => 0,
-                },
+                sueltos,
                 guardados_en_la_semana: suyas()
                     .filter(|f| f.fecha >= hace_una_semana)
                     .map(|f| f.quedan)
                     .sum(),
                 ultima_vez: suyas().map(|f| f.fecha.clone()).max(),
-                en_espera: juntos.filter(|_| ordena).map(|j| j.cuantos),
+                // Si mientras tanto la persona se ocupó, ya no hay nada que preguntar.
+                en_espera: juntos
+                    .filter(|_| ordena && sueltos > MUCHOS)
+                    .map(|j| j.cuantos),
             }
         };
         config.carpetas.iter().map(una).collect()
@@ -376,7 +380,7 @@ impl Vigilante {
         let listos = r.listos(&plan, hora, v.espera.segundos());
         r.permitida |= self.permitidas.remove(&norm(&v.ruta)) && r.juntos.is_some();
         if listos.len() > MUCHOS && !r.permitida {
-            return r.demasiados(listos.len());
+            return r.demasiados(listos.len(), hora);
         }
         r.juntos = None;
         if listos.is_empty() {
@@ -510,13 +514,20 @@ impl Recuerdo {
         })
     }
 
-    /// Avisa una vez, y otra si llegan a ser más del doble.
-    fn demasiados(&mut self, cuantos: usize) -> Option<Novedad> {
-        let avisados = self.juntos.map_or(0, |j| j.avisados);
-        let avisar = cuantos > 2 * avisados;
-        self.juntos = Some(Juntos {
-            cuantos,
-            avisados: if avisar { cuantos } else { avisados },
+    /// Avisa una vez, y otra si llegan a ser más del doble o si pasó una semana: hasta que la
+    /// persona conteste no se guarda nada, y puede no haber visto el aviso.
+    fn demasiados(&mut self, cuantos: usize, hora: i64) -> Option<Novedad> {
+        let antes = self.juntos.unwrap_or_default();
+        let hace_poco = (0..7 * DIA).contains(&(hora - antes.avisado));
+        let avisar = cuantos > 2 * antes.avisados || !hace_poco;
+        self.juntos = Some(if avisar {
+            Juntos {
+                cuantos,
+                avisados: cuantos,
+                avisado: hora,
+            }
+        } else {
+            Juntos { cuantos, ..antes }
         });
         avisar.then(|| Novedad::Demasiados {
             carpeta: self.ruta.clone(),

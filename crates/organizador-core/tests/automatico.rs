@@ -544,6 +544,9 @@ fn si_son_demasiados_pregunta_una_vez() {
     t.reiniciar();
     assert!(t.dias(2).is_empty());
     assert_eq!(nombres(&t.c).len(), 201);
+    // Una vez por semana lo recuerda: mientras tanto no se guarda nada.
+    assert_eq!(t.dias(6).len(), 1);
+    assert_eq!(nombres(&t.c).len(), 201);
     // Salvo que ya sean muchos más.
     for i in 201..450 {
         t.mk(&format!("f{i}.jpg"));
@@ -571,6 +574,24 @@ fn si_son_demasiados_pregunta_una_vez() {
     assert_eq!(guardados(&t.pasan(MIN)).0, 150);
     assert_eq!(deshacer(&[id]).restaurados, 450);
     assert!(t.dias(1).is_empty(), "devueltos: ni los mueve ni pregunta");
+}
+
+#[test]
+fn si_los_ordena_la_persona_ya_no_espera_nada() {
+    let mut t = Caso::nuevo(Espera::AlMomento);
+    for i in 0..201 {
+        t.mk(&format!("f{i}.jpg"));
+    }
+    t.revisar();
+    assert_eq!(t.pasan(MIN).len(), 1);
+    assert_eq!(t.situacion().en_espera, Some(201));
+    let plan = planificar(&t.c, Modo::Tipo, &Opciones::default()).unwrap();
+    ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
+    assert_eq!(
+        t.situacion().en_espera,
+        None,
+        "la pantalla no espera a la revisión"
+    );
 }
 
 #[test]
