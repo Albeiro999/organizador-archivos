@@ -144,9 +144,16 @@ function Abrir {
   @([Ventanas]::Con($Nombre, $null))[0]
 }
 
+# Con `-Wait`, Start-Process espera también a los programas que abrió ese programa.
+function Correr([string]$Cual, [string[]]$Argumentos) {
+  $p = Start-Process $Cual -ArgumentList $Argumentos -PassThru
+  $null = $p.Handle # sin esto se pierde el código de salida
+  if (-not $p.WaitForExit(120000)) { Capturar 'se-trabo'; throw "No terminó: $Cual $Argumentos" }
+  $p.ExitCode
+}
+
 function EnSilencio([string]$Cual, [string[]]$Mas = @()) {
-  $a = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Capturas\instalar.log`"") + $Mas
-  (Start-Process $Cual -ArgumentList $a -Wait -PassThru).ExitCode
+  Correr $Cual (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Capturas\instalar.log`"") + $Mas)
 }
 
 # Recorre el instalador a mano, con una captura por pantalla. `$Casillas`: cuáles desmarcar.
@@ -205,7 +212,7 @@ function Quitar([string]$Foto, [int]$Historial) {
 }
 
 function QuitarEnSilencio {
-  $r = (Start-Process "$Programa\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru).ExitCode
+  $r = Correr "$Programa\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
   # Se copia a otro lado para poder borrarse: quizás todavía le falta un instante.
   foreach ($i in 1..50) { if (-not (Test-Path $Programa)) { break }; Start-Sleep -Milliseconds 100 }
   $r
@@ -311,8 +318,7 @@ try {
     (Test-Path $Escritorio) -and -not (Test-Path $Menus[0]) -and -not (Test-Path $Menus[1]))
 
   "`n== No pisar ni quitar un programa que no se cierra"
-  $r = Start-Process $Exe '--cerrar' -Wait -PassThru
-  Comprobar 'se cierra cuando se le pide' ($r.ExitCode -eq 0 -and -not (Procesos))
+  Comprobar 'se cierra cuando se le pide' ((Correr $Exe '--cerrar') -eq 0 -and -not (Procesos))
   $ocupado = [Threading.Mutex]::new($false, "$Id.Ventana")
   $antes = (Get-Item $Exe).CreationTimeUtc, (Get-Item $Exe).LastWriteTimeUtc
   Comprobar 'no instala encima' ((EnSilencio $Instalador) -ne 0)
