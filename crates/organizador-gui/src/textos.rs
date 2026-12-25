@@ -642,8 +642,8 @@ pub fn copias(c: &Copias) -> Titulo {
             let n: usize = r.hallazgos.grupos.iter().map(|g| g.copias.len() - 1).sum();
             titulo(
                 format!("Hay {} de más", plural(n, "copia", "copias")),
-                "Son idénticas por dentro, aunque tengan otro nombre. Elegí cuál se queda en su \
-                 lugar.",
+                "Son idénticas por dentro, aunque tengan otro nombre. Marqué la que está mejor \
+                 guardada; si preferís otra, elegila.",
             )
         }
         Etapa::Hecho(h) if h.total() == 0 => titulo(

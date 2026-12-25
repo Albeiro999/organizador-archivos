@@ -17,6 +17,7 @@ use organizador_sistema::archivos::{atributos, identidad, Identidad};
 use crate::categorias::{categoria_de, separar_extension, COPIAS};
 use crate::error::{Error, Resultado};
 use crate::grupos::{Grupo, Miembro};
+use crate::lugares;
 use crate::nucleo::{
     a_texto, es_anio, es_mes, largo, nombres_de_destino, norm, propios, raiz_disponible,
     sigue_igual, validar_carpeta, Huella, Lugares, Modo, Movimiento, Ocupados, Omitido, Opciones,
@@ -104,7 +105,24 @@ pub fn buscar(
     avance: &mut dyn FnMut(Avance),
     detener: &dyn Fn() -> bool,
 ) -> Resultado<Hallazgos> {
+    let de_paso: Vec<PathBuf> = lugares::conocidos()
+        .into_iter()
+        .filter(|l| matches!(l.nombre, "Descargas" | "Escritorio"))
+        .map(|l| l.ruta)
+        .collect();
+    buscar_con(raices, &de_paso, avance, detener)
+}
+
+/// Como [`buscar`], diciendo qué carpetas son de paso: entre dos copias, la que está ahí es
+/// la que se propone apartar.
+pub fn buscar_con(
+    raices: &[PathBuf],
+    de_paso: &[PathBuf],
+    avance: &mut dyn FnMut(Avance),
+    detener: &dyn Fn() -> bool,
+) -> Resultado<Hallazgos> {
     let mut b = Busqueda {
+        de_paso: de_paso.iter().map(|r| PathBuf::from(norm(r))).collect(),
         avisar: avance,
         detener,
         avance: Avance::default(),
@@ -158,8 +176,23 @@ struct Carpeta {
     ruta: PathBuf,
     raiz: usize,
     rama: Option<usize>,
-    /// Lo que tiene adentro está suelto: la persona todavía no lo guardó en ningún lado.
-    suelta: bool,
+    /// Qué tan guardado está lo que tiene adentro.
+    guardado: Guardado,
+    /// Está en Descargas o en el Escritorio.
+    de_paso: bool,
+    /// Ella, o la que la contiene, tiene nombre de copia: `Fotos - copia`.
+    es_copia: bool,
+}
+
+/// Qué tan en su lugar está un archivo, de mejor a peor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Guardado {
+    /// En una carpeta que hizo la persona: lo puso ahí a propósito.
+    PorLaPersona,
+    /// En una de las que arma el programa, donde se guarda todo lo de un tipo.
+    PorTipo,
+    /// En ninguna todavía.
+    Suelto,
 }
 
 /// Una carpeta de primer nivel con todo lo que contiene. Si en cualquier parte aparece un
@@ -180,6 +213,7 @@ struct Pendiente {
     ruta: PathBuf,
     lugar: Lugar,
     rama: Option<usize>,
+    es_copia: bool,
 }
 
 struct Busqueda<'a> {
@@ -193,6 +227,8 @@ struct Busqueda<'a> {
     de_destino: HashSet<String>,
     /// Los ejecutables de este programa y su carpeta de datos.
     propios: HashSet<String>,
+    /// Descargas y el Escritorio, para comparar.
+    de_paso: Vec<PathBuf>,
     carpetas: Vec<Carpeta>,
     ramas: Vec<Rama>,
     archivos: Vec<Archivo>,
@@ -262,6 +298,7 @@ impl Busqueda<'_> {
             ruta: self.raices[raiz].ruta.clone(),
             lugar: Lugar::Raiz,
             rama: None,
+            es_copia: false,
         }];
         while let Some(p) = pendientes.pop() {
             self.seguir()?;
@@ -358,10 +395,17 @@ impl Busqueda<'_> {
                 identidad: None,
             });
         }
+        let clave = PathBuf::from(norm(&p.ruta));
         self.carpetas.push(Carpeta {
             raiz,
             rama: p.rama,
-            suelta: p.lugar == Lugar::Raiz && !self.raices[raiz].interior,
+            guardado: match p.lugar {
+                Lugar::Raiz if !self.raices[raiz].interior => Guardado::Suelto,
+                Lugar::Raiz | Lugar::Comun => Guardado::PorLaPersona,
+                Lugar::Categoria | Lugar::Anio | Lugar::Ultima => Guardado::PorTipo,
+            },
+            de_paso: self.de_paso.iter().any(|d| clave.starts_with(d)),
+            es_copia: p.es_copia,
             ruta: p.ruta,
         });
         Ok(())
@@ -400,7 +444,12 @@ impl Busqueda<'_> {
                 self.ramas.len() - 1
             })
         });
-        Some(Pendiente { ruta, lugar, rama })
+        Some(Pendiente {
+            ruta,
+            lugar,
+            rama,
+            es_copia: madre.es_copia || parece_copia(nombre),
+        })
     }
 
     /// Saca lo que se juntó de una rama antes de descubrir que tenía un programa adentro.
@@ -643,13 +692,17 @@ impl Busqueda<'_> {
         Ok(h)
     }
 
-    /// Orden para elegir cuál se conserva: los de nombre original, los que ya están guardados
-    /// en alguna carpeta y los más viejos primero.
-    fn preferencia(&self, i: usize) -> (bool, bool, i64, usize, PathBuf) {
+    /// Orden para elegir cuál se conserva: primero lo que la persona guardó en una carpeta
+    /// suya; después, lo que no está en Descargas ni en el Escritorio; y a igualdad, el de
+    /// nombre original y el más viejo.
+    fn preferencia(&self, i: usize) -> impl Ord {
         let a = &self.archivos[i];
+        let c = &self.carpetas[a.carpeta];
         (
-            parece_copia(&a.nombre),
-            self.carpetas[a.carpeta].suelta,
+            c.guardado != Guardado::PorLaPersona,
+            c.de_paso,
+            c.guardado,
+            c.es_copia || parece_copia(&a.nombre),
             a.huella.mtime_ms,
             a.nombre.len(),
             self.ruta(i),

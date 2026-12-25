@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use common::*;
 use organizador_core::categorias::COPIAS;
 use organizador_core::controlador::{self as ctl, Aplicacion};
-use organizador_core::duplicados::{buscar, planes, Avance, Copia, Hallazgos, Repetido};
+use organizador_core::duplicados::{
+    buscar, buscar_con, planes, Avance, Copia, Hallazgos, Repetido,
+};
 use organizador_core::historial::{self, TipoOperacion};
 use organizador_core::nucleo::{planificar, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento};
 use organizador_core::protegidos::Motivo;
@@ -367,10 +369,32 @@ fn cual_conviene_conservar() {
         }
         assert_eq!(grupos(&hallar(&[&c]), &c), [esperado], "{archivos:?}");
     };
-    // Primero el nombre original, aunque esté suelto y sea más nuevo.
+    // Primero el que la persona guardó en una carpeta suya, se llame como se llame.
     caso(
-        &[("Casa/factura (3).pdf", 2020), ("factura.pdf", 2024)],
-        &["factura.pdf", "Casa/factura (3).pdf"],
+        &[("factura.pdf", 2020), ("Casa/factura (3).pdf", 2024)],
+        &["Casa/factura (3).pdf", "factura.pdf"],
+    );
+    // Lo que ordenó el programa no vale lo mismo que lo que ordenó la persona.
+    caso(
+        &[
+            ("asado.jpg", 2019),
+            ("Imágenes/IMG_2.jpg", 2020),
+            ("Imágenes/2024/IMG_3.jpg", 2021),
+            ("2024/03-Marzo/IMG_4.jpg", 2022),
+            ("Imágenes/Cumple/asado (1).jpg", 2024),
+        ],
+        &[
+            "Imágenes/Cumple/asado (1).jpg",
+            "Imágenes/IMG_2.jpg",
+            "Imágenes/2024/IMG_3.jpg",
+            "2024/03-Marzo/IMG_4.jpg",
+            "asado.jpg",
+        ],
+    );
+    // Entre dos iguales de bien guardados, el de nombre original.
+    caso(
+        &[("Fotos - copia/a.jpg", 2020), ("Fotos/a.jpg", 2024)],
+        &["Fotos/a.jpg", "Fotos - copia/a.jpg"],
     );
     caso(
         &[
@@ -399,6 +423,36 @@ fn cual_conviene_conservar() {
     caso(
         &[("foto editada.jpg", 2024), ("foto.jpg", 2024)],
         &["foto.jpg", "foto editada.jpg"],
+    );
+}
+
+/// Descargas y el Escritorio son de paso: lo que está en otro lado está mejor guardado, salvo
+/// que ahí la persona le haya hecho una carpeta.
+#[test]
+fn lo_que_esta_en_descargas_se_aparta_primero() {
+    let env = Entorno::nuevo();
+    let base = env.tmp.path();
+    for (n, anio) in [
+        ("Downloads/DSC_1.jpg", 2018),
+        ("Downloads/Imágenes/DSC_1.jpg", 2019),
+        ("Pictures/DSC_1 (1).jpg", 2022),
+        ("Downloads/Viaje/DSC_1.jpg", 2023),
+        ("Pictures/Viaje al sur/DSC_1.jpg", 2024),
+    ] {
+        crear(&base.join(n), "igual", Some(ts(anio, 1, 1)));
+    }
+    let raices = [base.join("Downloads"), base.join("Pictures")];
+    let de_paso = [base.join("Downloads")];
+    let h = buscar_con(&raices, &de_paso, &mut |_| {}, &|| false).unwrap();
+    assert_eq!(
+        grupos(&h, base),
+        [[
+            "Pictures/Viaje al sur/DSC_1.jpg",
+            "Downloads/Viaje/DSC_1.jpg",
+            "Pictures/DSC_1 (1).jpg",
+            "Downloads/Imágenes/DSC_1.jpg",
+            "Downloads/DSC_1.jpg",
+        ]]
     );
 }
 
