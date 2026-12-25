@@ -13,6 +13,8 @@ use crate::unicode::{casefold, lower};
 pub const OTROS: &str = "Otros";
 /// Carpeta donde se apartan las copias repetidas. No es una categoría.
 pub const COPIAS: &str = "Copias para revisar";
+/// Carpeta donde se juntan, enteras, las carpetas sueltas. No es una categoría.
+pub const CARPETAS: &str = "Carpetas";
 
 /// Una carpeta de destino y lo que va en ella.
 #[derive(Debug, PartialEq, Eq)]

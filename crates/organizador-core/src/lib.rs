@@ -1,7 +1,7 @@
 //! Núcleo del organizador de archivos.
 //!
 //! - [`categorias`], [`clasificar`], [`reglas`]: a qué carpeta va cada archivo.
-//! - [`protegidos`], [`grupos`]: qué no se toca y qué tiene que quedar junto.
+//! - [`protegidos`], [`grupos`], [`lugares`]: qué no se toca y qué tiene que quedar junto.
 //! - [`nucleo`]: planificar, aplicar y deshacer (sin imprimir nada).
 //! - [`historial`]: operaciones guardadas, recuperación y búsqueda.
 //! - [`controlador`]: varias carpetas a la vez; lo que usan las interfaces.
@@ -21,6 +21,7 @@ pub mod fechas;
 pub mod fnmatch;
 pub mod grupos;
 pub mod historial;
+pub mod lugares;
 pub mod nucleo;
 pub mod protegidos;
 pub mod reglas;

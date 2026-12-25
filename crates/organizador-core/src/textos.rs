@@ -185,6 +185,26 @@ pub fn plural(n: usize, singular: &str, plural_: &str) -> String {
     format!("{} {}", miles(n), if n == 1 { singular } else { plural_ })
 }
 
+/// La forma del verbo que corresponde: `segun(1, "Se movió", "Se movieron")`.
+pub fn segun<'a>(n: usize, uno: &'a str, varios: &'a str) -> &'a str {
+    if n == 1 {
+        uno
+    } else {
+        varios
+    }
+}
+
+/// `"12 archivos"`, `"3 carpetas"` o `"12 archivos y 3 carpetas"`.
+pub fn archivos_y_carpetas(archivos: usize, carpetas: usize) -> String {
+    let a = plural(archivos, "archivo", "archivos");
+    let c = plural(carpetas, "carpeta", "carpetas");
+    match (archivos, carpetas) {
+        (_, 0) => a,
+        (0, _) => c,
+        _ => format!("{a} y {c}"),
+    }
+}
+
 /// `1210` → `"1.210"`. Como recomienda la RAE, no separa los números de cuatro cifras
 /// en los años, pero acá siempre son cantidades.
 pub fn miles(n: usize) -> String {
@@ -231,6 +251,12 @@ mod tests {
         assert_eq!(miles(1_234_567), "1.234.567");
         assert_eq!(plural(1, "archivo", "archivos"), "1 archivo");
         assert_eq!(plural(1500, "archivo", "archivos"), "1.500 archivos");
+        assert_eq!(segun(1, "Se movió", "Se movieron"), "Se movió");
+        assert_eq!(segun(0, "Se movió", "Se movieron"), "Se movieron");
+        assert_eq!(archivos_y_carpetas(0, 0), "0 archivos");
+        assert_eq!(archivos_y_carpetas(2, 0), "2 archivos");
+        assert_eq!(archivos_y_carpetas(0, 1), "1 carpeta");
+        assert_eq!(archivos_y_carpetas(1, 2), "1 archivo y 2 carpetas");
         assert_eq!(enumerar::<&str>(&[]), "");
         assert_eq!(enumerar(&["a"]), "a");
         assert_eq!(enumerar(&["a", "b"]), "a y b");
