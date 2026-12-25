@@ -48,6 +48,8 @@ pub(crate) fn pintar_cuadro(p: &Painter, rect: Rect, fondo: Color32, icono: Icon
 pub enum Tono {
     /// Salió bien.
     Bien,
+    /// Un dato o una pregunta.
+    Nota,
     /// Hay algo para mirar, pero no falló nada.
     Atencion,
     /// Falló algo. Si algo falló, el aviso es este aunque el resto haya salido bien.
@@ -91,6 +93,7 @@ impl<'a> Aviso<'a> {
         let t = Tema::de(ui);
         let (fondo, color, icono) = match self.tono {
             Tono::Bien => (t.ok_suave, t.ok, Icono::Bien),
+            Tono::Nota => (t.campo, t.suave, Icono::Info),
             Tono::Atencion => (t.amarillo_suave, t.atencion, Icono::Alerta),
             Tono::Mal => (t.mal_suave, t.mal, Icono::Mal),
         };
@@ -173,6 +176,7 @@ impl<'a> Aviso<'a> {
             lugar = lugar.invisible();
         }
         let mut hijo = ui.new_child(lugar);
+        hijo.spacing_mut().item_spacing.x = 16.0;
         acciones(&mut hijo);
         let medida = hijo.min_size();
         let hay = medida.x > 0.0;

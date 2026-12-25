@@ -200,6 +200,11 @@ impl Pestana {
         }
     }
 
+    /// La persona prefiere dejar en «Otros» lo que está en «Otros».
+    pub fn dejar_mejorables(&mut self) {
+        self.mejorables = 0;
+    }
+
     /// Si se puede tocar «Ordenar».
     pub fn se_puede_ordenar(&self) -> bool {
         self.estado == Estado::Lista

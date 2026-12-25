@@ -12,7 +12,7 @@ use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, seg
 
 use crate::formato::{leer_momento, momento, momento_corto, tamano};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
-use crate::modelo::hecho::Hecho;
+use crate::modelo::hecho::{Destino, Hecho};
 use crate::modelo::operacion::{Operacion, Que};
 use crate::modelo::pestana::{Estado, Pestana, Sugerencia, Ver};
 use crate::modelo::{Cuanto, Dialogo, Pregunta};
@@ -222,6 +222,17 @@ fn quedo(n: usize) -> String {
 
 fn estaba(n: usize) -> &'static str {
     segun(n, "estaba", "estaban")
+}
+
+/// `412 archivos`, `5 carpetas`: lo que quedó en una carpeta.
+pub fn en_destino(d: &Destino) -> String {
+    let carpetas: usize = d
+        .mezcla
+        .iter()
+        .filter(|(c, _)| *c == organizador_core::categorias::CARPETAS)
+        .map(|(_, n)| n)
+        .sum();
+    archivos_y_carpetas(d.cantidad() - carpetas, carpetas)
 }
 
 /// Antes de ordenar algo que puede dejar de funcionar: título y explicación.
@@ -697,7 +708,7 @@ pub fn regla(r: &Regla) -> (String, String) {
 mod tests {
     use super::*;
     use crate::ajustes::Preferencias;
-    use crate::modelo::hecho::{Destino, Problemas};
+    use crate::modelo::hecho::Problemas;
     use crate::vista::Vista;
     use organizador_core::categorias::categoria_de;
     use organizador_core::nucleo::{Ensayo, Huella, Modo, Movimiento, Plan, Razon};

@@ -36,6 +36,30 @@ pub fn anotar(texto: &str) {
     }
 }
 
+/// Lo que hace falta saber para ayudar a alguien: la versión, el equipo y los últimos errores.
+pub fn para_ayuda(equipo: &str) -> String {
+    let mut t = format!(
+        "Organizador de archivos {}\n{} {}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    if !equipo.is_empty() {
+        t.push_str(equipo);
+        t.push('\n');
+    }
+    let anotados = RUTA.get().and_then(|r| fs::read_to_string(r).ok());
+    if let Some(e) = anotados {
+        let lineas: Vec<&str> = e.lines().collect();
+        t.push_str("\nÚltimos errores:\n");
+        for l in &lineas[lineas.len().saturating_sub(20)..] {
+            t.push_str(l);
+            t.push('\n');
+        }
+    }
+    t
+}
+
 /// Dónde se anotan.
 pub fn ruta() -> Option<&'static Path> {
     RUTA.get().map(PathBuf::as_path)

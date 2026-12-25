@@ -189,7 +189,13 @@ impl<'a> ItemMenu<'a> {
 
     /// Una línea que separa grupos de renglones.
     pub fn separador(ui: &mut Ui) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 11.0), Sense::hover());
+        // Al medir no pide lugar: el ancho del menú lo ponen los renglones.
+        let ancho = if ui.is_sizing_pass() {
+            0.0
+        } else {
+            ui.available_width()
+        };
+        let (rect, _) = ui.allocate_exact_size(vec2(ancho, 11.0), Sense::hover());
         let linea = Tema::de(ui).linea;
         ui.painter().hline(
             rect.x_range(),

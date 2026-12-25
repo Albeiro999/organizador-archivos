@@ -594,8 +594,9 @@ impl Widget for Hilera<'_> {
         let grilla = Grilla::nueva(self.lado * 1.3125, pixel);
         let lado = (self.lado / pixel).round() * pixel;
         let grilla = Grilla { lado, ..grilla };
-        let columnas = grilla.columnas(self.ancho);
-        let renglones = fichas.len().div_ceil(columnas);
+        // Renglones parejos: que no quede uno solo con lo que sobró.
+        let renglones = fichas.len().div_ceil(grilla.columnas(self.ancho)).max(1);
+        let columnas = fichas.len().div_ceil(renglones).max(1);
         let usadas = fichas.len().min(columnas);
         let tamano = if fichas.is_empty() {
             Vec2::ZERO

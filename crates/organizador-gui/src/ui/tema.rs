@@ -331,9 +331,9 @@ fn estilo(t: &Tema, animaciones: bool) -> Style {
         dormant_background_opacity: 0.0,
         active_background_opacity: 0.0,
         interact_background_opacity: 0.0,
-        dormant_handle_opacity: 0.55,
-        active_handle_opacity: 0.75,
-        interact_handle_opacity: 1.0,
+        dormant_handle_opacity: 0.24,
+        active_handle_opacity: 0.38,
+        interact_handle_opacity: 0.62,
         foreground_color: true,
         ..ScrollStyle::thin()
     };

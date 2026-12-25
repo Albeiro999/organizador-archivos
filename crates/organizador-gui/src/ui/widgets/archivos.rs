@@ -319,6 +319,7 @@ fn recorte(imagen: Vec2, lugar: Vec2) -> Rect {
 pub struct FilaCarpeta<'a> {
     carpeta: &'a str,
     detalle: Cow<'a, str>,
+    icono: Option<Icono>,
     elegida: bool,
     aparece: f32,
 }
@@ -332,16 +333,35 @@ pub struct RespuestaCarpeta {
 
 impl<'a> FilaCarpeta<'a> {
     pub const ALTO: f32 = 50.0;
-    /// Ancho del nombre: los cuadraditos de todas las filas empiezan a la misma altura.
-    const NOMBRE: f32 = 142.0;
+    /// Con esto entran todos los nombres que pone el programa.
+    const NOMBRE: f32 = 196.0;
+    const MARGEN: f32 = 12.0;
+    const CUADRO: f32 = 30.0;
+    /// Entre el nombre y los cuadraditos.
+    const AIRE: f32 = 16.0;
+
+    /// Lugar para el nombre en una fila de este ancho. Es igual en todas, así los cuadraditos
+    /// empiezan a la misma altura. Si falta lugar, ceden primero los nombres largos.
+    fn ancho_del_nombre(fila: f32) -> f32 {
+        let queda = fila - 2.0 * Self::MARGEN - Self::CUADRO - Self::AIRE;
+        (queda - 200.0).clamp(132.0, Self::NOMBRE)
+    }
 
     pub fn nueva(carpeta: &'a str, detalle: impl Into<Cow<'a, str>>) -> Self {
         FilaCarpeta {
             carpeta,
             detalle: detalle.into(),
+            icono: None,
             elegida: false,
             aparece: 1.0,
         }
+    }
+
+    /// Para una fila que no es una carpeta de destino: lleva este ícono, en gris, y el texto
+    /// usa todo el ancho.
+    pub fn icono(mut self, icono: Icono) -> Self {
+        self.icono = Some(icono);
+        self
     }
 
     /// La que tiene sus archivos a la vista en la otra columna.
@@ -357,8 +377,8 @@ impl<'a> FilaCarpeta<'a> {
     }
 
     pub fn mostrar(self, ui: &mut Ui) -> RespuestaCarpeta {
-        const MARGEN: f32 = 12.0;
-        const CUADRO: f32 = 30.0;
+        const MARGEN: f32 = FilaCarpeta::MARGEN;
+        const CUADRO: f32 = FilaCarpeta::CUADRO;
         let t = Tema::de(ui);
         let sentido = if self.aparece > 0.5 {
             Sense::click()
@@ -367,8 +387,9 @@ impl<'a> FilaCarpeta<'a> {
         };
         let (rect, fila) = ui.allocate_exact_size(vec2(ui.available_width(), Self::ALTO), sentido);
         let x = rect.left() + MARGEN + CUADRO + 12.0;
+        let para_el_nombre = Self::ancho_del_nombre(rect.width());
         let zona = Rect::from_min_max(
-            pos2(x + Self::NOMBRE + 16.0, rect.top() + 5.0),
+            pos2(x + para_el_nombre + Self::AIRE, rect.top() + 5.0),
             pos2(rect.right() - 4.0, rect.bottom() - 5.0),
         );
         if self.aparece <= 0.0 {
@@ -393,9 +414,18 @@ impl<'a> FilaCarpeta<'a> {
                 pos2(rect.left() + MARGEN + CUADRO / 2.0, rect.center().y),
                 Vec2::splat(CUADRO),
             );
-            super::bloques::cuadro_en(&p, t, cuadro, self.carpeta);
-            let nombre = cortar_al_final(ui, self.carpeta, Letra::Fuerte, Self::NOMBRE);
-            let detalle = cortar_al_final(ui, &self.detalle, Letra::Detalle, Self::NOMBRE);
+            let ancho = match self.icono {
+                Some(icono) => {
+                    pintar_cuadro(&p, cuadro, t.tab, icono, t.suave);
+                    rect.right() - x - MARGEN
+                }
+                None => {
+                    super::bloques::cuadro_en(&p, t, cuadro, self.carpeta);
+                    para_el_nombre
+                }
+            };
+            let nombre = cortar_al_final(ui, self.carpeta, Letra::Fuerte, ancho);
+            let detalle = cortar_al_final(ui, &self.detalle, Letra::Detalle, ancho);
             let (a, b) = (
                 1.15 * Letra::Fuerte.tamano(),
                 1.15 * Letra::Detalle.tamano(),
@@ -406,7 +436,7 @@ impl<'a> FilaCarpeta<'a> {
             pintar_renglon(&p, &detalle, x, y, Letra::Detalle, t.suave);
             foco::anillo_adentro(ui, &fila, rect, 10);
             if nombre.elided {
-                let r = Rect::from_min_size(pos2(x, arriba), vec2(Self::NOMBRE, a));
+                let r = Rect::from_min_size(pos2(x, arriba), vec2(ancho, a));
                 ui.interact(r, fila.id.with("nombre"), Sense::hover())
                     .on_hover_text(self.carpeta);
             }

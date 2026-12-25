@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use organizador_core::historial;
 use organizador_gui::ajustes::{Ajustes, Ventana};
-use organizador_gui::app::App;
+use organizador_gui::app::{App, MINIMO};
 use organizador_gui::argumentos::{self, Orden};
 use organizador_gui::pedidos::Pedido;
 use organizador_gui::sistema::{Escritorio, IDENTIDAD};
@@ -21,8 +21,6 @@ use organizador_gui::{fallos, segundo_plano};
 use organizador_sistema::escritorio::instancia::{self, Instancia, Papel};
 use organizador_sistema::escritorio::pantalla;
 
-/// La ventana más chica en la que se puede trabajar cómodo.
-const MINIMO: [f32; 2] = [720.0, 480.0];
 /// La que se abre la primera vez, si entra.
 const COMODO: [f32; 2] = [1180.0, 760.0];
 /// Cuánto se espera a que termine lo que esté abierto.

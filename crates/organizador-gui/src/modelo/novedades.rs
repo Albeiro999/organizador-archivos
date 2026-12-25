@@ -23,6 +23,11 @@ pub fn pagina() -> String {
     format!("{}/releases/latest", env!("CARGO_PKG_REPOSITORY"))
 }
 
+/// La licencia del programa.
+pub fn licencia() -> String {
+    format!("{}/blob/main/LICENSE", env!("CARGO_PKG_REPOSITORY"))
+}
+
 /// Dónde contar un problema.
 pub fn ayuda() -> String {
     format!("{}/issues", env!("CARGO_PKG_REPOSITORY"))
