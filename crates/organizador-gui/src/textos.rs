@@ -1475,7 +1475,7 @@ mod tests {
             motivo: Motivo::YaEsta("Documentos"),
             es_carpeta: false,
         });
-        assert_eq!(titulos(&pestana(p)).0, "1 archivo para guardar");
+        assert_eq!(titulos(&pestana(p)).0, "1 archivo para ordenar");
     }
 
     #[test]
