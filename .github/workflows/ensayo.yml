@@ -1,0 +1,72 @@
+name: Ensayo
+on:
+  push:
+    branches: [v2-rev-instalador]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.97"
+defaults:
+  run:
+    shell: pwsh
+jobs:
+  repetir:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        run: echo "vuelta $GITHUB_RUN_ATTEMPT" > a.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: vuelta, path: a.txt }
+  bajar:
+    needs: repetir
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: vuelta, path: b }
+      - shell: bash
+        run: cat b/a.txt; echo "intento $GITHUB_RUN_ATTEMPT"; test "$GITHUB_RUN_ATTEMPT" != 1
+  armar:
+    runs-on: windows-latest
+    env:
+      ABOUT: 0.9.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: |
+          $nombre = "cargo-about-$env:ABOUT-x86_64-pc-windows-msvc"
+          $archivo = Join-Path $env:RUNNER_TEMP 'about.tar.gz'
+          Invoke-WebRequest "https://github.com/EmbarkStudios/cargo-about/releases/download/$env:ABOUT/$nombre.tar.gz" -OutFile $archivo -MaximumRetryCount 3 -RetryIntervalSec 5
+          tar -xzf $archivo -C $env:RUNNER_TEMP
+          Add-Content $env:GITHUB_PATH (Join-Path $env:RUNNER_TEMP $nombre)
+      - run: ./empaquetado/empaquetar.ps1 -Salida uno
+      - run: |
+          (Get-Content -Raw Cargo.toml).Replace('version = "2.0.0"', 'version = "2.0.1"') | Set-Content -NoNewline Cargo.toml
+          cargo update --workspace --offline
+          git diff --stat
+          ./empaquetado/empaquetar.ps1 -Salida dos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: ensayo-uno, path: uno }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: ensayo-dos, path: dos }
+  ensayar:
+    needs: armar
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: 'C:\Users\Public\b' }
+      - run: ./.github/ensayo/ensayo.ps1 *>&1 | Tee-Object C:\Users\Public\ensayo.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ensayo-sal-${{ matrix.os }}
+          path: |
+            C:\Users\Public\*.txt
+            C:\Users\Public\*.log
+            C:\Users\Public\*.png
