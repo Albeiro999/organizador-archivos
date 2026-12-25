@@ -125,7 +125,8 @@ pub fn carpeta(p: &Pestana) -> Titulo {
             }
         };
     }
-    let cuantos = if v.plan.recursivo {
+    // Sueltos son también los que ya están en la carpeta de su tipo: se cuentan los que se mueven.
+    let cuantos = if v.plan.recursivo || v.ya_estan() > 0 {
         format!(
             "{} para guardar",
             archivos_y_carpetas(de_archivos, de_carpetas)
@@ -1074,6 +1075,14 @@ mod tests {
             "Los archivos sueltos ya están en su lugar: 12 archivos ya están en la carpeta de \
              su tipo. Quedan 2 carpetas tuyas sin tocar."
         );
+        // Si además hay algo para mover, se cuenta solo eso.
+        let mut p = plan(1, 0);
+        p.omitidos.push(Omitido {
+            ruta: "/d/carta.docx".into(),
+            motivo: Motivo::YaEsta("Documentos"),
+            es_carpeta: false,
+        });
+        assert_eq!(titulos(&pestana(p)).0, "1 archivo para guardar");
     }
 
     #[test]

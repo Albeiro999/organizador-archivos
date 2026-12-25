@@ -262,6 +262,7 @@ fn en_documentos_solo_se_mueve_lo_demas() {
     let mut x = Mesa::nueva(b, 1180.0, 760.0);
     x.m().abrir(&d);
     x.quieta();
+    assert!(x.dice("1 archivo para guardar"));
     assert!(x.dice("Quedaría guardado en la carpeta PDF, dentro de Documentos."));
     assert!(x.dice("2 que ya están en Documentos"));
     x.tocar("Cómo ordenar: Por tipo");
