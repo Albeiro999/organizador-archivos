@@ -6,7 +6,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Component, Path, PathBuf, Prefix};
 
+use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 /// Texto terminado en cero, como lo pide Windows.
 pub fn ancho(texto: impl AsRef<OsStr>) -> Vec<u16> {
@@ -52,6 +54,17 @@ pub fn propio(objeto: HANDLE) -> io::Result<OwnedHandle> {
     }
     // SAFETY: no es nulo, lo acaba de crear quien llama y nadie más lo va a cerrar.
     Ok(unsafe { OwnedHandle::from_raw_handle(objeto) })
+}
+
+/// Si es Windows 11 o posterior.
+pub fn es_windows_11() -> bool {
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `version` tiene puesto su tamaño. Siempre sale bien.
+    unsafe { RtlGetVersion(&mut version) };
+    version.dwBuildNumber >= 22000
 }
 
 /// Si no es Windows de verdad: a Wine le faltan los avisos, y sin pantalla también las

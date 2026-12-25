@@ -95,7 +95,14 @@ mod interno {
             // Sin la barra final, al lado de «Fotos.exe» la carpeta «Fotos» abre el programa.
             que.push("");
         }
-        ejecutar(que.as_os_str())
+        ejecutar(que.as_os_str()).map_err(|e| {
+            // Con los programas no alcanza el nombre corto, y el error que da no dice nada.
+            if entra(&sin_prefijo(ruta)) {
+                e
+            } else {
+                demasiado_larga()
+            }
+        })
     }
 
     pub fn mostrar_en_carpeta(ruta: &Path) -> io::Result<()> {
@@ -146,8 +153,6 @@ mod interno {
     /// con sus nombres cortos (`DOCUME~1`), si el disco los guarda.
     fn corta(ruta: &Path) -> io::Result<PathBuf> {
         let comun = sin_prefijo(ruta);
-        // Con lugar para el cero y para una barra al final.
-        let entra = |p: &Path| p.as_os_str().encode_wide().count() + 2 <= MAX_PATH as usize;
         if entra(&comun) {
             return Ok(comun);
         }
@@ -162,11 +167,18 @@ mod interno {
             salida.get(..n).unwrap_or_default(),
         )));
         if n == 0 || !entra(&corta) || corta.as_os_str().is_empty() {
-            return Err(io::Error::from_raw_os_error(
-                ERROR_FILENAME_EXCED_RANGE as i32,
-            ));
+            return Err(demasiado_larga());
         }
         Ok(corta)
+    }
+
+    /// Con lugar para el cero y para una barra al final.
+    fn entra(ruta: &Path) -> bool {
+        ruta.as_os_str().encode_wide().count() + 2 <= MAX_PATH as usize
+    }
+
+    fn demasiado_larga() -> io::Error {
+        io::Error::from_raw_os_error(ERROR_FILENAME_EXCED_RANGE as i32)
     }
 
     /// COM iniciado en este hilo, como lo necesitan las extensiones del Explorador.
@@ -345,7 +357,7 @@ mod tests {
             assert!(se_abrio(&marca));
         }
 
-        /// Solo se puede si el disco guarda nombres cortos; si no, tiene que decirlo.
+        /// Windows no ejecuta programas ahí, aunque sí abre documentos: tiene que decirlo.
         #[test]
         fn las_rutas_larguisimas_abren_o_avisan() {
             let t = tempfile::tempdir().unwrap();

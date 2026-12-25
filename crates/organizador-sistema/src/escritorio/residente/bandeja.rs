@@ -24,7 +24,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::{Evento, Novedad, Renglon};
-use crate::escritorio::win::ancho;
+use crate::escritorio::win::{ancho, es_windows_11};
 use crate::escritorio::Identidad;
 
 /// Hay órdenes esperando en el canal.
@@ -375,7 +375,7 @@ impl<'a> Icono<'a> {
         let mut icono = Icono {
             ventana,
             identidad,
-            texto: recortar(identidad.nombre),
+            texto: texto_del_icono(identidad.nombre, es_windows_11()),
             renglones: Vec::new(),
             lado: 0,
             puesto: RefCell::default(),
@@ -388,7 +388,7 @@ impl<'a> Icono<'a> {
     fn cambiar(&mut self, orden: Orden) {
         match orden {
             Orden::Estado(texto) => {
-                let texto = recortar(&texto);
+                let texto = texto_del_icono(&texto, es_windows_11());
                 if texto != self.texto {
                     self.texto = texto;
                     self.revisar();
@@ -499,8 +499,10 @@ fn armar_menu(renglones: &[Renglon]) -> Menu {
     menu
 }
 
-/// Lo que entra en el texto del ícono, sin cortar una letra por la mitad.
-fn recortar(texto: &str) -> String {
+/// El texto como lo quiere Windows, sin cortar una letra por la mitad. Hasta Windows 10 un `&`
+/// suelto no se ve: hacen falta tres.
+fn texto_del_icono(texto: &str, windows_11: bool) -> String {
+    let texto = texto.replace('&', if windows_11 { "&" } else { "&&&" });
     let mut largo = 0;
     texto
         .chars()
@@ -517,9 +519,11 @@ mod tests {
 
     #[test]
     fn el_texto_entra_en_el_icono() {
-        assert_eq!(recortar("Todo ordenado"), "Todo ordenado");
-        assert_eq!(recortar(&"a".repeat(300)).len(), 127);
-        let r = recortar(&"📁".repeat(100));
+        assert_eq!(texto_del_icono("Uno & dos", true), "Uno & dos");
+        assert_eq!(texto_del_icono("Uno & dos", false), "Uno &&& dos");
+        assert_eq!(texto_del_icono(&"a".repeat(300), true).len(), 127);
+        assert_eq!(texto_del_icono(&"&".repeat(300), false).len(), 127);
+        let r = texto_del_icono(&"📁".repeat(100), true);
         assert_eq!(r.encode_utf16().count(), 126, "no corta un par a la mitad");
     }
 }
