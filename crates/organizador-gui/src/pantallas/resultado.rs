@@ -161,23 +161,6 @@ fn bloques(
         }
     };
     if let Some(h) = h {
-        for DeOtras { tono, texto, boton } in de_las_otras(m, h) {
-            aire(ui, 10.0);
-            let mut aviso = Aviso::nuevo(tono, texto.titulo);
-            if !texto.bajada.is_empty() {
-                aviso = aviso.detalle(texto.bajada);
-            }
-            aviso.mostrar(ui, |ui| {
-                let Some((dice, que)) = boton else { return };
-                let boton = Boton::nuevo(dice).chico();
-                if ui.add_enabled(m.operacion().is_none(), boton).clicked() {
-                    luego.hacer(move |m| match que {
-                        AlTocar::Deshacer(ids) => m.pedir_deshacer(ids),
-                        AlTocar::Ver(i) => m.mostrar(Some(i)),
-                    });
-                }
-            });
-        }
         for problema in h.problemas.iter().take(3) {
             aire(ui, 10.0);
             let n = problema.archivos.len();
@@ -218,6 +201,23 @@ fn bloques(
             Aviso::nuevo(Tono::Nota, texto).mostrar(ui, |ui| {
                 if ui.add(Boton::nuevo("Ver").chico()).clicked() {
                     luego.hacer(|m| m.actualizar());
+                }
+            });
+        }
+        for DeOtras { tono, texto, boton } in de_las_otras(m, h) {
+            aire(ui, 10.0);
+            let mut aviso = Aviso::nuevo(tono, texto.titulo);
+            if !texto.bajada.is_empty() {
+                aviso = aviso.detalle(texto.bajada);
+            }
+            aviso.mostrar(ui, |ui| {
+                let Some((dice, que)) = boton else { return };
+                let boton = Boton::nuevo(dice).chico();
+                if ui.add_enabled(m.operacion().is_none(), boton).clicked() {
+                    luego.hacer(move |m| match que {
+                        AlTocar::Deshacer(ids) => m.pedir_deshacer(ids),
+                        AlTocar::Ver(i) => m.mostrar(Some(i)),
+                    });
                 }
             });
         }
