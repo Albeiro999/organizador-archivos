@@ -281,8 +281,6 @@ pub fn deshacer_ids(
             continue;
         }
         let de_esta = registro.movimientos.len();
-        // Si un intento anterior de deshacerla se cortó en medio de una copia.
-        nucleo::quitar_provisorios(registro.movimientos.iter().map(|m| &m.origen));
         let r = {
             let externo = &mut *seguimiento.avance;
             let mut avance = |n: usize, _: usize| externo(hechos + n, total);

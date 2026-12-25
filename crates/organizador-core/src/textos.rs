@@ -37,7 +37,7 @@ impl ClaseFallo {
     pub fn explicacion(self) -> &'static str {
         match self {
             ClaseFallo::Abierto => "está abierto en otro programa",
-            ClaseFallo::Permiso => "el sistema no permite moverlo",
+            ClaseFallo::Permiso => "el sistema no lo permite",
             ClaseFallo::Espacio => "no hay lugar en el disco",
             ClaseFallo::NoEsta => "ya no está en su lugar",
             ClaseFallo::Cambio => "cambió después de mostrar la vista previa",
@@ -271,7 +271,7 @@ mod tests {
     fn errores_en_palabras() {
         let e = io::Error::from_raw_os_error(if cfg!(windows) { 5 } else { 13 });
         assert_eq!(clase_de(&e), ClaseFallo::Permiso);
-        assert_eq!(strerror(&e), "el sistema no permite moverlo");
+        assert_eq!(strerror(&e), "el sistema no lo permite");
         let e = io::Error::from_raw_os_error(if cfg!(windows) { 112 } else { 28 });
         assert_eq!(clase_de(&e), ClaseFallo::Espacio);
         // Un mensaje propio se respeta tal cual.

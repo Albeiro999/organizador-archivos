@@ -100,7 +100,7 @@ struct Recolector<'a> {
     /// Nombres (en minúsculas) de las carpetas que arma el programa.
     destinos: HashSet<String>,
     no_tocar: HashSet<String>,
-    /// Los ejecutables de este programa.
+    /// Los ejecutables de este programa y su carpeta de datos.
     propios: HashSet<String>,
     conocidos: &'a [Lugar],
     primer_nivel: PrimerNivel,
@@ -313,6 +313,10 @@ impl Recolector<'_> {
         entrar: bool,
         v: &Vecinos,
     ) -> Option<usize> {
+        if self.propios.contains(&norm(&ruta)) {
+            self.omitir(ruta, Motivo::EstePrograma, true);
+            return None;
+        }
         if nivel == 0 {
             let es_destino = self.destinos.contains(&casefold(nombre))
                 || (self.modo == Modo::Fecha
@@ -496,18 +500,22 @@ pub(crate) fn nombres_de_destino(opciones: &Opciones) -> HashSet<String> {
         .collect()
 }
 
-/// Los ejecutables de este programa, si está en una carpeta cualquiera (versión portátil).
+/// Lo de este programa que puede estar en una carpeta cualquiera: los ejecutables (versión
+/// portátil) y la carpeta de los datos, con el historial.
 pub(crate) fn propios() -> HashSet<String> {
-    let Ok(yo) = std::env::current_exe() else {
-        return HashSet::new();
-    };
-    let carpeta = yo.parent().unwrap_or(Path::new("")).to_path_buf();
-    ["organizador", "ordenar"]
-        .iter()
-        .map(|n| carpeta.join(format!("{n}{}", std::env::consts::EXE_SUFFIX)))
-        .chain([yo])
-        .map(|p| norm(&super::validar::sin_prefijo_verbatim(p)))
-        .collect()
+    let datos = super::Lugares::de_este_equipo().datos;
+    let mut v: HashSet<String> = datos.iter().map(|d| norm(Path::new(d))).collect();
+    if let Ok(yo) = std::env::current_exe() {
+        let carpeta = yo.parent().unwrap_or(Path::new("")).to_path_buf();
+        v.extend(
+            ["organizador", "ordenar"]
+                .iter()
+                .map(|n| carpeta.join(format!("{n}{}", std::env::consts::EXE_SUFFIX)))
+                .chain([yo])
+                .map(|p| norm(&super::validar::sin_prefijo_verbatim(p))),
+        );
+    }
+    v
 }
 
 /// Calcula (sin tocar nada) los movimientos necesarios para ordenar `carpeta`.

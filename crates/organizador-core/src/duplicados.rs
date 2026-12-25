@@ -19,8 +19,8 @@ use crate::error::{Error, Resultado};
 use crate::grupos::{Grupo, Miembro};
 use crate::nucleo::{
     a_texto, es_anio, es_mes, largo, nombres_de_destino, norm, propios, raiz_disponible,
-    sigue_igual, validar_carpeta, Huella, Lugares, Modo, Movimiento, Ocupados, Omitido, Opciones,
-    Plan, Razon, LARGO_MAXIMO,
+    sigue_igual, validar_carpeta, Huella, Modo, Movimiento, Ocupados, Omitido, Opciones, Plan,
+    Razon, LARGO_MAXIMO,
 };
 use crate::protegidos::{self, Motivo, Vecinos};
 use crate::reglas::sin_tildes;
@@ -118,9 +118,6 @@ pub fn buscar(
         bloque: vec![0; BLOQUE],
         hallazgos: Hallazgos::default(),
     };
-    if let Some(datos) = Lugares::de_este_equipo().datos {
-        b.propios.insert(norm(Path::new(&datos)));
-    }
     b.elegir_raices(raices)?;
     for n in 0..b.raices.len() {
         b.recorrer(n)?;

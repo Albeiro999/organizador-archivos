@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 
 use super::aplicar::{crear_dirs, quitar_vacias};
+use super::mover::quitar_provisorios;
 use super::nombres::siguiente_libre;
 use super::{
     a_texto, lexists, mover_archivo, strerror, Fallo, Huella, Movido, Reversion, Saltado,
@@ -83,6 +84,8 @@ pub fn deshacer_con(
     if let Some(r) = raiz.filter(|r| !raiz_disponible(r)) {
         return Err(Error::NoDisponible(a_texto(r)));
     }
+    // Por si un intento anterior se cortó en medio de una copia.
+    quitar_provisorios(registro.movimientos.iter().map(|m| &m.origen));
     let mut res = Reversion::default();
     // Recrear subcarpetas que se habían eliminado (la más alta primero).
     let mut borradas: Vec<&String> = registro.carpetas_borradas.iter().collect();

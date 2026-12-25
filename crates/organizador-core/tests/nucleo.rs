@@ -1026,3 +1026,29 @@ fn registro_trae_los_campos_del_original() {
     assert_eq!(reg.fecha.len(), 19);
     assert_eq!(&reg.fecha[10..11], "T");
 }
+
+/// Con `ORGANIZADOR_HOME` los datos pueden quedar dentro de lo que se ordena: llevarse el
+/// historial a otro lado sería perder el deshacer.
+#[test]
+fn el_historial_no_se_ordena() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    std::env::set_var("ORGANIZADOR_HOME", c.join("cosas/datos"));
+    mk(&c.join("a.jpg"));
+    aplicar(
+        &planificar(&c, Modo::Tipo, &Opciones::default()).unwrap(),
+        true,
+    )
+    .unwrap();
+    mk(&c.join("cosas/b.pdf"));
+    for (recursivo, juntar_carpetas) in [(true, false), (false, true)] {
+        let o = Opciones {
+            recursivo,
+            juntar_carpetas,
+            ..Opciones::default()
+        };
+        let p = planificar(&c, Modo::Tipo, &o).unwrap();
+        let movidos: Vec<String> = p.iter().map(|m| nombre(&m.origen)).collect();
+        assert_eq!(movidos, if recursivo { vec!["b.pdf"] } else { vec![] });
+    }
+}
