@@ -480,6 +480,11 @@ fn buscar_adonde_fue_un_archivo() {
     // El que cambió de nombre se encuentra con el que tenía antes y con el nuevo.
     assert_eq!(i.buscar("foto (1)", 9).0[0].nombre, "foto (1).jpg");
     assert_eq!(i.buscar("  ", 9).1, 0);
+    // Todos los de una operación, y nada de las demás.
+    let id = r.id.as_deref().unwrap();
+    assert_eq!(i.de(id).count(), 4);
+    assert!(i.de(id).all(|e| e.origen.parent() == Some(c.as_path())));
+    assert_eq!(i.de("otra").count(), 0);
     // Lo que se deshizo ya no está ahí.
     let mut r = historial::cargar(r.id.as_deref().unwrap()).unwrap();
     let d = deshacer(&r);

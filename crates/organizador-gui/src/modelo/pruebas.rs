@@ -510,6 +510,50 @@ fn buscar_un_archivo_y_devolver_solo_ese() {
 }
 
 #[test]
+fn ver_lo_que_movio_una_operacion_y_devolver_de_a_uno() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("Descargas", &["b.pdf", "A.pdf", "foto.jpg"]);
+    let otra = b.carpeta("Escritorio", &["c.pdf"]);
+    b.arrancar();
+    for c in [&otra, &d] {
+        b.abrir(c);
+        b.m().ordenar(false);
+        b.quieto();
+    }
+    b.m().ir_a(Seccion::Historial);
+    b.quieto();
+    let id = b.m().historial().filas.as_ref().unwrap()[0].id.clone();
+    b.m().ver_operacion(&id);
+    let nombres = |m: &Modelo| -> Option<Vec<String>> {
+        let v = m.historial().viendo.as_ref()?.archivos.as_ref()?;
+        Some(v.iter().map(|x| x.archivo.nombre.clone()).collect())
+    };
+    // Los de esa operación y no los de la otra, por carpeta y por nombre.
+    b.hasta("ver los archivos", |m| nombres(m).is_some());
+    assert_eq!(nombres(b.m()).unwrap(), ["foto.jpg", "A.pdf", "b.pdf"]);
+    let devolver = |b: &mut Banco| {
+        let v = b.m().historial().viendo.as_ref().unwrap();
+        let a = v.archivos.as_ref().unwrap()[0].archivo.clone();
+        b.m().devolver(a, false);
+        b.quieto();
+    };
+    devolver(&mut b);
+    assert!(hay(&d, "foto.jpg") && hay(&d, "PDF/A.pdf"));
+    b.hasta("que se vaya de la lista", |m| {
+        nombres(m).is_some_and(|n| n == ["A.pdf", "b.pdf"])
+    });
+    // Cuando volvieron todos no queda nada que ver.
+    devolver(&mut b);
+    b.hasta("que quede uno", |m| {
+        nombres(m).is_some_and(|n| n == ["b.pdf"])
+    });
+    devolver(&mut b);
+    b.hasta("volver a la lista", |m| m.historial().viendo.is_none());
+    assert!(hay(&d, "A.pdf") && hay(&d, "b.pdf") && !hay(&d, "PDF"));
+    assert!(hay(&otra, "PDF/c.pdf"));
+}
+
+#[test]
 fn un_programa_no_se_desarma_sin_preguntar() {
     let mut b = Banco::nuevo();
     let d = b.carpeta(

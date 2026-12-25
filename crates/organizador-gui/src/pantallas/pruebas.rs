@@ -241,6 +241,25 @@ fn todo_se_puede_hacer_con_el_teclado() {
     assert_eq!(x.m().ajustes().letra, Letra::Normal);
 }
 
+/// Se entra apretando lo que dice cuántos archivos fueron, y se sale volviendo.
+#[test]
+fn ver_que_archivos_movio_una_operacion() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("Descargas", &["contrato.pdf", "foto.jpg"]);
+    let mut x = Mesa::nueva(b, 1000.0, 700.0);
+    x.m().abrir(&d);
+    x.quieta();
+    x.m().ordenar(false);
+    x.quieta();
+    x.tocar("Historial");
+    x.tocar("2 archivos de Descargas");
+    x.esperar("contrato.pdf");
+    assert!(x.dice("foto.jpg") && x.dice("Volver al historial"));
+    x.tocar("Volver al historial");
+    x.esperar("¿Buscás algo que se movió?");
+    assert!(!x.dice("contrato.pdf"));
+}
+
 #[test]
 fn preguntar_antes_no_se_contesta_sin_querer() {
     let mut b = Banco::nuevo();
@@ -609,6 +628,13 @@ fn recorrer(x: &mut Mesa, d: &Path, mut ver: impl FnMut(&mut Mesa, &str)) {
     ver(x, "las copias");
     x.m().ir_a(Seccion::Historial);
     ver(x, "el historial");
+    let id = x.m().historial().filas.as_ref().unwrap()[0].id.clone();
+    x.m().ver_operacion(&id);
+    x.hasta("ver qué movió", |x| {
+        let v = x.m().historial().viendo.as_ref();
+        v.is_some_and(|v| v.archivos.is_some())
+    });
+    ver(x, "los archivos de una operación");
     x.m().ir_a(Seccion::Ajustes);
     ver(x, "los ajustes");
 }

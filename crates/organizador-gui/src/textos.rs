@@ -13,6 +13,7 @@ use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, seg
 use crate::formato::{leer_momento, momento, momento_corto, tamano};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
 use crate::modelo::hecho::{Destino, Hecho};
+use crate::modelo::historial::Hallado;
 use crate::modelo::operacion::{Operacion, Que};
 use crate::modelo::pestana::{Estado, Pestana, Sugerencia, Ver};
 use crate::modelo::{Cuanto, Dialogo, Pregunta};
@@ -535,6 +536,24 @@ pub fn fila(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Fila {
         que,
         nota,
         se_puede_deshacer: r.quedan > 0,
+    }
+}
+
+/// La cabecera de los archivos de una operación.
+pub fn detalle(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Titulo {
+    let f = fila(r, nombre, ahora);
+    let nota = if f.nota.is_empty() { "" } else { ". " };
+    titulo(f.que, format!("{}{nota}{}", f.cuando, f.nota))
+}
+
+/// Dónde quedó un archivo que se movió a `carpeta`. Con `ahora`, dice también desde cuándo.
+pub fn donde_quedo(x: &Hallado, carpeta: &str, ahora: Option<NaiveDateTime>) -> String {
+    if !x.esta {
+        return format!("Se guardó en {carpeta}, pero ya no está ahí");
+    }
+    match ahora.zip(leer_momento(&x.archivo.fecha)) {
+        Some((ahora, f)) => format!("Está en {carpeta} desde {}", momento(f, ahora)),
+        None => format!("Está en {carpeta}"),
     }
 }
 

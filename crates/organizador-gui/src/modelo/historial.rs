@@ -21,6 +21,24 @@ pub struct Hallado {
     pub esta: bool,
 }
 
+impl Hallado {
+    pub(super) fn de(e: &Encontrado) -> Hallado {
+        Hallado {
+            esta: e.sigue_ahi(),
+            archivo: e.clone(),
+        }
+    }
+}
+
+/// Los archivos de una operación, que se están mirando.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Viendo {
+    /// Cuál.
+    pub id: String,
+    /// Los que movió y no volvieron, por carpeta. `None`: se están buscando.
+    pub archivos: Option<Vec<Hallado>>,
+}
+
 /// La pantalla de historial.
 #[derive(Debug, Default)]
 pub struct Historial {
@@ -34,6 +52,8 @@ pub struct Historial {
     pub hallados: Option<Vec<Hallado>>,
     /// Cuántos coinciden en total (puede haber más que los que se muestran).
     pub coinciden: usize,
+    /// Si se abrió una operación para ver qué archivos movió.
+    pub viendo: Option<Viendo>,
     busqueda: String,
     pub(super) indice: Option<Arc<Indice>>,
     /// Cuándo buscar: se espera a que la persona termine de escribir.
@@ -63,6 +83,12 @@ impl Historial {
         self.error = None;
         // El índice viejo ya no dice la verdad.
         self.indice = None;
+        // Si volvieron todos los que se estaban mirando, no queda nada que mostrar.
+        let queda = |v: &Viendo| {
+            let mut filas = self.filas.iter().flat_map(|f| f.iter());
+            filas.any(|r| r.id == v.id && r.quedan > 0)
+        };
+        self.viendo = self.viendo.take().filter(queda);
     }
 
     /// Lo que hizo solo el modo automático en los últimos `dias`.

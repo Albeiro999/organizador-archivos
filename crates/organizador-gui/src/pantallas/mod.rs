@@ -6,6 +6,7 @@ mod aparte;
 mod automatico;
 mod carteles;
 mod copias;
+mod detalle;
 mod historial;
 mod inicio;
 mod lugar;

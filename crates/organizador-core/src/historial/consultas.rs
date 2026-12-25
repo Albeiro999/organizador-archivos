@@ -297,6 +297,14 @@ impl Indice {
         self.archivos.is_empty()
     }
 
+    /// Los que movió una operación y siguen donde ella los dejó, si nadie los tocó.
+    pub fn de<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Encontrado> {
+        self.archivos
+            .iter()
+            .map(|(_, e)| e)
+            .filter(move |e| e.id == id)
+    }
+
     /// Archivos cuyo nombre contiene todas las palabras de `texto`, los más nuevos
     /// primero, hasta `limite`. También devuelve cuántos coinciden en total.
     pub fn buscar(&self, texto: &str, limite: usize) -> (Vec<&Encontrado>, usize) {

@@ -10,6 +10,7 @@ use egui::{
 use std::sync::Arc;
 
 use super::base::{apretable, pintar_renglon, renglon, reservar, toque, BLANCO};
+use super::texto::cortar_al_final;
 use crate::ui::dibujo::{cuadradito, Cuadradito};
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::{self, Icono};
@@ -338,6 +339,7 @@ pub struct Enlace<'a> {
     texto: Cow<'a, str>,
     letra: Letra,
     suave: bool,
+    una_linea: bool,
 }
 
 impl<'a> Enlace<'a> {
@@ -346,7 +348,14 @@ impl<'a> Enlace<'a> {
             texto: texto.into(),
             letra: Letra::Fuerte,
             suave: false,
+            una_linea: false,
         }
+    }
+
+    /// Si no entra en lo que queda del renglón, se corta con puntos suspensivos.
+    pub fn una_linea(mut self) -> Self {
+        self.una_linea = true;
+        self
     }
 
     /// Menos importante: en letra común y color secundario.
@@ -364,7 +373,11 @@ impl<'a> Enlace<'a> {
 
 impl Widget for Enlace<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let galley = renglon(ui, &self.texto, self.letra);
+        let galley = if self.una_linea {
+            cortar_al_final(ui, &self.texto, self.letra, ui.available_width())
+        } else {
+            renglon(ui, &self.texto, self.letra)
+        };
         // Ocupa un renglón, pero se puede apretar en una zona más alta.
         let (rect, r) = reservar(ui, galley.size(), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), &*self.texto));

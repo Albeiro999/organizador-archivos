@@ -44,7 +44,7 @@ use automatico::Automatico;
 use carteles::{Accion, Cartel, Tono};
 use copias::{Copias, Donde, Etapa};
 use hecho::{Hecho, Vuelta};
-use historial::{Hallado, Historial};
+use historial::{Hallado, Historial, Viendo};
 use operacion::{Operacion, Que};
 use pestana::{Estado, Pestana};
 
@@ -418,7 +418,10 @@ impl Modelo {
         match s {
             Seccion::Ordenar => self.contar_conocidas(),
             Seccion::Automatico => self.leer_automatico(),
-            Seccion::Historial => self.leer_historial(),
+            Seccion::Historial => {
+                self.historial.viendo = None;
+                self.leer_historial();
+            }
             Seccion::Copias => {
                 if matches!(self.copias.etapa, Etapa::Elegir) {
                     self.copias.donde = self.donde_buscar();
@@ -1162,10 +1165,52 @@ impl Modelo {
             }
             if std::mem::take(&mut m.historial.otra_vez) {
                 m.leer_historial();
-            } else if !m.historial.busqueda().trim().is_empty() {
-                m.buscar_ya();
+            } else {
+                if !m.historial.busqueda().trim().is_empty() {
+                    m.buscar_ya();
+                }
+                m.mirar_operacion();
             }
         });
+    }
+
+    /// Abre una operación para ver qué archivos movió.
+    pub fn ver_operacion(&mut self, id: &str) {
+        self.historial.viendo = Some(Viendo {
+            id: id.to_string(),
+            archivos: None,
+        });
+        self.mirar_operacion();
+    }
+
+    /// Vuelve a la lista de operaciones.
+    pub fn dejar_de_ver(&mut self) {
+        self.historial.viendo = None;
+    }
+
+    fn mirar_operacion(&mut self) {
+        let Some(id) = self.historial.viendo.as_ref().map(|v| v.id.clone()) else {
+            return;
+        };
+        let indice = self.historial.indice.clone();
+        self.lanzar(
+            "ver",
+            move || {
+                let indice = indice.unwrap_or_else(|| Arc::new(Indice::leer().unwrap_or_default()));
+                let mut v: Vec<Hallado> = indice.de(&id).map(Hallado::de).collect();
+                v.sort_by_cached_key(|x| {
+                    let carpeta = x.archivo.ruta.parent().map(Path::to_path_buf);
+                    (carpeta, x.archivo.nombre.to_lowercase())
+                });
+                (id, v)
+            },
+            |m, r| {
+                let (id, v) = r.unwrap_or_default();
+                if let Some(d) = m.historial.viendo.as_mut().filter(|d| d.id == id) {
+                    d.archivos = Some(v);
+                }
+            },
+        );
     }
 
     /// Busca dónde quedó un archivo.
@@ -1189,13 +1234,7 @@ impl Modelo {
                     None => Arc::new(Indice::leer().unwrap_or_default()),
                 };
                 let (v, total) = i.buscar(&texto, historial::LIMITE);
-                let v: Vec<Hallado> = v
-                    .into_iter()
-                    .map(|e| Hallado {
-                        esta: e.sigue_ahi(),
-                        archivo: e.clone(),
-                    })
-                    .collect();
+                let v: Vec<Hallado> = v.into_iter().map(Hallado::de).collect();
                 (i, v, total)
             },
             move |m, r| {

@@ -1,5 +1,6 @@
 //! Todo lo que se ordenó: buscar dónde quedó algo y volver atrás.
 
+use chrono::NaiveDateTime;
 use eframe::egui::{Align, Frame, Layout, Margin, Rect, ScrollArea, Ui, Vec2};
 use organizador_core::categorias::CARPETAS;
 use organizador_core::historial::Resumen;
@@ -7,13 +8,12 @@ use organizador_core::textos::{miles, plural};
 
 use super::lugar::{chica, columna, dos_renglones, en, extremos, fuerte, linea, marco, margen};
 use super::{Luego, Pantallas};
-use crate::formato::{leer_momento, momento};
 use crate::modelo::historial::{Hallado, LIMITE};
 use crate::modelo::{Dialogo, Modelo};
 use crate::textos;
 use crate::ui::{
-    cuadro, menu, Aviso, Boton, BotonIcono, Buscador, Hilera, Icono, ItemMenu, Letra, Nombre, Tema,
-    Texto, Tono,
+    cuadro, menu, Aviso, Boton, BotonIcono, Buscador, Enlace, Hilera, Icono, ItemMenu, Letra,
+    Nombre, Tema, Texto, Tono,
 };
 
 /// Alto de una operación, con su línea.
@@ -24,6 +24,9 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
     let hoja = marco(ui, ventana, false, false).hoja;
     let zona = margen(hoja).with_min_y(hoja.top() + 30.0);
     let h = m.historial();
+    if let Some(d) = &h.viendo {
+        return super::detalle::mostrar(ui, v, m, d, hoja, luego);
+    }
     let filas: &[Resumen] = h.filas.as_deref().map_or(&[], |f| f);
     en(ui, zona, super::lugar::abajo(), |ui| {
         ui.shrink_clip_rect(hoja);
@@ -106,7 +109,7 @@ fn hallados(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
                             linea(ui);
                         }
                         ui.add_space(12.0);
-                        ui.push_id(i, |ui| un_hallado(ui, m, v, x, luego));
+                        ui.push_id(i, |ui| un_archivo(ui, m, x, Some(v.ahora), luego));
                         ui.add_space(12.0);
                     }
                 });
@@ -114,7 +117,15 @@ fn hallados(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
         });
 }
 
-fn un_hallado(ui: &mut Ui, m: &Modelo, v: &Pantallas, x: &Hallado, luego: &Luego) {
+/// Un archivo que se movió y lo que se puede hacer con él. Con `ahora`, dice desde cuándo
+/// está donde está.
+pub(super) fn un_archivo(
+    ui: &mut Ui,
+    m: &Modelo,
+    x: &Hallado,
+    ahora: Option<NaiveDateTime>,
+    luego: &Luego,
+) {
     let a = &x.archivo;
     extremos(
         ui,
@@ -125,14 +136,8 @@ fn un_hallado(ui: &mut Ui, m: &Modelo, v: &Pantallas, x: &Hallado, luego: &Luego
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 ui.add(Nombre::nuevo(&a.nombre).letra(Letra::Fuerte));
-                let carpeta = a.ruta.parent().map(|p| m.ruta_legible(p));
-                let desde = leer_momento(&a.fecha).map(|f| momento(f, v.ahora));
-                let donde = match (x.esta, carpeta, desde) {
-                    (true, Some(c), Some(d)) => format!("Está en {c} desde {d}"),
-                    (true, Some(c), None) => format!("Está en {c}"),
-                    (_, Some(c), _) => format!("Se guardó en {c}, pero ya no está ahí"),
-                    _ => String::new(),
-                };
+                let carpeta = m.ruta_legible(a.ruta.parent().unwrap_or(&a.ruta));
+                let donde = textos::donde_quedo(x, &carpeta, ahora);
                 ui.add(chica(donde).una_linea());
             });
         },
@@ -207,8 +212,12 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
     let raiz = std::path::PathBuf::from(&r.raiz);
     let t = textos::fila(r, &m.nombre(&raiz), v.ahora);
     let ocupada = m.operacion().is_some();
+    let ver = |luego: &Luego| {
+        let id = r.id.clone();
+        luego.hacer(move |m| m.ver_operacion(&id));
+    };
     // De a poco, lo menos importante deja lugar.
-    let (con_hilera, con_nota) = (ancho > 760.0, ancho > 620.0);
+    let (con_hilera, con_nota) = (ancho > 860.0, ancho > 620.0);
     extremos(
         ui,
         FILA - 1.0,
@@ -216,15 +225,20 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
             columna(ui, 146.0, |ui| {
                 ui.add(Texto::nuevo(t.cuando.as_str()).suave());
             });
-            if con_nota || t.nota.is_empty() {
-                ui.add(fuerte(t.que.as_str()).una_linea());
-            } else {
-                dos_renglones(ui, fuerte(t.que.as_str()), chica(t.nota.as_str()));
+            let nota = if con_nota { "" } else { &t.nota };
+            if que_fue(ui, &t.que, nota, t.se_puede_deshacer) {
+                ver(luego);
             }
         },
         |ui| {
             let mas = ui.add(BotonIcono::nuevo(Icono::Opciones, "Más opciones").suave());
             menu(&mas, |ui| {
+                if t.se_puede_deshacer {
+                    let archivos = ItemMenu::nuevo("Ver los archivos").icono(Icono::Buscar);
+                    if ui.add(archivos).clicked() {
+                        ver(luego);
+                    }
+                }
                 let abrir = ItemMenu::nuevo("Abrir la carpeta").icono(Icono::Abrir);
                 if ui.add(abrir).clicked() {
                     let raiz = raiz.clone();
@@ -261,6 +275,37 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
         },
     );
     linea(ui);
+}
+
+/// Lo que se ordenó y, si hace falta, algo más debajo. Con `abrir`, se puede apretar para ver
+/// los archivos; devuelve si se apretó.
+fn que_fue(ui: &mut Ui, que: &str, nota: &str, abrir: bool) -> bool {
+    let enlace = Enlace::nuevo(que).una_linea();
+    match (abrir, nota.is_empty()) {
+        (false, true) => ui.add(fuerte(que).una_linea()).clicked(),
+        (false, false) => {
+            dos_renglones(ui, fuerte(que), chica(nota));
+            false
+        }
+        (true, true) => ui.add(enlace).clicked(),
+        (true, false) => {
+            // La zona que se aprieta es más alta que el renglón: la nota va más separada.
+            const ENTRE: f32 = 5.0;
+            let alto: f32 = [Letra::Fuerte, Letra::Chica]
+                .map(|l| l.renglon().unwrap_or(19.0))
+                .iter()
+                .sum();
+            let tamano = eframe::egui::vec2(ui.available_width(), alto + ENTRE);
+            let dentro = ui.allocate_ui_with_layout(tamano, super::lugar::abajo(), |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                let apretado = ui.add(enlace).clicked();
+                ui.add_space(ENTRE);
+                ui.add(chica(nota).una_linea());
+                apretado
+            });
+            dentro.inner
+        }
+    }
 }
 
 /// De qué eran los archivos de una operación, para sus cuadraditos.
