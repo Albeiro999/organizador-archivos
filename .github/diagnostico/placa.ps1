@@ -4,7 +4,7 @@ New-Item -ItemType Directory -Force C:\diag\sal, C:\diag\Programa | Out-Null
 Copy-Item bin\organizador.exe C:\diag\Programa\; Copy-Item bin\perder.exe C:\diag\Programa\
 $n = 0
 Preparar-Equipo; "medida $([W]::Medir(1920, 1080))"
-foreach ($q in (@('ordenando') * 9)) {
+foreach ($q in (@('ordenando') * 5)) {
   $n++; Seccion "vez $n, $q"; $env:ORGANIZADOR_HOME = "C:\diag\home$n"
   $d = "C:\diag\cosas$n"; New-Item -ItemType Directory -Force $d | Out-Null; foreach ($k in 1..4000) { [IO.File]::WriteAllText("$d\cosa $k.pdf", "$k") }
   $v = Start-Process C:\diag\Programa\perder.exe -ArgumentList "`"$d`"" -PassThru -RedirectStandardError "C:\diag\sal\perder$n.txt"; $null = $v.Handle; $h = Esperar-Ventana; $t = Get-Date
