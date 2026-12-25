@@ -156,6 +156,8 @@ pub fn dependientes(id: &str) -> Resultado<Vec<String>> {
 #[derive(Default)]
 struct Dejados {
     archivos: HashSet<PathBuf>,
+    /// De dónde salieron.
+    lugares: HashSet<PathBuf>,
     /// Carpetas que se movieron enteras.
     carpetas: Vec<PathBuf>,
 }
@@ -168,16 +170,22 @@ impl Dejados {
                 self.carpetas.push(destino.clone());
             }
             self.archivos.insert(destino);
+            self.lugares.insert(PathBuf::from(casefold(&m.origen)));
         }
     }
 
     /// Si `m` volvió a mover algo de lo que hay acá: eso mismo, algo de adentro de una de
-    /// estas carpetas o una carpeta que contiene algo de esto.
+    /// estas carpetas o una carpeta que contiene algo de esto o que lo contenía antes.
     fn toca(&self, m: &Movido) -> bool {
         let origen = PathBuf::from(casefold(&m.origen));
         self.archivos.contains(&origen)
             || self.carpetas.iter().any(|c| origen.starts_with(c))
-            || (m.carpeta && self.archivos.iter().any(|a| a.starts_with(&origen)))
+            || (m.carpeta
+                && self
+                    .archivos
+                    .iter()
+                    .chain(&self.lugares)
+                    .any(|a| a.starts_with(&origen)))
     }
 }
 
@@ -232,6 +240,8 @@ pub fn deshacer_ids(
     seguimiento: &mut Seguimiento,
 ) -> Resultado<Devolucion> {
     let bloqueo = Bloqueo::tomar(&historial::directorio_base()?, ESPERA_BLOQUEO)?;
+    // Una que se cortó pudo haber vuelto a mover archivos de estas.
+    historial::recuperar_con(&bloqueo)?;
     let mut res = Devolucion::default();
     let mut registros: Vec<Registro> = Vec::new();
     let mut unicos: Vec<&String> = ids.iter().collect();
@@ -265,6 +275,8 @@ pub fn deshacer_ids(
             continue;
         }
         let de_esta = registro.movimientos.len();
+        // Si un intento anterior de deshacerla se cortó en medio de una copia.
+        nucleo::quitar_provisorios(registro.movimientos.iter().map(|m| &m.origen));
         let r = {
             let externo = &mut *seguimiento.avance;
             let mut avance = |n: usize, _: usize| externo(hechos + n, total);

@@ -1,5 +1,6 @@
 //! Cambiar un archivo de lugar sin pisar nada y sin dejar copias a medias.
 
+use std::collections::HashSet;
 use std::fs::{self, File, FileTimes, OpenOptions};
 use std::io;
 use std::path::Path;
@@ -10,13 +11,23 @@ use super::{lexists, Huella};
 use crate::disco::{sincronizar_carpeta, sufijo_aleatorio};
 use crate::textos::{ClaseFallo, Problema};
 
+/// Cómo empieza el nombre de una copia que todavía no terminó.
+const PROVISORIO: &str = ".organizador-";
+
 /// Mueve un archivo regular. Falla con `AlreadyExists` si ya hay algo en `destino`.
 ///
 /// Solo copia si el destino está en otro disco. Cualquier otro problema (el archivo está
 /// abierto en otro programa, no hay permiso) se informa y no deja nada nuevo en el disco.
 pub fn mover_archivo(origen: &Path, destino: &Path) -> io::Result<()> {
     match mover_sin_pisar(origen, destino) {
-        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => copiar_y_borrar(origen, destino),
+        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+            if fs::symlink_metadata(origen)?.is_dir() {
+                return Err(io::Error::other(
+                    "es una carpeta y el destino está en otro disco: hay que moverla a mano",
+                ));
+            }
+            copiar_y_borrar(origen, destino)
+        }
         r => r,
     }
 }
@@ -29,7 +40,7 @@ fn copiar_y_borrar(origen: &Path, destino: &Path) -> io::Result<()> {
     }
     let (origen, destino) = (&ruta_extendida(origen), &ruta_extendida(destino));
     // Corto y fijo: agregar algo a un nombre largo podría pasar el límite del disco.
-    let temporal = &destino.with_file_name(format!(".organizador-{}.tmp", sufijo_aleatorio()));
+    let temporal = &destino.with_file_name(format!("{PROVISORIO}{}.tmp", sufijo_aleatorio()));
     if let Err(e) = copiar(origen, temporal).and_then(|()| mover_sin_pisar(temporal, destino)) {
         quitar(temporal);
         return Err(e);
@@ -99,6 +110,28 @@ fn quitar(ruta: &Path) {
     if fs::remove_file(ruta).is_err() && lexists(ruta) {
         let _ = permitir_escribir(ruta);
         let _ = fs::remove_file(ruta);
+    }
+}
+
+/// Borra las copias sin terminar que un corte haya dejado en las carpetas de `rutas`: el
+/// original no se quita hasta que la copia está entera. Hay que tener tomado el bloqueo de las
+/// operaciones, para no borrar una que se esté haciendo.
+pub(crate) fn quitar_provisorios<'a>(rutas: impl Iterator<Item = &'a String>) {
+    let carpetas: HashSet<&Path> = rutas.filter_map(|r| Path::new(r).parent()).collect();
+    for e in carpetas
+        .into_iter()
+        .filter_map(|c| fs::read_dir(c).ok())
+        .flatten()
+        .flatten()
+    {
+        let nombre = e.file_name();
+        let es = nombre
+            .to_str()
+            .and_then(|n| n.strip_prefix(PROVISORIO)?.strip_suffix(".tmp"))
+            .is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_hexdigit()));
+        if es {
+            quitar(&e.path());
+        }
     }
 }
 

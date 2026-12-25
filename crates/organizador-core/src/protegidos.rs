@@ -84,7 +84,7 @@ impl Motivo {
             Motivo::Personal => ("carpeta personal", "carpetas personales"),
             Motivo::Excluido => ("que pediste no mover", "que pediste no mover"),
             Motivo::Regla => ("por una regla tuya", "por reglas tuyas"),
-            Motivo::EstePrograma => ("es este programa", "son de este programa"),
+            Motivo::EstePrograma => ("de este programa", "de este programa"),
             Motivo::NombreOcupado => ("con el nombre ocupado", "con el nombre ocupado"),
             Motivo::NombreRaro => ("con un nombre ilegible", "con nombres ilegibles"),
             Motivo::NombreLargo => (

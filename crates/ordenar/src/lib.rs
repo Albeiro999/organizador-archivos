@@ -334,6 +334,9 @@ fn cmd_ordenar(args: &[String], es: &mut Es) -> i32 {
         excluir: p.valores.get("excluir").cloned().unwrap_or_default(),
         ..Opciones::default()
     };
+    if aplicar {
+        recuperar(es);
+    }
     let mut codigo = 0;
     let mut hubo_fallos = false;
     let mut vistas: Vec<String> = Vec::new();

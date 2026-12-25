@@ -28,6 +28,7 @@ pub use aplicar::{aplicar, aplicar_con, ejecutar, Ejecucion};
 pub use deshacer::{
     deshacer, deshacer_con, ensayar_deshacer, raiz_disponible, Ensayo, OpcionesDeshacer,
 };
+pub(crate) use mover::quitar_provisorios;
 pub use mover::{mover_archivo, son_iguales};
 pub(crate) use nombres::Ocupados;
 pub(crate) use planificar::{es_anio, es_mes, largo, nombres_de_destino, propios, LARGO_MAXIMO};

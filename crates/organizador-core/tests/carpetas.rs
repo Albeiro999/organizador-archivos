@@ -238,6 +238,28 @@ fn lo_que_se_ordeno_dentro_de_una_carpeta_guardada_se_deshace_antes() {
     assert_eq!(archivos(&c), ["Viaje/foto.jpg", "Viaje/nota.txt"]);
 }
 
+/// Si se deshiciera primero la otra, la carpeta se volvería a crear y la guardada ya no podría
+/// volver a su lugar.
+#[test]
+fn una_carpeta_guardada_vuelve_antes_que_lo_que_habia_salido_de_ella() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("Viaje/foto.jpg"));
+    mk(&c.join("Viaje/.nota"));
+    let o = Opciones {
+        recursivo: true,
+        ..Opciones::default()
+    };
+    let uno = aplicar(&plan(&c, &o), true).unwrap();
+    let dos = aplicar(&plan(&c, &juntando()), true).unwrap();
+    assert_eq!(archivos(&c), ["Carpetas/Viaje/.nota", "Imágenes/foto.jpg"]);
+    assert_eq!(ctl::dependientes(&id(&uno)).unwrap(), [id(&dos)]);
+    assert!(!deshacer(&[id(&uno)]).completa());
+    assert!(deshacer(&[id(&dos)]).completa());
+    assert!(deshacer(&[id(&uno)]).completa());
+    assert_eq!(archivos(&c), ["Viaje/.nota", "Viaje/foto.jpg"]);
+}
+
 #[test]
 fn un_corte_a_la_mitad_tambien_recuerda_las_carpetas() {
     let env = Entorno::nuevo();

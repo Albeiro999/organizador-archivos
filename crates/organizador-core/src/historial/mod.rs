@@ -308,16 +308,6 @@ pub fn marcar_deshecho(registro: &mut Registro, resultado: &Reversion) -> Result
     actualizar(registro)
 }
 
-/// Deja de ofrecer deshacer una operación (por ejemplo, porque la carpeta ya no existe).
-/// No toca ningún archivo.
-pub fn dar_por_terminada(id: &str) -> Resultado<()> {
-    let mut r = cargar(id)?;
-    r.no_encontrados.append(&mut r.movimientos);
-    r.deshecha = true;
-    r.fecha_deshecha = Some(ahora_iso());
-    actualizar(&r)
-}
-
 /// Borra una operación del historial. Ya no se va a poder deshacer; los archivos no se tocan.
 pub fn olvidar(id: &str) -> Resultado<()> {
     let _bloqueo = Bloqueo::tomar(&directorio_base()?, ESPERA_BLOQUEO)?;

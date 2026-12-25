@@ -85,7 +85,7 @@ pub fn aplicar_con(plan: &Plan, e: Ejecucion, mover: &mut Mover<'_>) -> Resultad
         return Ok(registro);
     }
     let (_bloqueo, diario) = if e.guardar {
-        let (b, d) = preparar(plan, &mut registro, e.bloqueo.is_some())?;
+        let (b, d) = preparar(plan, &mut registro, e.bloqueo)?;
         (b, Some(d))
     } else {
         (None, None)
@@ -104,30 +104,38 @@ pub fn aplicar_con(plan: &Plan, e: Ejecucion, mover: &mut Mover<'_>) -> Resultad
     Ok(obra.terminar())
 }
 
-/// Toma el bloqueo, si no está `tomado`, y escribe el diario. Después de esto ya se puede
+/// Toma el bloqueo, si no viene `tomado`, y escribe el diario. Después de esto ya se puede
 /// mover.
 fn preparar(
     plan: &Plan,
     registro: &mut Registro,
-    tomado: bool,
+    tomado: Option<&Bloqueo>,
 ) -> Resultado<(Option<Bloqueo>, Diario)> {
-    let bloqueo = if tomado {
-        None
-    } else {
-        let base = historial::directorio_base()?;
-        let b = Bloqueo::tomar(&base, ESPERA_BLOQUEO).map_err(|e| match e {
-            Error::Io(e) => Error::SinHistorial(strerror(&e)),
-            e => e,
-        })?;
-        Some(b)
+    let sin_historial = |e| match e {
+        Error::Io(e) => Error::SinHistorial(strerror(&e)),
+        e => e,
     };
+    let propio = match tomado {
+        Some(_) => None,
+        None => {
+            let base = historial::directorio_base()?;
+            Some(Bloqueo::tomar(&base, ESPERA_BLOQUEO).map_err(sin_historial)?)
+        }
+    };
+    // Si otra operación se cortó, hay que anotar qué llegó a mover antes de volver a mover
+    // esos archivos: después ya no se sabría.
+    if let Some(b) = tomado.or(propio.as_ref()) {
+        historial::recuperar_con(b).map_err(sin_historial)?;
+    }
+    // Mientras se esperaba pudo terminar otra, que tiene que figurar como anterior.
+    registro.fecha = historial::ahora_iso();
     let mut previsto = Registro {
         movimientos: plan.iter().map(|m| movido(m, &m.destino)).collect(),
         ..registro.clone()
     };
     let diario = Diario::abrir(&mut previsto, &carpetas_por_crear(plan))?;
     registro.id = previsto.id;
-    Ok((bloqueo, diario))
+    Ok((propio, diario))
 }
 
 fn movido(m: &Movimiento, destino: &Path) -> Movido {
@@ -151,7 +159,8 @@ fn carpetas_por_crear(plan: &Plan) -> Vec<String> {
             if p == plan.raiz || !vistas.insert(p) {
                 break;
             }
-            if !lexists(p) {
+            // Si es un archivo, se va a ir antes: el plan los pone primero.
+            if !p.is_dir() {
                 faltan.insert(a_texto(p));
             }
             d = p.parent();
@@ -391,6 +400,11 @@ pub(super) fn crear_dirs(directorio: &Path, creadas: &mut Vec<String>) -> io::Re
             Some(p) if !p.as_os_str().is_empty() => actual = p.to_path_buf(),
             _ => break,
         }
+    }
+    if !actual.as_os_str().is_empty() && lexists(&actual) && !actual.is_dir() {
+        return Err(io::Error::other(
+            "hay un archivo que se llama igual que la carpeta adonde tiene que ir",
+        ));
     }
     for d in faltantes.iter().rev() {
         match fs::create_dir(d) {
