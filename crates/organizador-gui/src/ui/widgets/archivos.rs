@@ -573,7 +573,7 @@ impl<'a> FilaArchivo<'a> {
             let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(zona));
             if !en_uso && !fila.contains_pointer() {
                 // En reposo se ve menos, sin dejar de verse: está en cada renglón.
-                hijo.multiply_opacity(0.7);
+                hijo.multiply_opacity(0.8);
             }
             let boton = hijo.place(
                 zona,

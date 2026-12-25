@@ -41,6 +41,9 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
         );
         let bajada = if !a.disponible {
             "En este sistema todavía no se puede. Podés ordenarlas a mano cuando quieras."
+        } else if a.parado() {
+            // El aviso de abajo dice que ahora no se revisa ninguna.
+            "Cuando está en marcha, Organizador las revisa aunque esta ventana esté cerrada."
         } else if a.config.hay_algo_que_hacer() {
             "Organizador las revisa aunque esta ventana esté cerrada."
         } else {

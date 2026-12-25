@@ -667,7 +667,7 @@ fn el_riel_entra_en_la_ventana_mas_chica() {
 #[test]
 fn en_la_ventana_mas_chica_se_ven_los_archivos() {
     for letra in [Letra::Normal, Letra::Grande, Letra::MasGrande] {
-        let mut b = Banco::nuevo();
+        let b = Banco::nuevo();
         let d = b.carpeta("Downloads", &["a.jpg", "b.jpg", "c.mp3"]);
         let mut x = Mesa::nueva(b, 720.0, 480.0);
         x.m().cambiar_ajustes(|a| a.letra = letra);
