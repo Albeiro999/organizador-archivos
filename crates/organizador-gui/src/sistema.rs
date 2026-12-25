@@ -107,13 +107,12 @@ impl Escritorio {
             .map(|_| ())
     }
 
-    /// Le manda un pedido a otro proceso del programa. Devuelve si había alguno.
-    fn avisar(&self, papel: Papel, pedido: &Pedido) -> io::Result<bool> {
-        let hay = instancia::hay(&self.datos, papel);
-        if hay {
+    /// Le manda un pedido a otro proceso del programa, si está.
+    fn avisar(&self, papel: Papel, pedido: &Pedido) -> io::Result<()> {
+        if instancia::hay(&self.datos, papel) {
             instancia::enviar(&self.datos, papel, &pedido.a_texto())?;
         }
-        Ok(hay)
+        Ok(())
     }
 }
 
@@ -167,18 +166,23 @@ impl Sistema for Escritorio {
     }
 
     fn avisar_segundo_plano(&self, pedido: &Pedido) -> io::Result<()> {
-        self.avisar(Papel::SegundoPlano, pedido).map(|_| ())
+        self.avisar(Papel::SegundoPlano, pedido)
     }
 
     fn mostrar_ventana(&self, pedido: &Pedido) -> io::Result<()> {
-        if self.avisar(Papel::Ventana, pedido)? {
+        // Si se estaba cerrando, hay que abrir otra.
+        let espera = Duration::from_secs(3);
+        let texto = pedido.a_texto();
+        if instancia::hay(&self.datos, Papel::Ventana)
+            && instancia::enviar_y_esperar(&self.datos, Papel::Ventana, &texto, espera)?
+        {
             return Ok(());
         }
         self.otro_proceso(argumentos::para(pedido))
     }
 
     fn avisar_ventana(&self, pedido: &Pedido) -> io::Result<()> {
-        self.avisar(Papel::Ventana, pedido).map(|_| ())
+        self.avisar(Papel::Ventana, pedido)
     }
 
     fn menu_disponible(&self) -> bool {

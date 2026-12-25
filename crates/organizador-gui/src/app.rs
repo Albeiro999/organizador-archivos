@@ -33,6 +33,8 @@ pub struct App {
     eligiendo: Arc<AtomicBool>,
     /// Los colores con que se pintó la barra de título.
     barra: Option<Theme>,
+    /// La placa de video dejó de responder: esta ventana ya no puede dibujar nada.
+    sin_placa: Arc<AtomicBool>,
 }
 
 impl App {
@@ -67,14 +69,24 @@ impl App {
             ocupada: false,
             eligiendo: Arc::default(),
             barra: None,
+            sin_placa: placa(cc),
         }
+    }
+
+    /// Se vuelve verdadero si se pierde la placa de video. La ventana se cierra sola apenas
+    /// termine lo que esté haciendo, y hay que abrir otra.
+    pub fn sin_placa(&self) -> Arc<AtomicBool> {
+        self.sin_placa.clone()
     }
 
     /// Lo que pasa aunque no se dibuje nada.
     fn al_dia(&mut self, ctx: &egui::Context) {
         let Some(m) = &mut self.modelo else { return };
-        for t in self.instancia.iter().flat_map(|i| i.recibir()) {
-            m.atender(Pedido::leer(&t));
+        // Cerrándose ya no lee: quien lo mandó abre una ventana nueva.
+        if !m.puede_cerrar() {
+            for t in self.instancia.iter().flat_map(|i| i.recibir()) {
+                m.atender(Pedido::leer(&t));
+            }
         }
         let (foco, cerrar, sueltas, tamano) = ctx.input(|i| {
             let v = i.viewport();
@@ -101,6 +113,9 @@ impl App {
             if !m.puede_cerrar() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
+        }
+        if self.sin_placa.load(Ordering::Relaxed) && !m.puede_cerrar() {
+            m.cerrar_al_terminar(false);
         }
         let espera = m.tick(Instant::now());
         if m.al_frente() {
@@ -188,6 +203,25 @@ fn vestir(ctx: &egui::Context, a: &Ajustes) {
         let minimo = vec2(MINIMO[0].min(entra[0]), MINIMO[1].min(entra[1]));
         ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(minimo));
     }
+}
+
+/// Avisa si se pierde la placa de video: al actualizar su controlador, por ejemplo, o cuando
+/// se cuelga y Windows la reinicia. Sin esto quedaría una ventana congelada.
+fn placa(cc: &eframe::CreationContext) -> Arc<AtomicBool> {
+    let perdida = Arc::new(AtomicBool::new(false));
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Some(w) = &cc.wgpu_render_state {
+        let (perdida, ctx) = (perdida.clone(), cc.egui_ctx.clone());
+        w.device.set_device_lost_callback(move |motivo, _| {
+            // Al cerrar la ventana también llama.
+            if motivo != eframe::wgpu::DeviceLostReason::Destroyed {
+                perdida.store(true, Ordering::Relaxed);
+                ctx.request_repaint();
+            }
+        });
+    }
+    let _ = cc;
+    perdida
 }
 
 /// Con qué se está dibujando, para cuando alguien pide ayuda.

@@ -347,7 +347,21 @@ mod tests {
     #[test]
     fn una_imagen_que_no_entra_en_la_memoria_no_se_abre() {
         let mut bmp = b"BM".to_vec();
-        for v in [1082, 0, 1078, 40, 20_000, 20_000, 0x0008_0001, 1, 4, 0, 0, 256, 0u32] {
+        for v in [
+            1082,
+            0,
+            1078,
+            40,
+            20_000,
+            20_000,
+            0x0008_0001,
+            1,
+            4,
+            0,
+            0,
+            256,
+            0u32,
+        ] {
             bmp.extend(v.to_le_bytes());
         }
         bmp.extend([0; 1024]); // los colores
