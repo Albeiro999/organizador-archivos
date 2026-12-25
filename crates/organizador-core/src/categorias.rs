@@ -31,22 +31,22 @@ pub static CATEGORIAS: &[Categoria] = &[
     Categoria {
         nombre: "Imágenes",
         simple: "Imágenes",
-        extensiones: &[".jpg", ".jpeg", ".jpe", ".jfif", ".jif", ".png", ".apng", ".gif", ".bmp", ".dib", ".tif", ".tiff", ".webp", ".heic", ".heif", ".hif", ".avif", ".svg", ".svgz", ".ico", ".cur", ".icns", ".tga", ".jxl", ".jp2", ".j2k", ".jpf", ".jpx", ".jxr", ".wdp", ".hdr", ".exr", ".qoi", ".pcx", ".ppm", ".pgm", ".pbm", ".wmf", ".emf", ".raw", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw", ".x3f", ".3fr", ".erf", ".kdc", ".mrw", ".rwl", ".iiq", ".mpo", ".pnm", ".insp"],
+        extensiones: &[".jpg", ".jpeg", ".jpe", ".jfif", ".jif", ".png", ".apng", ".gif", ".bmp", ".dib", ".tif", ".tiff", ".webp", ".heic", ".heif", ".hif", ".avif", ".svg", ".svgz", ".ico", ".cur", ".icns", ".tga", ".jxl", ".jp2", ".j2k", ".jpf", ".jpx", ".jxr", ".wdp", ".hdr", ".exr", ".qoi", ".pcx", ".ppm", ".pgm", ".pbm", ".wmf", ".emf", ".raw", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".dng", ".orf", ".rw2", ".raf", ".pef", ".srw", ".x3f", ".3fr", ".erf", ".kdc", ".mrw", ".rwl", ".iiq", ".mpo", ".pnm", ".insp", ".aae", ".thm", ".dcm"],
     },
     Categoria {
         nombre: "Documentos",
         simple: "Documentos",
-        extensiones: &[".doc", ".docx", ".docm", ".dot", ".dotx", ".dotm", ".odt", ".ott", ".fodt", ".rtf", ".txt", ".md", ".markdown", ".rst", ".tex", ".pages", ".wps", ".wpd", ".wri", ".log", ".xps", ".oxps", ".one", ".onepkg", ".onetoc2", ".pub", ".vsd", ".vsdx", ".vsdm", ".vst", ".vstx", ".mpp", ".odg", ".otg", ".odf", ".sxw", ".hwp", ".hwpx", ".abw", ".ps", ".gdoc", ".gdraw", ".gform", ".mht", ".mhtml", ".webarchive", ".maff", ".nfo", ".xmind", ".mmap", ".enex", ".pkpass", ".html", ".htm", ".xhtml", ".xml"],
+        extensiones: &[".doc", ".docx", ".docm", ".dot", ".dotx", ".dotm", ".odt", ".ott", ".fodt", ".rtf", ".txt", ".md", ".markdown", ".rst", ".tex", ".pages", ".wps", ".wpd", ".wri", ".log", ".xps", ".oxps", ".one", ".onepkg", ".onetoc2", ".pub", ".vsd", ".vsdx", ".vsdm", ".vst", ".vstx", ".mpp", ".odg", ".otg", ".odf", ".sxw", ".hwp", ".hwpx", ".abw", ".ps", ".gdoc", ".gdraw", ".gform", ".mht", ".mhtml", ".webarchive", ".maff", ".nfo", ".xmind", ".mmap", ".enex", ".pkpass", ".html", ".htm", ".xhtml", ".xml", ".wbk", ".asd", ".bib", ".ris", ".enw", ".nbib", ".drawio", ".ggb", ".pkt", ".pka", ".apkg"],
     },
     Categoria {
         nombre: "Hojas de cálculo",
         simple: "Documentos",
-        extensiones: &[".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx", ".xltm", ".xlam", ".ods", ".ots", ".fods", ".csv", ".tsv", ".numbers", ".sxc", ".gsheet", ".et"],
+        extensiones: &[".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx", ".xltm", ".xlam", ".ods", ".ots", ".fods", ".csv", ".tsv", ".numbers", ".sxc", ".gsheet", ".et", ".xla", ".xlk"],
     },
     Categoria {
         nombre: "Presentaciones",
         simple: "Documentos",
-        extensiones: &[".ppt", ".pptx", ".pptm", ".pps", ".ppsx", ".ppsm", ".pot", ".potx", ".potm", ".odp", ".otp", ".fodp", ".key", ".sxi", ".gslides", ".ppam", ".dps"],
+        extensiones: &[".ppt", ".pptx", ".pptm", ".pps", ".ppsx", ".ppsm", ".pot", ".potx", ".potm", ".odp", ".otp", ".fodp", ".key", ".sxi", ".gslides", ".ppam", ".dps", ".notebook", ".flipchart"],
     },
     Categoria {
         nombre: "PDF",
@@ -56,27 +56,27 @@ pub static CATEGORIAS: &[Categoria] = &[
     Categoria {
         nombre: "Videos",
         simple: "Videos",
-        extensiones: &[".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v", ".webm", ".m4v", ".mpg", ".mpeg", ".mpe", ".m1v", ".m2v", ".3gp", ".3g2", ".ogv", ".ogm", ".mts", ".m2ts", ".m2t", ".vob", ".divx", ".xvid", ".asf", ".rm", ".rmvb", ".mxf", ".qt", ".dv", ".amv", ".dav", ".h264", ".h265", ".hevc", ".y4m", ".wtv", ".trp", ".insv", ".lrv", ".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sbv", ".sup", ".ttml", ".dfxp", ".smi"],
+        extensiones: &[".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".f4v", ".webm", ".m4v", ".mpg", ".mpeg", ".mpe", ".m1v", ".m2v", ".3gp", ".3g2", ".ogv", ".ogm", ".mts", ".m2ts", ".m2t", ".vob", ".divx", ".xvid", ".asf", ".rm", ".rmvb", ".mxf", ".qt", ".dv", ".amv", ".dav", ".h264", ".h265", ".hevc", ".y4m", ".wtv", ".trp", ".insv", ".lrv", ".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sbv", ".sup", ".ttml", ".dfxp", ".smi", ".ts", ".3gpp", ".m2p", ".tod", ".ifo", ".bup", ".dvr-ms", ".lrf"],
     },
     Categoria {
         nombre: "Música",
         simple: "Música",
-        extensiones: &[".mp3", ".wav", ".flac", ".aac", ".ogg", ".oga", ".m4a", ".m4b", ".m4p", ".m4r", ".wma", ".opus", ".aiff", ".aif", ".aifc", ".mid", ".midi", ".amr", ".ape", ".mka", ".alac", ".wv", ".tta", ".tak", ".dsf", ".dff", ".ac3", ".eac3", ".dts", ".mp2", ".mpc", ".spx", ".caf", ".voc", ".aax", ".kar", ".sf2", ".sf3", ".m3u", ".m3u8", ".pls", ".wpl", ".xspf", ".lrc"],
+        extensiones: &[".mp3", ".wav", ".flac", ".aac", ".ogg", ".oga", ".m4a", ".m4b", ".m4p", ".m4r", ".wma", ".opus", ".aiff", ".aif", ".aifc", ".mid", ".midi", ".amr", ".ape", ".mka", ".alac", ".wv", ".tta", ".tak", ".dsf", ".ac3", ".eac3", ".dts", ".mp2", ".mpc", ".spx", ".caf", ".voc", ".aax", ".kar", ".sf2", ".sf3", ".m3u", ".m3u8", ".pls", ".wpl", ".xspf", ".lrc", ".3ga", ".awb", ".ra", ".ram", ".cdg", ".kfn", ".gp", ".gp3", ".gp4", ".gp5", ".gp7", ".ptb", ".mscz", ".mscx", ".musicxml", ".mxl", ".sib", ".musx"],
     },
     Categoria {
         nombre: "Comprimidos",
         simple: "Comprimidos",
-        extensiones: &[".zip", ".zipx", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst", ".br", ".lz4", ".tgz", ".tbz", ".tbz2", ".txz", ".tzst", ".lz", ".lzma", ".cab", ".z", ".arj", ".lzh", ".lha", ".ace", ".alz", ".egg", ".sit", ".sitx", ".uue", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz", ".tar.lzma", ".tar.z"],
+        extensiones: &[".zip", ".zipx", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst", ".br", ".lz4", ".tgz", ".tbz", ".tbz2", ".txz", ".tzst", ".lz", ".lzma", ".cab", ".z", ".arj", ".lzh", ".lha", ".ace", ".alz", ".egg", ".sit", ".sitx", ".uue", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz", ".tar.lzma", ".tar.z", ".rev"],
     },
     Categoria {
         nombre: "Programas e instaladores",
         simple: "Programas",
-        extensiones: &[".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller", ".msu", ".msp", ".dmg", ".pkg", ".deb", ".rpm", ".apk", ".apkm", ".apks", ".xapk", ".aab", ".ipa", ".appimage", ".iso", ".img", ".nrg", ".mds", ".ccd", ".cue", ".toast", ".wim", ".esd", ".vhd", ".vhdx", ".vmdk", ".vdi", ".qcow2", ".ova", ".ovf", ".vbox", ".vmx", ".run", ".snap", ".flatpak", ".flatpakref", ".jar", ".jnlp", ".crx", ".xpi", ".vsix", ".scr"],
+        extensiones: &[".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".appinstaller", ".msu", ".msp", ".dmg", ".pkg", ".deb", ".rpm", ".apk", ".apkm", ".apks", ".xapk", ".aab", ".ipa", ".appimage", ".iso", ".img", ".nrg", ".mds", ".ccd", ".cue", ".toast", ".wim", ".esd", ".vhd", ".vhdx", ".vmdk", ".vdi", ".qcow2", ".ova", ".ovf", ".vbox", ".vmx", ".run", ".snap", ".flatpak", ".flatpakref", ".jar", ".jnlp", ".crx", ".xpi", ".vsix", ".scr", ".obb", ".ipsw", ".air", ".vbox-extpack"],
     },
     Categoria {
         nombre: "Código",
         simple: "Otros",
-        extensiones: &[".py", ".pyw", ".ipynb", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".cts", ".java", ".class", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".cs", ".csproj", ".sln", ".vb", ".vbs", ".fs", ".go", ".rs", ".rb", ".php", ".asp", ".aspx", ".jsp", ".swift", ".m", ".mm", ".kt", ".kts", ".scala", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1", ".bat", ".cmd", ".reg", ".sql", ".css", ".scss", ".sass", ".less", ".json", ".jsonc", ".json5", ".jsonl", ".ndjson", ".xsd", ".xsl", ".xslt", ".yml", ".yaml", ".toml", ".ini", ".inf", ".cfg", ".conf", ".env", ".properties", ".lua", ".pl", ".pm", ".r", ".rmd", ".dart", ".vue", ".svelte", ".asm", ".gradle", ".ahk", ".au3", ".diff", ".patch", ".proto", ".graphql", ".wasm"],
+        extensiones: &[".py", ".pyw", ".ipynb", ".js", ".mjs", ".cjs", ".jsx", ".tsx", ".cts", ".java", ".class", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".cs", ".csproj", ".sln", ".vb", ".vbs", ".fs", ".go", ".rs", ".rb", ".php", ".asp", ".aspx", ".jsp", ".swift", ".m", ".mm", ".kt", ".kts", ".scala", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1", ".bat", ".cmd", ".reg", ".sql", ".css", ".scss", ".sass", ".less", ".json", ".jsonc", ".json5", ".jsonl", ".ndjson", ".xsd", ".xsl", ".xslt", ".yml", ".yaml", ".toml", ".ini", ".inf", ".cfg", ".conf", ".env", ".properties", ".lua", ".pl", ".pm", ".r", ".rmd", ".dart", ".vue", ".svelte", ".asm", ".gradle", ".ahk", ".au3", ".diff", ".patch", ".proto", ".graphql", ".wasm", ".ino", ".pde", ".psc", ".sb2", ".sb3", ".aia", ".pas", ".bas", ".cls", ".cbp", ".dev", ".vcxproj", ".vbproj", ".config", ".jl", ".f90", ".hs", ".slx", ".mlx", ".vhdl"],
     },
     Categoria {
         nombre: "Fuentes",
@@ -86,37 +86,37 @@ pub static CATEGORIAS: &[Categoria] = &[
     Categoria {
         nombre: "Libros electrónicos",
         simple: "Documentos",
-        extensiones: &[".epub", ".mobi", ".prc", ".azw", ".azw3", ".azw4", ".kfx", ".fb2", ".djvu", ".djv", ".cbz", ".cbr", ".cb7", ".cbt", ".lit", ".acsm", ".ibooks", ".lrf"],
+        extensiones: &[".epub", ".mobi", ".prc", ".azw", ".azw3", ".azw4", ".kfx", ".fb2", ".djvu", ".djv", ".cbz", ".cbr", ".cb7", ".cbt", ".lit", ".acsm", ".ibooks", ".chm", ".jwpub"],
     },
     Categoria {
         nombre: "Diseño",
         simple: "Imágenes",
-        extensiones: &[".psd", ".psb", ".pdd", ".ai", ".ait", ".eps", ".indd", ".indt", ".indb", ".idml", ".xd", ".fig", ".sketch", ".afdesign", ".afphoto", ".afpub", ".cdr", ".cdt", ".cmx", ".xcf", ".kra", ".clip", ".sai", ".sai2", ".procreate", ".psp", ".pspimage", ".pdn", ".ora", ".abr", ".atn", ".aco", ".ase", ".asl", ".gpl", ".pat", ".cube", ".3dl", ".lrtemplate", ".blend", ".fbx", ".obj", ".mtl", ".stl", ".3mf", ".amf", ".ply", ".glb", ".gltf", ".usdz", ".usd", ".usda", ".usdc", ".dae", ".3ds", ".max", ".c4d", ".ztl", ".zpr", ".lwo", ".gcode", ".bgcode", ".ctb", ".chitubox", ".lys", ".dwg", ".dxf", ".dwt", ".dwf", ".dgn", ".rvt", ".rfa", ".ifc", ".skp", ".skb", ".step", ".stp", ".iges", ".igs", ".sldprt", ".sldasm", ".slddrw", ".ipt", ".iam", ".idw", ".f3d", ".f3z", ".fcstd", ".scad", ".3dm", ".catpart", ".catproduct", ".plt", ".studio3"],
+        extensiones: &[".psd", ".psb", ".pdd", ".ai", ".ait", ".eps", ".indd", ".indt", ".indb", ".idml", ".xd", ".fig", ".sketch", ".afdesign", ".afphoto", ".afpub", ".cdr", ".cdt", ".cmx", ".xcf", ".kra", ".clip", ".sai", ".sai2", ".procreate", ".psp", ".pspimage", ".pdn", ".ora", ".abr", ".atn", ".aco", ".ase", ".asl", ".gpl", ".pat", ".cube", ".3dl", ".lrtemplate", ".blend", ".fbx", ".obj", ".mtl", ".stl", ".3mf", ".amf", ".ply", ".glb", ".gltf", ".usdz", ".usd", ".usda", ".usdc", ".dae", ".max", ".c4d", ".ztl", ".zpr", ".lwo", ".gcode", ".bgcode", ".ctb", ".chitubox", ".lys", ".dwg", ".dxf", ".dwt", ".dwf", ".dgn", ".rvt", ".rfa", ".ifc", ".skp", ".skb", ".step", ".stp", ".iges", ".igs", ".sldprt", ".sldasm", ".slddrw", ".ipt", ".iam", ".idw", ".f3d", ".f3z", ".fcstd", ".scad", ".3dm", ".catpart", ".catproduct", ".plt", ".studio3", ".fla", ".dwfx", ".pdsprj", ".fzz", ".kicad_pcb", ".kicad_sch", ".lbrn", ".lbrn2"],
     },
     Categoria {
         nombre: "Proyectos de edición",
         simple: "Documentos",
-        extensiones: &[".prproj", ".prtl", ".aep", ".aepx", ".aet", ".mogrt", ".veg", ".vep", ".sesx", ".drp", ".dra", ".fcpxml", ".camproj", ".tscproj", ".wfp", ".mlt", ".kdenlive", ".osp", ".mswmm", ".wlmp", ".als", ".alp", ".adg", ".flp", ".fst", ".cpr", ".npr", ".ptx", ".ptf", ".band", ".rpp", ".rpp-bak", ".aup", ".aup3", ".rns", ".ptb", ".gp", ".gp3", ".gp4", ".gp5", ".gp7", ".mscz", ".mscx", ".musicxml", ".mxl", ".sib", ".musx", ".cwp", ".lrcat", ".lrdata", ".cocatalog", ".edl"],
+        extensiones: &[".prproj", ".prtl", ".aep", ".aepx", ".aet", ".mogrt", ".veg", ".vep", ".sesx", ".drp", ".dra", ".fcpxml", ".camproj", ".tscproj", ".wfp", ".mlt", ".kdenlive", ".osp", ".mswmm", ".wlmp", ".als", ".alp", ".adg", ".flp", ".fst", ".cpr", ".npr", ".ptx", ".ptf", ".band", ".rpp", ".rpp-bak", ".aup", ".aup3", ".rns", ".cwp", ".lrcat", ".lrdata", ".cocatalog", ".edl"],
     },
     Categoria {
         nombre: "Correo y contactos",
         simple: "Documentos",
-        extensiones: &[".eml", ".emlx", ".msg", ".oft", ".mbox", ".pst", ".ost", ".olm", ".ics", ".ical", ".ifb", ".vcs", ".vcf", ".vcard", ".contact", ".p7s"],
+        extensiones: &[".eml", ".emlx", ".msg", ".oft", ".mbox", ".pst", ".ost", ".olm", ".ics", ".ical", ".ifb", ".vcs", ".vcf", ".vcard", ".contact"],
     },
     Categoria {
         nombre: "Datos y copias de seguridad",
         simple: "Otros",
-        extensiones: &[".db", ".db3", ".sqlite", ".sqlite3", ".s3db", ".accdb", ".accde", ".accdt", ".mdb", ".mde", ".dbf", ".odb", ".ldf", ".bak", ".bkf", ".bkp", ".old", ".gho", ".tib", ".tibx", ".mrimg", ".adi", ".pbd", ".crypt12", ".crypt14", ".crypt15", ".dump", ".rdata", ".rds", ".sav", ".sps", ".spv", ".dta", ".parquet", ".feather", ".hdf5", ".arff", ".gpx", ".kml", ".kmz", ".tcx", ".fit", ".geojson", ".osm", ".pbf", ".shp", ".shx", ".prj", ".qgz", ".qgs", ".mbtiles", ".gpkg", ".ofx", ".qfx", ".qif", ".gnucash"],
+        extensiones: &[".db", ".db3", ".sqlite", ".sqlite3", ".s3db", ".accdb", ".accde", ".accdt", ".mdb", ".mde", ".dbf", ".odb", ".ldf", ".bak", ".bkf", ".bkp", ".old", ".gho", ".tib", ".tibx", ".mrimg", ".adi", ".pbd", ".crypt12", ".crypt14", ".crypt15", ".dump", ".rdata", ".rds", ".sav", ".sps", ".spv", ".dta", ".parquet", ".feather", ".hdf5", ".arff", ".gpx", ".kml", ".kmz", ".tcx", ".fit", ".geojson", ".osm", ".pbf", ".shp", ".shx", ".prj", ".qgz", ".qgs", ".mbtiles", ".gpkg", ".ofx", ".qfx", ".qif", ".gnucash", ".pbix", ".pbit", ".twb", ".twbx", ".fdb", ".fbk", ".mwb", ".crypt", ".crypt7", ".crypt8", ".crypt9", ".crypt10", ".jwlibrary"],
     },
     Categoria {
         nombre: "Certificados y claves",
         simple: "Documentos",
-        extensiones: &[".p12", ".pfx", ".cer", ".crt", ".der", ".pem", ".csr", ".crl", ".p7b", ".p7c", ".p7m", ".asc", ".sig", ".gpg", ".pgp", ".kdbx", ".kdb", ".ppk", ".jks", ".keystore", ".ovpn", ".rdp"],
+        extensiones: &[".p12", ".pfx", ".cer", ".crt", ".der", ".pem", ".csr", ".crl", ".p7b", ".p7c", ".p7m", ".asc", ".sig", ".gpg", ".pgp", ".kdbx", ".kdb", ".ppk", ".jks", ".keystore", ".ovpn", ".rdp", ".p7s", ".req", ".sdg", ".ren"],
     },
     Categoria {
         nombre: "Juegos",
         simple: "Programas",
-        extensiones: &[".mcpack", ".mcworld", ".mcaddon", ".mctemplate", ".mcstructure", ".mcmeta", ".mrpack", ".litematic", ".schematic", ".schem", ".rbxl", ".rbxlx", ".rbxm", ".rbxmx", ".pak", ".vpk", ".bsp", ".wad", ".pk3", ".pk4", ".esp", ".esm", ".bsa", ".ba2", ".sims3pack", ".package", ".ts4script", ".nes", ".sfc", ".smc", ".gb", ".gbc", ".gba", ".nds", ".cia", ".n64", ".z64", ".v64", ".nsp", ".xci", ".nsz", ".wbfs", ".rvz", ".gcm", ".gcz", ".cso", ".chd", ".pbp", ".osz", ".osk", ".osr", ".osu", ".unitypackage", ".uasset", ".ggpk", ".srm", ".sfs", ".esl"],
+        extensiones: &[".mcpack", ".mcworld", ".mcaddon", ".mctemplate", ".mcstructure", ".mcmeta", ".mrpack", ".litematic", ".schematic", ".schem", ".rbxl", ".rbxlx", ".rbxm", ".rbxmx", ".pak", ".vpk", ".bsp", ".wad", ".pk3", ".pk4", ".esp", ".esm", ".bsa", ".ba2", ".sims3pack", ".package", ".ts4script", ".nes", ".sfc", ".smc", ".gb", ".gbc", ".gba", ".nds", ".cia", ".n64", ".z64", ".v64", ".nsp", ".xci", ".nsz", ".wbfs", ".rvz", ".gcm", ".gcz", ".cso", ".chd", ".pbp", ".osz", ".osk", ".osr", ".osu", ".unitypackage", ".uasset", ".ggpk", ".srm", ".sfs", ".esl", ".3ds", ".dff", ".txd", ".w3x", ".ips", ".ups", ".bps"],
     },
     Categoria {
         nombre: "Enlaces y torrents",
