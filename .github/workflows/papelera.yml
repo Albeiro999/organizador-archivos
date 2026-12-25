@@ -1,0 +1,22 @@
+name: Ensayo de la Papelera
+on:
+  push:
+    branches: [ensayo-papelera]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.97"
+jobs:
+  papelera:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal
+      - run: cargo build -q -p organizador-sistema --features escritorio --locked --example papelera
+      - run: cargo build -q -p organizador-core -p organizador-sistema --features organizador-sistema/escritorio --locked --example flujo
+      - name: Casos
+        shell: pwsh
+        run: ./ensayo.ps1
