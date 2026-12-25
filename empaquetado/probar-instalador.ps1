@@ -271,6 +271,8 @@ function ComprobarQuitado {
   Comprobar 'no queda entre los programas instalados' (-not (Test-Path $Desinstalar))
   Comprobar 'no arranca con Windows' ($Id -notin (Get-Item $Run).GetValueNames())
   Comprobar 'no queda el permiso para mostrar avisos' (-not (Test-Path $Avisos))
+  Comprobar 'Windows no se acuerda del ícono del reloj' (-not (Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
+    Where-Object { $_.GetValue('ExecutablePath') -eq $Exe }))
   Comprobar 'no queda abierto' (-not (Procesos))
 }
 

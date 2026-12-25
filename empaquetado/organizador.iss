@@ -116,6 +116,7 @@ Root: HKCU; Subkey: "{#MenuFondo}\command"; ValueType: string; ValueData: """{ap
 Root: HKCU; Subkey: "{#ClaveRun}"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
 Root: HKCU; Subkey: "{#ClaveRun}"; ValueType: string; ValueName: "{#Id}"; ValueData: """{app}\organizador.exe"" --segundo-plano"; Check: ArrancaConWindows
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\RunNotification"; ValueType: none; ValueName: "{#Id}"; Flags: dontcreatekey uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#IdApp}"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{#IdApp}"; Flags: dontcreatekey uninsdeletekey
 
@@ -127,6 +128,7 @@ const
   Desinstalador = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Guid}_is1';
   MutexVentana = '{#Id}.Ventana';
   MutexSegundoPlano = '{#Id}.SegundoPlano';
+  IconosDelReloj = 'Control Panel\NotifyIconSettings';
 
 var
   { La versión que ya estaba instalada, o nada. }
@@ -354,6 +356,21 @@ end;
 
 { ----- Desinstalar ----- }
 
+{ Windows 11 anota cada ícono que apareció al lado del reloj, y no se olvida solo. }
+procedure OlvidarIcono;
+var
+  Claves: TArrayOfString;
+  Programa: String;
+  I: Integer;
+begin
+  if not RegGetSubkeyNames(HKCU, IconosDelReloj, Claves) then
+    Exit;
+  for I := 0 to GetArrayLength(Claves) - 1 do
+    if RegQueryStringValue(HKCU, IconosDelReloj + '\' + Claves[I], 'ExecutablePath', Programa) and
+      SameText(Programa, ExpandConstant('{app}\organizador.exe')) then
+      RegDeleteKeyIncludingSubkeys(HKCU, IconosDelReloj + '\' + Claves[I]);
+end;
+
 procedure CurUninstallStepChanged(Paso: TUninstallStep);
 var
   Datos: String;
@@ -362,6 +379,7 @@ begin
     if not CerrarOAvisar(ExpandConstant('{app}\organizador.exe'), nil) then
       Abort;
   end else if Paso = usPostUninstall then begin
+    OlvidarIcono;
     Datos := ExpandConstant('{%USERPROFILE}\.organizador');
     { En silencio no se pregunta y se conserva. }
     if DirExists(Datos) and not UninstallSilent and
