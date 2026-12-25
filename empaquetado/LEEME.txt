@@ -1,0 +1,19 @@
+ORGANIZADOR DE ARCHIVOS
+
+Ordena los archivos sueltos de tus carpetas. Antes de mover algo te muestra
+cómo va a quedar, y siempre lo podés deshacer.
+
+Esta es la versión que se usa sin instalar. Descomprimí todo en una carpeta
+que no vayas a borrar (no en Descargas) y abrí organizador.exe.
+
+Si Windows muestra "Windows protegió su PC", es porque el programa no tiene
+firma digital, que es paga. Para abrirlo: Más información, y después Ejecutar
+de todas formas.
+
+Tu historial y tus ajustes se guardan en la carpeta .organizador, dentro de tu
+carpeta de usuario. Si la borrás, ya no vas a poder deshacer lo que ordenaste.
+
+ordenar.exe es lo mismo para quien usa la terminal: ordenar.exe --help
+
+Página del programa: https://github.com/Albeiro999/organizador-archivos
+Es libre y gratis, con licencia MIT (LICENCIA.txt).

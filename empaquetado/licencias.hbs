@@ -7,10 +7,10 @@ licencia. Gracias a todas ellas. También lleva la biblioteca estándar de Rust
 {{#each licenses}}
 
 ================================================================================
-{{name}}
+{{{name}}}
 
 {{#each used_by}}
-  {{crate.name}} {{crate.version}}{{#if crate.repository}} - {{crate.repository}}{{/if}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} - {{{crate.repository}}}{{/if}}
 {{#unless ../source_path}}
 {{#each crate.authors}}
       {{{this}}}
