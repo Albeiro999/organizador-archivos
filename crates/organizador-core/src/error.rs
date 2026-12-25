@@ -22,7 +22,7 @@ pub enum Error {
     Ocupado,
     /// La carpeta de la operación no se puede abrir ahora (disco o red desconectados).
     /// No se tocó nada: ni los archivos ni el historial.
-    #[error("La carpeta '{0}' no está disponible. Si es de un pendrive, un disco externo o la red, conectalo y volvé a intentar.")]
+    #[error("La carpeta '{0}' no está disponible. Si es de un pendrive, un disco externo o la red, conectalo; si le cambiaste el nombre, volvé a ponerle el que tenía.")]
     NoDisponible(String),
     /// No se pudo preparar el historial, así que no se movió ningún archivo.
     #[error(
