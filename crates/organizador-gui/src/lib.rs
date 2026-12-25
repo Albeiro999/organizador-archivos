@@ -3,10 +3,12 @@
 
 pub mod ajustes;
 pub mod app;
+pub mod argumentos;
 pub mod fallos;
 pub mod formato;
 pub mod modelo;
 pub mod pedidos;
+pub mod segundo_plano;
 pub mod sistema;
 pub mod textos;
 pub mod trabajos;

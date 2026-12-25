@@ -53,7 +53,7 @@ impl Automatico {
 }
 
 /// Cambia la carpeta `ruta` de `config`; si no está, la agrega encendida.
-pub(super) fn cambiar(config: &mut Configuracion, ruta: &Path, f: impl FnOnce(&mut Vigilada)) {
+pub(crate) fn cambiar(config: &mut Configuracion, ruta: &Path, f: impl FnOnce(&mut Vigilada)) {
     let clave = norm(ruta);
     let i = match config.carpetas.iter().position(|c| norm(&c.ruta) == clave) {
         Some(i) => i,

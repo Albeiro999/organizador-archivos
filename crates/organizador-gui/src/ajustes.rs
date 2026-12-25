@@ -219,6 +219,20 @@ impl Ajustes {
         }
     }
 
+    /// Lee los ajustes sin tocar nada. `None`: hay, pero ahora no se pueden leer.
+    pub fn consultar(datos: &Path) -> Option<Ajustes> {
+        match fs::read(Self::ruta(datos)) {
+            Ok(b) => match serde_json::from_slice(&b) {
+                Ok(Value::Object(campos)) => Some(Self::de_campos(campos)),
+                _ => None,
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                Some(de_la_primera_version(datos).unwrap_or_default())
+            }
+            Err(_) => None,
+        }
+    }
+
     fn de_campos(mut c: Map<String, Value>) -> Ajustes {
         let fabrica = Ajustes::default();
         let c = &mut c;
@@ -506,6 +520,40 @@ mod tests {
         a.guardar(t.path()).unwrap();
         let v: Value = serde_json::from_slice(&fs::read(Ajustes::ruta(t.path())).unwrap()).unwrap();
         assert_eq!(v["algo_del_futuro"]["x"][1], 2);
+    }
+
+    #[test]
+    fn consultar_no_toca_nada() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(Ajustes::consultar(t.path()), Some(Ajustes::default()));
+        let mut a = Ajustes::default();
+        a.agregar_regla(regla(".xml", "Facturas"));
+        a.guardar(t.path()).unwrap();
+        assert_eq!(Ajustes::consultar(t.path()), Some(a));
+        fs::write(Ajustes::ruta(t.path()), "{").unwrap();
+        assert_eq!(Ajustes::consultar(t.path()), None);
+        assert!(Ajustes::ruta(t.path()).exists());
+    }
+
+    #[test]
+    fn lo_que_usa_el_automatico() {
+        let mut a = Ajustes::default();
+        a.agregar_regla(regla(".xml", "Facturas"));
+        a.poner_preferencias(Preferencias {
+            ruta: "/d".into(),
+            modo: Modo::Fecha,
+            recursivo: true,
+            juntar_carpetas: true,
+            accesos_directos: true,
+            ..Default::default()
+        });
+        let (modo, o) = a.para_automatico(Path::new("/d"));
+        assert_eq!(
+            (modo, o.reglas.len(), o.accesos_directos),
+            (Modo::Fecha, 1, true)
+        );
+        // Solo, nunca entra en carpetas ni las mueve.
+        assert!(!o.recursivo && !o.juntar_carpetas && o.subcarpetas.is_none());
     }
 
     #[test]

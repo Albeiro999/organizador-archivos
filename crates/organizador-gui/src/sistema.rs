@@ -10,6 +10,7 @@ pub use organizador_sistema::escritorio::inicio::Arranque;
 use organizador_sistema::escritorio::instancia::{self, Papel};
 use organizador_sistema::escritorio::{abrir, inicio, menu, red, residente, Identidad};
 
+use crate::argumentos;
 use crate::pedidos::Pedido;
 
 /// Quién es el programa para el sistema. El instalador usa los mismos valores.
@@ -51,6 +52,11 @@ pub trait Sistema: Send + Sync {
     /// Le manda un mensaje. Si no está andando, no pasa nada.
     fn avisar_segundo_plano(&self, pedido: &Pedido) -> io::Result<()>;
 
+    /// Muestra la ventana y le pasa un pedido. Si no está abierta, la abre.
+    fn mostrar_ventana(&self, pedido: &Pedido) -> io::Result<()>;
+    /// Le manda un mensaje a la ventana. Si no está abierta, no pasa nada.
+    fn avisar_ventana(&self, pedido: &Pedido) -> io::Result<()>;
+
     /// Si se puede agregar una opción al menú del clic derecho.
     fn menu_disponible(&self) -> bool;
     /// Si está puesta.
@@ -72,6 +78,36 @@ impl Escritorio {
             datos,
             exe: organizador_sistema::escritorio::este_programa().unwrap_or_default(),
         }
+    }
+}
+
+impl Escritorio {
+    /// Abre otra vez este programa.
+    fn otro_proceso(
+        &self,
+        argumentos: impl IntoIterator<Item = std::ffi::OsString>,
+    ) -> io::Result<()> {
+        let mut c = std::process::Command::new(&self.exe);
+        // Con la carpeta del programa como actual, no se queda agarrado a otra (por ejemplo,
+        // la de un pendrive que después no se podría sacar).
+        if let Some(d) = self.exe.parent() {
+            c.current_dir(d);
+        }
+        c.args(argumentos)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+
+    /// Le manda un pedido a otro proceso del programa. Devuelve si había alguno.
+    fn avisar(&self, papel: Papel, pedido: &Pedido) -> io::Result<bool> {
+        let hay = instancia::hay(&self.datos, papel);
+        if hay {
+            instancia::enviar(&self.datos, papel, &pedido.a_texto())?;
+        }
+        Ok(hay)
     }
 }
 
@@ -117,21 +153,22 @@ impl Sistema for Escritorio {
     }
 
     fn iniciar_segundo_plano(&self) -> io::Result<()> {
-        std::process::Command::new(&self.exe)
-            .arg(SEGUNDO_PLANO)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
+        self.otro_proceso([SEGUNDO_PLANO.into()])
     }
 
     fn avisar_segundo_plano(&self, pedido: &Pedido) -> io::Result<()> {
-        if self.hay_segundo_plano() {
-            instancia::enviar(&self.datos, Papel::SegundoPlano, &pedido.a_texto())
-        } else {
-            Ok(())
+        self.avisar(Papel::SegundoPlano, pedido).map(|_| ())
+    }
+
+    fn mostrar_ventana(&self, pedido: &Pedido) -> io::Result<()> {
+        if self.avisar(Papel::Ventana, pedido)? {
+            return Ok(());
         }
+        self.otro_proceso(argumentos::para(pedido))
+    }
+
+    fn avisar_ventana(&self, pedido: &Pedido) -> io::Result<()> {
+        self.avisar(Papel::Ventana, pedido).map(|_| ())
     }
 
     fn menu_disponible(&self) -> bool {
@@ -245,6 +282,14 @@ pub mod prueba {
             if self.estado().1 {
                 self.anotar(format!("avisar {pedido:?}"));
             }
+            Ok(())
+        }
+        fn mostrar_ventana(&self, pedido: &Pedido) -> io::Result<()> {
+            self.anotar(format!("mostrar ventana {pedido:?}"));
+            Ok(())
+        }
+        fn avisar_ventana(&self, pedido: &Pedido) -> io::Result<()> {
+            self.anotar(format!("ventana {pedido:?}"));
             Ok(())
         }
         fn menu_disponible(&self) -> bool {
