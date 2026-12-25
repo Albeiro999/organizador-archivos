@@ -466,6 +466,9 @@ fn carpetas(
                         }
                         zonas[i] = r.zona;
                         filas.push(r.fila.id);
+                        if ordenada && ui.rect_contains_pointer(r.zona) {
+                            r.fila.on_hover_text(mosaico.leyenda());
+                        }
                     }
                     if !x.quietos.is_empty() {
                         let r = FilaCarpeta::nueva(

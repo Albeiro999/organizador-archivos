@@ -847,7 +847,8 @@ impl Modelo {
         if total == 0 {
             return;
         }
-        let o = Operacion::nueva(Que::Ordenar, total, self.ahora).con_turnos(&de, &planes);
+        let o = Operacion::nueva(Que::Ordenar, total, self.ahora)
+            .por_pestana(de.iter().map(|(id, _)| *id).zip(&planes));
         let (hechos, detener) = (o.hechos.clone(), o.detener.clone());
         self.operacion = Some(o);
         self.lanzar(

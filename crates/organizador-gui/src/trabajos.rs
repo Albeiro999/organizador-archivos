@@ -1,13 +1,9 @@
 //! Trabajo en otros hilos. La ventana nunca toca el disco: pide algo y sigue dibujando.
 
-use std::any::Any;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{Builder, JoinHandle};
-
-use organizador_core::disco::escribir_seguro;
 
 /// Le avisa a la ventana que hay novedades.
 pub type Despertar = Arc<dyn Fn() + Send + Sync>;
@@ -117,61 +113,6 @@ impl Drop for Fila {
     }
 }
 
-/// Escribe archivos de a uno y en orden, sin hacer esperar a la ventana.
-pub struct Escritor {
-    tx: Option<Sender<(PathBuf, Vec<u8>)>>,
-    hilo: Option<JoinHandle<()>>,
-}
-
-impl Default for Escritor {
-    fn default() -> Self {
-        let (tx, rx) = channel::<(PathBuf, Vec<u8>)>();
-        let hilo = Builder::new()
-            .name("guardar".into())
-            .spawn(move || {
-                while let Ok(mut ultimo) = rx.recv() {
-                    // Si se acumularon varios cambios, alcanza con el último.
-                    while let Ok(m) = rx.try_recv() {
-                        if m.0 != ultimo.0 {
-                            let _ = escribir_seguro(&ultimo.0, &ultimo.1);
-                        }
-                        ultimo = m;
-                    }
-                    let _ = escribir_seguro(&ultimo.0, &ultimo.1);
-                }
-            })
-            .ok();
-        Escritor { tx: Some(tx), hilo }
-    }
-}
-
-impl Escritor {
-    /// Deja `contenido` para guardar en `ruta`.
-    pub fn guardar(&self, ruta: PathBuf, contenido: Vec<u8>) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send((ruta, contenido));
-        }
-    }
-}
-
-impl Drop for Escritor {
-    /// Espera a que termine de escribir lo pendiente.
-    fn drop(&mut self) {
-        self.tx = None;
-        if let Some(h) = self.hilo.take() {
-            let _ = h.join();
-        }
-    }
-}
-
-/// El texto de un pánico.
-pub fn texto_de_panico(p: &(dyn Any + Send)) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "error desconocido".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,20 +159,5 @@ mod tests {
         }
         drop(f);
         assert_eq!(*hecho.lock().unwrap(), [0, 1, 3, 4]);
-    }
-
-    #[test]
-    fn guarda_lo_ultimo_antes_de_cerrar() {
-        let t = tempfile::tempdir().unwrap();
-        let (a, b) = (t.path().join("a.json"), t.path().join("b.json"));
-        let e = Escritor::default();
-        for n in 0..50 {
-            e.guardar(a.clone(), format!("{n}").into_bytes());
-        }
-        e.guardar(b.clone(), b"otro".to_vec());
-        e.guardar(a.clone(), b"final".to_vec());
-        drop(e);
-        assert_eq!(std::fs::read(a).unwrap(), b"final");
-        assert_eq!(std::fs::read(b).unwrap(), b"otro");
     }
 }

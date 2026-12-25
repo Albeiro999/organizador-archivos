@@ -185,11 +185,6 @@ impl Vista {
         self.grupos.iter().position(|g| g.nombre == nombre)
     }
 
-    /// Cuántos archivos se quedan en su lugar.
-    pub fn cantidad_quietos(&self) -> usize {
-        self.quietos.iter().map(|q| q.rutas.len()).sum()
-    }
-
     /// Renglones de una carpeta, con un encabezado por subcarpeta si hay más de una.
     pub fn renglones_de(&self, grupo: usize) -> Vec<Renglon> {
         let Some(g) = self.grupos.get(grupo) else {
@@ -553,7 +548,6 @@ mod tests {
             q,
             [(Motivo::AccesoDirecto, 2), (Motivo::DescargaSinTerminar, 1)]
         );
-        assert_eq!(v.cantidad_quietos(), 3);
     }
 
     #[test]

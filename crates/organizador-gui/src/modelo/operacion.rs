@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 
 use organizador_core::nucleo::Plan;
 
-use crate::vista::Vista;
-
 /// Qué se está haciendo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Que {
@@ -30,12 +28,9 @@ pub struct Operacion {
     total: usize,
     pub(super) hechos: Arc<AtomicUsize>,
     pub(super) detener: Arc<AtomicBool>,
-    /// Por pestaña: en qué turno se mueve cada archivo de su vista.
-    turnos: HashMap<u64, Vec<u32>>,
+    /// Por pestaña: cuántos archivos van antes que los suyos y cuántos son.
+    tramos: HashMap<u64, (usize, usize)>,
 }
-
-/// El turno de lo que no se mueve.
-const NUNCA: u32 = u32::MAX;
 
 impl Operacion {
     pub(super) fn nueva(que: Que, total: usize, ahora: Instant) -> Operacion {
@@ -45,29 +40,19 @@ impl Operacion {
             total,
             hechos: Arc::default(),
             detener: Arc::default(),
-            turnos: HashMap::new(),
+            tramos: HashMap::new(),
         }
     }
 
-    /// Anota en qué turno se mueve cada archivo. `planes`: los que se van a aplicar, en
-    /// orden; `de`: la pestaña y la vista de cada uno.
-    pub(super) fn con_turnos(mut self, de: &[(u64, Arc<Vista>)], planes: &[Plan]) -> Operacion {
-        let mut turno = 0u32;
-        for ((id, vista), plan) in de.iter().zip(planes) {
-            let mut v = vec![NUNCA; vista.len()];
-            // El plan es la vista con algunos menos, en el mismo orden.
-            let mut i = 0;
-            for m in plan {
-                while i < vista.len() && vista.movimiento(i as u32).origen != m.origen {
-                    i += 1;
-                }
-                if let Some(x) = v.get_mut(i) {
-                    *x = turno;
-                }
-                i += 1;
-                turno += 1;
-            }
-            self.turnos.insert(*id, v);
+    /// Anota qué parte es de cada pestaña. Los planes van en el orden en que se aplican.
+    pub(super) fn por_pestana<'a>(
+        mut self,
+        planes: impl IntoIterator<Item = (u64, &'a Plan)>,
+    ) -> Operacion {
+        let mut antes = 0;
+        for (id, plan) in planes {
+            self.tramos.insert(id, (antes, plan.len()));
+            antes += plan.len();
         }
         self
     }
@@ -91,32 +76,19 @@ impl Operacion {
         }
     }
 
-    /// Si el archivo número `i` de esa pestaña ya se movió.
-    pub fn ya_esta(&self, pestana: u64, i: u32) -> bool {
-        self.turnos
-            .get(&pestana)
-            .and_then(|t| t.get(i as usize))
-            .is_some_and(|t| *t != NUNCA && (*t as usize) < self.hechos())
-    }
-
     /// Lo mismo que [`Operacion::fraccion`], contando solo los archivos de esa pestaña.
     pub fn fraccion_de(&self, pestana: u64) -> f32 {
-        let Some(t) = self.turnos.get(&pestana) else {
-            return 0.0;
-        };
-        // Los de una carpeta van todos seguidos.
-        let suyos = t.iter().filter(|t| **t != NUNCA);
-        let (n, primero) = suyos.fold((0, NUNCA), |(n, p), t| (n + 1, p.min(*t)));
-        if n == 0 {
-            return 0.0;
+        match self.tramos.get(&pestana) {
+            Some(&(antes, n)) if n > 0 => {
+                self.hechos().saturating_sub(antes).min(n) as f32 / n as f32
+            }
+            _ => 0.0,
         }
-        let van = self.hechos().saturating_sub(primero as usize).min(n);
-        van as f32 / n as f32
     }
 
     /// Si se están ordenando los archivos de esa pestaña.
     pub fn es_de(&self, pestana: u64) -> bool {
-        self.turnos.contains_key(&pestana)
+        self.tramos.contains_key(&pestana)
     }
 
     /// Pide que pare. Lo hecho queda hecho y se puede deshacer.
@@ -146,7 +118,7 @@ mod tests {
     use super::*;
     use organizador_core::nucleo::{Huella, Modo, Movimiento, Razon};
 
-    fn vista(n: usize) -> Arc<Vista> {
+    fn plan(n: usize) -> Plan {
         let mut p = Plan::nuevo("/d".into(), Modo::Tipo, false);
         for i in 0..n {
             p.movimientos.push(Movimiento {
@@ -159,31 +131,31 @@ mod tests {
                 es_carpeta: false,
             });
         }
-        Arc::new(Vista::nueva(p))
+        p
     }
 
     #[test]
-    fn cada_archivo_llega_en_su_turno() {
-        let t = Instant::now();
-        let (a, b) = (vista(3), vista(2));
-        let sin_el_del_medio = a.plan.solo(|m| !m.origen.ends_with("1.jpg"));
-        let planes = [sin_el_del_medio, b.plan.clone()];
-        let o = Operacion::nueva(Que::Ordenar, 4, t).con_turnos(&[(7, a), (9, b)], &planes);
-        let estan = |o: &Operacion| -> Vec<bool> {
-            [(7, 0), (7, 1), (7, 2), (9, 0), (9, 1)]
-                .map(|(p, i)| o.ya_esta(p, i))
-                .to_vec()
-        };
-        assert_eq!(estan(&o), [false; 5]);
-        o.hechos.store(1, Ordering::Relaxed);
-        assert_eq!(estan(&o), [true, false, false, false, false]);
-        o.hechos.store(3, Ordering::Relaxed);
-        assert_eq!(estan(&o), [true, false, true, true, false]);
-        assert_eq!(o.fraccion(), 0.75);
-        o.hechos.store(99, Ordering::Relaxed);
-        assert_eq!((o.hechos(), o.fraccion()), (4, 1.0));
-        assert_eq!(estan(&o), [true, false, true, true, true]);
-        assert!(o.es_de(9) && !o.es_de(8) && !o.ya_esta(8, 0));
+    fn cada_pestana_avanza_con_lo_suyo() {
+        let (a, b) = (plan(3), plan(2));
+        let o = Operacion::nueva(Que::Ordenar, 5, Instant::now()).por_pestana([(7, &a), (9, &b)]);
+        for (hechos, primera, segunda) in [
+            (0, 0.0, 0.0),
+            (1, 1.0 / 3.0, 0.0),
+            (3, 1.0, 0.0),
+            (4, 1.0, 0.5),
+            (5, 1.0, 1.0),
+            // Si se cuentan de más, no se pasa.
+            (99, 1.0, 1.0),
+        ] {
+            o.hechos.store(hechos, Ordering::Relaxed);
+            assert_eq!(
+                (o.fraccion_de(7), o.fraccion_de(9)),
+                (primera, segunda),
+                "{hechos}"
+            );
+        }
+        assert_eq!((o.hechos(), o.fraccion()), (5, 1.0));
+        assert!(o.es_de(9) && !o.es_de(8) && o.fraccion_de(8) == 0.0);
     }
 
     #[test]

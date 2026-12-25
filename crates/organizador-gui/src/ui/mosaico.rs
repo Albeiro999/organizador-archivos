@@ -17,8 +17,6 @@ use egui::{lerp, pos2, vec2, Mesh, Painter, Pos2, Rect, Response, Sense, Ui, Vec
 use super::dibujo::{cuadradito, Cuadradito};
 use super::tema::Tema;
 
-/// Lo que tarda todo en acomodarse, en segundos.
-pub const DURACION: f64 = RETRASO + VUELO;
 /// Hasta cuánto espera el último en salir. Sale antes la fila de arriba.
 const RETRASO: f64 = 0.25;
 /// Lo que vuela cada uno.
@@ -200,11 +198,6 @@ impl Mosaico {
 
     pub fn grupos(&self) -> &[Grupo] {
         &self.grupos
-    }
-
-    /// Cuántos archivos representa cada cuadradito.
-    pub fn archivos_por_cuadradito(&self) -> usize {
-        self.por_ficha
     }
 
     /// La aclaración para quien quiera contar: «Cada cuadradito son 6 archivos».
