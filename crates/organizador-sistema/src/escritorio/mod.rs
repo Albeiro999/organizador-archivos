@@ -17,6 +17,7 @@ pub mod inicio;
 pub mod instancia;
 pub mod menu;
 pub mod pantalla;
+pub mod papelera;
 pub mod red;
 #[cfg(windows)]
 mod registro;

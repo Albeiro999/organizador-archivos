@@ -70,7 +70,7 @@ fn en_otro_hilo(f: impl FnOnce() -> io::Result<()> + Send + 'static) -> io::Resu
 
 #[cfg(windows)]
 mod interno {
-    use super::super::win::{ancho, comprobar, sin_prefijo};
+    use super::super::win::{ancho, comprobar, sin_prefijo, Com};
     use super::{io, Path};
     use crate::archivos::ruta_extendida;
     use std::ffi::{OsStr, OsString};
@@ -79,10 +79,7 @@ mod interno {
     use std::{mem, ptr};
     use windows_sys::Win32::Foundation::{ERROR_FILENAME_EXCED_RANGE, MAX_PATH};
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
-    use windows_sys::Win32::System::Com::{
-        CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
-        COINIT_DISABLE_OLE1DDE,
-    };
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::{
         SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteExW, SEE_MASK_FLAG_NO_UI,
         SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
@@ -179,25 +176,6 @@ mod interno {
 
     fn demasiado_larga() -> io::Error {
         io::Error::from_raw_os_error(ERROR_FILENAME_EXCED_RANGE as i32)
-    }
-
-    /// COM iniciado en este hilo, como lo necesitan las extensiones del Explorador.
-    struct Com;
-
-    impl Com {
-        fn iniciar() -> Option<Com> {
-            let modo = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
-            // SAFETY: el hilo es nuestro y termina después de soltar esto.
-            let hr = unsafe { CoInitializeEx(ptr::null(), modo as u32) };
-            (hr >= 0).then_some(Com)
-        }
-    }
-
-    impl Drop for Com {
-        fn drop(&mut self) {
-            // SAFETY: corresponde a un CoInitializeEx que salió bien en este mismo hilo.
-            unsafe { CoUninitialize() };
-        }
     }
 }
 

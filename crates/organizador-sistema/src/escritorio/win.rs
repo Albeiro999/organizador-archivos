@@ -8,6 +8,9 @@ use std::path::{Component, Path, PathBuf, Prefix};
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::System::Com::{
+    CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+};
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
 /// Texto terminado en cero, como lo pide Windows.
@@ -54,6 +57,26 @@ pub fn propio(objeto: HANDLE) -> io::Result<OwnedHandle> {
     }
     // SAFETY: no es nulo, lo acaba de crear quien llama y nadie más lo va a cerrar.
     Ok(unsafe { OwnedHandle::from_raw_handle(objeto) })
+}
+
+/// COM iniciado en este hilo, como lo necesita lo que habla con el Explorador.
+pub struct Com;
+
+impl Com {
+    pub fn iniciar() -> Option<Com> {
+        let modo = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
+        // SAFETY: se inicia y se suelta en el mismo hilo, porque `Com` no sale de la función
+        // que lo pide.
+        let hr = unsafe { CoInitializeEx(std::ptr::null(), modo as u32) };
+        (hr >= 0).then_some(Com)
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: corresponde a un CoInitializeEx que salió bien en este mismo hilo.
+        unsafe { CoUninitialize() };
+    }
 }
 
 /// Si es Windows 11 o posterior.
