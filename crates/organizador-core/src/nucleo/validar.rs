@@ -74,13 +74,7 @@ pub struct Lugares {
 impl Lugares {
     /// Los de este equipo.
     pub fn de_este_equipo() -> Self {
-        let texto = |p: PathBuf| {
-            fs::canonicalize(&p)
-                .map(sin_prefijo_verbatim)
-                .unwrap_or(p)
-                .to_string_lossy()
-                .into_owned()
-        };
+        let texto = |p: PathBuf| resolver(&p).to_string_lossy().into_owned();
         Lugares {
             personal: std::env::home_dir().map(texto),
             temporales: Some(texto(std::env::temp_dir())),
@@ -232,6 +226,12 @@ fn expandir_usuario(s: &str) -> String {
             }
         }
     }
+}
+
+/// La ruta de verdad: sin enlaces en el medio ni nombres cortos de Windows (`JUANPE~1`). Si no
+/// se puede saber, la misma.
+pub(crate) fn resolver(p: &Path) -> PathBuf {
+    fs::canonicalize(p).map_or_else(|_| p.to_path_buf(), sin_prefijo_verbatim)
 }
 
 /// Quita el prefijo `\\?\` que agrega `canonicalize` en Windows.

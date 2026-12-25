@@ -460,7 +460,7 @@ fn resumenes_sin_leer_todo() {
 #[test]
 fn buscar_adonde_fue_un_archivo() {
     let env = Entorno::nuevo();
-    let c = env.carpeta();
+    let c = organizador_core::nucleo::validar_carpeta(&env.carpeta()).unwrap();
     for n in ["Informe Año.pdf", "foto playa.jpg", "foto.jpg", "nota.txt"] {
         mk(&c.join(n));
     }

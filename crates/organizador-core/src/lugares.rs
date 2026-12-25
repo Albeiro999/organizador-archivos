@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::nucleo::norm;
+use crate::nucleo::{norm, resolver};
 
 /// Una carpeta conocida.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +31,22 @@ pub fn conocidos() -> Vec<Lugar> {
         let personal = std::env::home_dir().is_some_and(|h| norm(&h) == norm(&ruta));
         if !repetida && !personal {
             v.push(Lugar { nombre, ruta });
+        }
+    }
+    v
+}
+
+/// Las conocidas y, si alguna está detrás de un enlace a otro lado, también con su ruta de
+/// verdad: es la que aparece al recorrer el disco.
+pub(crate) fn como_sea_que_se_llegue() -> Vec<Lugar> {
+    let mut v = conocidos();
+    for i in 0..v.len() {
+        let real = resolver(&v[i].ruta);
+        if norm(&real) != norm(&v[i].ruta) {
+            v.push(Lugar {
+                nombre: v[i].nombre,
+                ruta: real,
+            });
         }
     }
     v

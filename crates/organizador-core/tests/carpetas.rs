@@ -397,6 +397,25 @@ fn las_carpetas_personales_no_se_confunden_ni_se_mueven() {
     let env = Entorno::nuevo();
     let casa = env.tmp.path().join("casa");
     env.con_home(&casa);
+    las_personales_quedan(&casa);
+}
+
+/// Hay quien muda sus carpetas a otro disco y deja un enlace: siguen siendo las suyas aunque
+/// se llegue por el otro lado.
+#[cfg(target_os = "linux")]
+#[test]
+fn las_carpetas_personales_detras_de_un_enlace() {
+    let env = Entorno::nuevo();
+    let casa = env.tmp.path().join("otro disco");
+    fs::create_dir_all(&casa).unwrap();
+    let enlace = env.tmp.path().join("casa");
+    std::os::unix::fs::symlink(&casa, &enlace).unwrap();
+    env.con_home(&enlace);
+    las_personales_quedan(&casa);
+}
+
+#[cfg(target_os = "linux")]
+fn las_personales_quedan(casa: &Path) {
     std::env::remove_var("XDG_CONFIG_HOME");
     crear(
         &casa.join(".config/user-dirs.dirs"),

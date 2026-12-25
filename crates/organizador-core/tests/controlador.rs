@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use common::*;
 use organizador_core::controlador::{self as ctl, Aplicacion};
 use organizador_core::historial::{self, TipoOperacion};
-use organizador_core::nucleo::{planificar, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento};
+use organizador_core::nucleo::{
+    planificar, validar_carpeta, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento,
+};
 use organizador_core::Error;
 
 fn planes(carpetas: &[&PathBuf]) -> Vec<Plan> {
@@ -154,10 +156,16 @@ fn devolver(id: &str, ruta: &Path) -> Result<ctl::Devolucion, Error> {
     ctl::devolver_uno(id, ruta, OpcionesDeshacer::default())
 }
 
+/// La carpeta de trabajo como queda escrita en el historial: la de los temporales puede estar
+/// detrás de un enlace, y en Windows tener un nombre corto.
+fn carpeta_real(env: &Entorno) -> PathBuf {
+    validar_carpeta(&env.carpeta()).unwrap()
+}
+
 #[test]
 fn devolver_un_solo_archivo_y_despues_el_resto() {
     let env = Entorno::nuevo();
-    let c = env.carpeta();
+    let c = carpeta_real(&env);
     for n in ["a.jpg", "b.jpg", "c.pdf"] {
         mk(&c.join(n));
     }
@@ -186,7 +194,7 @@ fn devolver_un_solo_archivo_y_despues_el_resto() {
 #[test]
 fn devolver_uno_por_uno_termina_de_deshacer() {
     let env = Entorno::nuevo();
-    let c = env.carpeta();
+    let c = carpeta_real(&env);
     mk(&c.join("a.jpg"));
     mk(&c.join("b.jpg"));
     let id = aplicar(&planes(&[&c])).ids().remove(0);
@@ -201,7 +209,7 @@ fn devolver_uno_por_uno_termina_de_deshacer() {
 #[test]
 fn devolver_uno_cuando_algo_cambio() {
     let env = Entorno::nuevo();
-    let c = env.carpeta();
+    let c = carpeta_real(&env);
     for n in ["a.jpg", "b.jpg", "c.jpg"] {
         mk(&c.join(n));
     }
@@ -233,7 +241,7 @@ fn devolver_uno_cuando_algo_cambio() {
 #[test]
 fn devolver_uno_solo_mira_lo_que_paso_con_ese() {
     let env = Entorno::nuevo();
-    let c = env.carpeta();
+    let c = carpeta_real(&env);
     mk(&c.join("a.jpg"));
     mk(&c.join("b.jpg"));
     let id = aplicar(&planes(&[&c])).ids().remove(0);

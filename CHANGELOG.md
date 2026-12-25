@@ -12,8 +12,10 @@ instalarlo.
 - **Modo automático.** Mantiene ordenadas las carpetas que elijas aunque la ventana esté
   cerrada: al momento, después de unos días, o solo avisando.
 - **Copias repetidas.** Encuentra archivos idénticos por dentro y aparta los que sobran
-  para que los revises.
-- **Buscador.** Escribís el nombre de un archivo y te dice a qué carpeta fue.
+  para que los revises. Después se pueden mandar a la Papelera desde ahí mismo.
+- **Buscador.** Escribís el nombre de un archivo y te dice a qué carpeta fue. Se puede
+  devolver uno solo, sin deshacer lo demás.
+- **Historial con detalle.** Al tocar una operación se ve cada archivo que movió.
 - **Reglas propias.** Por extensión o por lo que diga el nombre: a qué carpeta va, o que
   no se mueva.
 - **Clic derecho** en una carpeta para ordenarla desde el Explorador.

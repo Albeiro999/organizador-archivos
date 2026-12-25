@@ -105,7 +105,7 @@ pub fn buscar(
     avance: &mut dyn FnMut(Avance),
     detener: &dyn Fn() -> bool,
 ) -> Resultado<Hallazgos> {
-    let de_paso: Vec<PathBuf> = lugares::conocidos()
+    let de_paso: Vec<PathBuf> = lugares::como_sea_que_se_llegue()
         .into_iter()
         .filter(|l| matches!(l.nombre, "Descargas" | "Escritorio"))
         .map(|l| l.ruta)

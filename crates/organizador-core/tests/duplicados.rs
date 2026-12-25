@@ -14,7 +14,9 @@ use organizador_core::duplicados::{
     buscar, buscar_con, planes, Avance, Copia, Hallazgos, Repetido,
 };
 use organizador_core::historial::{self, TipoOperacion};
-use organizador_core::nucleo::{planificar, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento};
+use organizador_core::nucleo::{
+    planificar, validar_carpeta, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento,
+};
 use organizador_core::protegidos::Motivo;
 use organizador_core::textos::ClaseFallo;
 use organizador_core::Error;
@@ -441,8 +443,8 @@ fn lo_que_esta_en_descargas_se_aparta_primero() {
     ] {
         crear(&base.join(n), "igual", Some(ts(anio, 1, 1)));
     }
-    let raices = [base.join("Downloads"), base.join("Pictures")];
-    let de_paso = [base.join("Downloads")];
+    let raices = ["Downloads", "Pictures"].map(|n| validar_carpeta(&base.join(n)).unwrap());
+    let de_paso = [raices[0].clone()];
     let h = buscar_con(&raices, &de_paso, &mut |_| {}, &|| false).unwrap();
     assert_eq!(
         grupos(&h, base),

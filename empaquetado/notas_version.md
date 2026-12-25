@@ -21,8 +21,8 @@ abierto y no guardaba el historial si se cerraba a la mitad. Podés borrar el
 - **Modo automático:** mantiene ordenadas las carpetas que elijas, aunque la ventana esté
   cerrada.
 - **Copias repetidas:** encuentra las que son idénticas por dentro y las aparta para que las
-  revises.
-- **Buscador:** te dice adónde fue cada archivo.
+  revises. Después las podés mandar a la Papelera.
+- **Buscador:** te dice adónde fue cada archivo, y puede devolver uno solo.
 - **Reglas propias:** qué va a cada carpeta y qué no se mueve nunca.
 - **Clic derecho** en cualquier carpeta para ordenarla.
 - **Más cuidado:** anota cada movimiento antes de hacerlo, y no toca programas, proyectos,

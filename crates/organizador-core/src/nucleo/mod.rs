@@ -35,6 +35,7 @@ pub(crate) use planificar::{es_anio, es_mes, largo, nombres_de_destino, propios,
 pub use planificar::{
     mejorables, planificar, planificar_con, subcarpetas, EstadoSubcarpeta, Subcarpeta,
 };
+pub(crate) use validar::resolver;
 pub use validar::{motivo_rechazo, validar_carpeta, Lugares};
 
 use crate::error::Error;

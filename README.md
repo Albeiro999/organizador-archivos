@@ -68,7 +68,8 @@ cuando se juntaron varios. Lo que devolvés a su lugar no lo vuelve a tocar.
 ### Encuentra lo que está repetido
 
 Compara los archivos por dentro, no por el nombre. Las copias de más van a una carpeta
-aparte para que las mires y las borres vos si querés. Nunca aparta la última.
+aparte para que las mires, y desde ahí las mandás a la Papelera cuando quieras. Nunca
+aparta la última.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/copias-oscuro.png">
@@ -77,8 +78,9 @@ aparte para que las mires y las borres vos si querés. Nunca aparta la última.
 
 ### Se acuerda de todo
 
-¿Dónde quedó aquella factura? Escribí el nombre en Historial y te dice adónde fue. Y
-cualquier cosa que se haya ordenado se puede deshacer, aunque hayan pasado meses.
+¿Dónde quedó aquella factura? Escribí el nombre en Historial y te dice adónde fue. Si la
+querías donde estaba, la devolvés sola, sin tocar lo demás. Y todo lo que se haya
+ordenado se puede deshacer, aunque hayan pasado meses.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/historial-oscuro.png">
@@ -92,8 +94,10 @@ decís una vez y vale siempre.
 
 ## Lo que no hace
 
-- **No borra archivos.** Solo los cambia de carpeta. Lo único que quita son carpetas
-  que quedaron vacías, si le pediste ordenar también las subcarpetas.
+- **No borra archivos.** Los cambia de carpeta y nada más. A la Papelera van solamente
+  las copias repetidas que vos le digas, y antes de mandar cada una comprueba que la
+  otra siga estando. También quita las carpetas que quedaron vacías, si le pediste
+  ordenar lo que hay en las subcarpetas.
 - **No pisa nada.** Si en el destino ya hay uno con ese nombre, guarda el otro como
   `nombre (1)`.
 - **No desarma programas ni proyectos.** Si una carpeta parece uno, te avisa antes. Las

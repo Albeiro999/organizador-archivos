@@ -265,19 +265,21 @@ fn con_una_fecha_imposible_vale_cuando_llego() {
         "x",
         Some(ts(hoy.year() + 5, 3, 1)),
     );
-    // No todos los sistemas la guardan: Wine contesta la de modificación.
-    let creado = fs::metadata(c.join("del zip.pdf")).unwrap().created().ok();
-    let creado = creado.map(|t| chrono::DateTime::<Local>::from(t).year());
-    let anio = if creado == Some(hoy.year()) {
-        hoy.year().to_string()
-    } else {
-        "Sin fecha".to_string()
+    // No todos los sistemas la guardan: Wine contesta la de modificación, y macOS atrasa la de
+    // creación si se le pone una de modificación anterior.
+    let anio = |n: &str| {
+        let creado = fs::metadata(c.join(n)).unwrap().created().ok();
+        match creado.map(|t| chrono::DateTime::<Local>::from(t).year()) {
+            Some(a) if a == hoy.year() => a.to_string(),
+            _ => "Sin fecha".to_string(),
+        }
     };
     let p = plan(&c, Modo::TipoFecha, &Opciones::default());
     assert!(p.avisos.is_empty());
     let d = destinos(&p);
-    assert_eq!(d["del zip.pdf"], format!("PDF/{anio}/del zip.pdf"));
-    assert_eq!(d["del futuro.pdf"], format!("PDF/{anio}/del futuro.pdf"));
+    for n in ["del zip.pdf", "del futuro.pdf"] {
+        assert_eq!(d[n], format!("PDF/{}/{n}", anio(n)));
+    }
 }
 
 /// En Windows se le puede cambiar también la fecha de creación.

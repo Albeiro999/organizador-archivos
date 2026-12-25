@@ -550,7 +550,7 @@ pub fn planificar_con(
             )));
         }
     }
-    let conocidos = lugares::conocidos();
+    let conocidos = lugares::como_sea_que_se_llegue();
     let mut r = Recolector {
         modo,
         opciones,
