@@ -1,46 +1,129 @@
 name: Publicar versión
 
-# Se publica una versión cuando cambia el número de versión en Cargo.toml.
+# Cuando llega a `main` un número de versión que todavía no está publicado: prueba todo, arma el
+# instalador, lo prueba en Windows y recién entonces publica. Con una versión ya publicada no hace
+# nada. Desde otra rama tampoco.
 on:
   push:
     branches: [main]
-    paths: ["Cargo.toml", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+# De a una. Si llegan dos seguidas, la segunda ve lo que publicó la primera.
+concurrency:
+  group: publicar
+  cancel-in-progress: false
 
 jobs:
-  exe-windows:
-    runs-on: windows-latest
+  version:
+    name: Ver si hay una versión nueva
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      nueva: ${{ steps.ver.outputs.nueva }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - name: Compilar los ejecutables
-        run: cargo build --release -p ordenar -p organizador-gui
-      - name: Probar ordenar.exe
-        shell: bash
-        run: |
-          ./target/release/ordenar.exe --version
-          mkdir prueba && touch prueba/foto.jpg prueba/informe.pdf
-          ORGANIZADOR_HOME="$PWD/h" ./target/release/ordenar.exe prueba --aplicar
-          test -f "prueba/Imágenes/foto.jpg" && test -f prueba/PDF/informe.pdf
-      - name: Crear la versión en GitHub
-        shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: ver
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="v$(cargo metadata --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="ordenar"))')"
-          if gh release view "$version" >/dev/null 2>&1; then
-            echo "La versión $version ya está publicada."
-            exit 0
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::La versión «$version» tiene que ser de la forma 2.0.0."
+            exit 1
           fi
-          mkdir dist
-          cp target/release/organizador.exe dist/Organizador.exe
-          cp target/release/ordenar.exe dist/ordenar.exe
-          gh release create "$version" dist/Organizador.exe dist/ordenar.exe \
-            --target "$GITHUB_SHA" \
-            --title "Organizador de archivos $version" \
-            --notes-file empaquetado/notas_version.md
+          # La respuesta tiene que ser clara: si GitHub no contesta bien, no se sigue.
+          codigo() {
+            curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/$1"
+          }
+          publicada=$(codigo "releases/tags/v$version")
+          etiqueta=$(codigo "git/ref/tags/v$version")
+          case "$publicada $etiqueta" in
+            "200 "*)
+              echo "La versión $version ya está publicada."
+              echo "nueva=no" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+            "404 404") ;;
+            "404 200")
+              echo "::error::Ya existe la etiqueta v$version sin una versión publicada. Hay que revisarlo a mano."
+              exit 1 ;;
+            *)
+              echo "::error::No se pudo saber si la versión $version ya está publicada ($publicada, $etiqueta)."
+              exit 1 ;;
+          esac
+          notas=empaquetado/notas_version.md
+          if ! [ -s "$notas" ]; then
+            echo "::error::Faltan las notas de la versión: $notas."
+            exit 1
+          fi
+          if ! grep -qE "(^|[^0-9.])${version//./\\.}([^0-9]|$)" "$notas"; then
+            echo "::error file=$notas::Las notas no nombran la versión $version: ¿son las de la anterior?"
+            exit 1
+          fi
+          echo "nueva=si" >> "$GITHUB_OUTPUT"
+
+  pruebas:
+    name: Pruebas
+    needs: version
+    if: needs.version.outputs.nueva == 'si'
+    uses: ./.github/workflows/tests.yml
+
+  instalador:
+    name: Instalador
+    needs: version
+    if: needs.version.outputs.nueva == 'si'
+    uses: ./.github/workflows/instalador.yml
+
+  publicar:
+    name: Publicar
+    needs: [version, pruebas, instalador]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.nueva == 'si'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # El único trabajo que puede escribir. No compila ni corre nada del proyecto.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      ETIQUETA: v${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publicacion
+          path: publicacion
+      - name: Revisar lo que se va a publicar
+        working-directory: publicacion
+        run: |
+          diff <(find . -type f | sort) <(printf './%s\n' Organizador-Setup.exe Organizador-portable.zip SHA256SUMS.txt | sort)
+          sha256sum -c --strict SHA256SUMS.txt
+      - name: Dejar constancia de dónde se armó
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: publicacion/*
+      - name: Subir todo a un borrador y publicarlo recién cuando está completo
+        run: |
+          # Un borrador con esta etiqueta es de una vez anterior que se cortó.
+          gh api --paginate "repos/$GH_REPO/releases" \
+            --jq ".[] | select(.draft and .tag_name == \"$ETIQUETA\") | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+          gh release create "$ETIQUETA" publicacion/* --draft --target "$GITHUB_SHA" \
+            --title "Organizador de archivos ${ETIQUETA#v}" --notes-file empaquetado/notas_version.md
+          subidos=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq ".[] | select(.draft and .tag_name == \"$ETIQUETA\") | .assets[] | select(.state == \"uploaded\") | \"\(.size) \(.name)\"" | sort)
+          diff <(cd publicacion && stat -c '%s %n' -- * | sort) <(echo "$subidos")
+          gh release edit "$ETIQUETA" --draft=false --latest
+          test "$(gh api "repos/$GH_REPO/commits/$ETIQUETA" --jq .sha)" = "$GITHUB_SHA"

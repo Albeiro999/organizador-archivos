@@ -1,0 +1,17 @@
+diff --git a/crates/organizador-core/src/automatico.rs b/crates/organizador-core/src/automatico.rs
+index 8f55abf..fb72281 100644
+--- a/crates/organizador-core/src/automatico.rs
++++ b/crates/organizador-core/src/automatico.rs
+@@ -79,7 +79,11 @@ pub struct Configuracion {
+ impl Configuracion {
+     /// Lee la configuración guardada. Si no hay, o no se entiende, vacía.
+     pub fn cargar() -> Configuracion {
+-        Configuracion::default()
++        crate::historial::directorio_base()
++            .ok()
++            .and_then(|d| std::fs::read(d.join("automatico.json")).ok())
++            .and_then(|b| serde_json::from_slice(&b).ok())
++            .unwrap_or_default()
+     }
+ 
+     /// Guarda la configuración.

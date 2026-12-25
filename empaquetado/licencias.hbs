@@ -1,0 +1,23 @@
+LICENCIAS DE TERCEROS
+
+Organizador de archivos es software libre, con licencia MIT (está en LICENCIA.txt). Está hecho
+con las letras y las bibliotecas de esta lista, que son de otras personas y tienen su propia
+licencia. Gracias a todas ellas. También lleva la biblioteca estándar de Rust
+(https://github.com/rust-lang/rust), con licencia MIT o Apache 2.0.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} - {{{crate.repository}}}{{/if}}
+{{#unless ../source_path}}
+{{#each crate.authors}}
+      {{{this}}}
+{{/each}}
+{{/unless}}
+{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}
