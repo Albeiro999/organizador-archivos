@@ -738,7 +738,9 @@ fn lista_de_archivos(
             falta: false,
             foco: v.ordenar.cursor.and_then(|c| c.foco),
         });
-    let tenia = cursor.foco.take();
+    let enfocado = ui.memory(|m| m.focused());
+    let tenia = cursor.foco.take().filter(|id| enfocado == Some(*id));
+    let mut sigue = false;
     let todo = ui.max_rect();
     let lugar = |n: usize| {
         let y = todo.top() + (n as f32 - rango.start as f32) * FilaArchivo::ALTO;
@@ -793,6 +795,7 @@ fn lista_de_archivos(
         let a_opciones = cursor.en_opciones || primero.is_none();
         for (r, en_opciones) in [(primero, false), (r.opciones, true)] {
             let Some(r) = r else { continue };
+            sigue |= tenia == Some(r.id);
             if cursor.falta && a_opciones == en_opciones {
                 cursor.falta = false;
                 r.request_focus();
@@ -822,8 +825,8 @@ fn lista_de_archivos(
             ui.scroll_to_rect(lugar(n), None);
             ui.request_repaint();
         }
-    } else if tenia.is_some() && cursor.foco.is_none() && ui.memory(|m| m.focused()) == tenia {
-        // Lo que tenía el foco dejó de estar (uno que ya no se queda): sigue el que quedó ahí.
+    } else if tenia.is_some() && !sigue {
+        // Lo que tenía el foco ya no está, porque cambió la lista: lo sigue el que quedó ahí.
         cursor.falta = true;
         ui.request_repaint();
     }
