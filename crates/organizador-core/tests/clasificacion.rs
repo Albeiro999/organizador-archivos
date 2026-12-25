@@ -202,7 +202,7 @@ fn si_no_se_puede_abrir_manda_el_nombre() {
     for n in ["foto.jpg", "firma.key", "factura"] {
         let r = c.join(n);
         mk(&r);
-        fs::set_permissions(&r, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&r, fs::Permissions::from_mode(0o000)).unwrap();
     }
     let p = plan(&c, Modo::Tipo, &Opciones::default());
     assert!(p.avisos.is_empty());
@@ -265,11 +265,10 @@ fn con_una_fecha_imposible_vale_cuando_llego() {
         "x",
         Some(ts(hoy.year() + 5, 3, 1)),
     );
-    let guarda_creacion = fs::metadata(c.join("del zip.pdf"))
-        .unwrap()
-        .created()
-        .is_ok();
-    let anio = if guarda_creacion {
+    // No todos los sistemas la guardan: Wine contesta la de modificación.
+    let creado = fs::metadata(c.join("del zip.pdf")).unwrap().created().ok();
+    let creado = creado.map(|t| chrono::DateTime::<Local>::from(t).year());
+    let anio = if creado == Some(hoy.year()) {
         hoy.year().to_string()
     } else {
         "Sin fecha".to_string()
