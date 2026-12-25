@@ -28,15 +28,15 @@ New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\
 cmdkey /generic:TERMSRV/127.0.0.2 /user:persona /pass:$clave | Out-Null
 Set-Content C:\diag\arranque.cmd "@echo off`r`nset ORGANIZADOR_HOME=C:\diag\home-remoto`r`nstart `"`" `"$exe`" `"$d`" 2> C:\diag\sal\remoto-err.txt"
 New-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' Diag -Value 'cmd /c C:\diag\arranque.cmd' -Force | Out-Null
-Set-Content C:\diag\r.rdp "full address:s:127.0.0.2`r`nusername:s:persona`r`nscreen mode id:i:1`r`ndesktopwidth:i:1600`r`ndesktopheight:i:900`r`ndesktopscalefactor:i:200`r`nauthentication level:i:0`r`nprompt for credentials:i:0`r`nredirectclipboard:i:0`r`nredirectprinters:i:0`r`nsmart sizing:i:0`r`nwinposstr:s:0,1,0,0,1700,1000"
-Start-Process mstsc -ArgumentList 'C:\diag\r.rdp'
+$rdp = [Environment]::GetFolderPath('MyDocuments') + '\Default.rdp'; Set-Content $rdp "full address:s:127.0.0.2`r`nusername:s:persona`r`nscreen mode id:i:1`r`ndesktopwidth:i:1600`r`ndesktopheight:i:900`r`ndesktopscalefactor:i:200`r`nauthentication level:i:0`r`nprompt for credentials:i:0`r`nredirectclipboard:i:0`r`nredirectprinters:i:0`r`nsmart sizing:i:0`r`nwinposstr:s:0,1,0,0,1700,1000"
+Start-Process mstsc -ArgumentList '/v:127.0.0.2'
 foreach ($k in 1..9) { Start-Sleep 10; Captura "40-remoto-$k"; $p = Get-CimInstance Win32_Process -Filter "Name='organizador.exe'"; "  $k`: $(@($p).Count) organizador en sesión $($p.SessionId)"; if ($k -eq 3) { [W]::De(0) | Where-Object { [W]::IsWindowVisible($_) } | ForEach-Object { "    $([W]::Clase($_)) | $([W]::Texto($_))" } }; if ($p -and $k -gt 5) { break } }
 query user
 Get-Content C:\diag\sal\remoto-err.txt -ErrorAction SilentlyContinue
 if ($p) {
   Seccion 'la misma sesión, desconectada y vuelta a conectar'
   $id = @($p)[0].ProcessId; Get-Process mstsc | Stop-Process -Force; Start-Sleep 5; Cpu $id 8; "sigue: $([bool](Get-Process -Id $id -ErrorAction SilentlyContinue))"
-  Start-Process mstsc -ArgumentList 'C:\diag\r.rdp'; Start-Sleep 20; Captura '41-reconectada'; "sigue: $([bool](Get-Process -Id $id -ErrorAction SilentlyContinue))"; Cpu $id 8
+  Start-Process mstsc -ArgumentList '/v:127.0.0.2'; Start-Sleep 20; Captura '41-reconectada'; "sigue: $([bool](Get-Process -Id $id -ErrorAction SilentlyContinue))"; Cpu $id 8
   Seccion 'dos personas a la vez'
   $v = Start-Process $exe -PassThru; $h = Esperar-Ventana; Start-Sleep 3; "abrió también en esta sesión: $([bool]$h)"; Captura '42-dos-personas'
   $c = Start-Process $exe -ArgumentList '--cerrar' -PassThru -Wait; "--cerrar salió con $($c.ExitCode)"; Get-Process organizador -ErrorAction SilentlyContinue | ForEach-Object { "  queda $($_.Id) en la sesión $($_.SessionId)" }
