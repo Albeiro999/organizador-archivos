@@ -290,7 +290,7 @@ fn destino(
     };
     let mut seguir = false;
     let r = Dialogo::nuevo("¿A qué carpeta va?", boton)
-        .ancho(744.0)
+        .ancho(792.0)
         .con_campos()
         .se_puede(vale.is_some())
         .mostrar_con(ui.ctx(), "destino", |ui| {
@@ -369,7 +369,7 @@ fn opciones_por_dentro(
         ui,
         &mut p.recursivo,
         "Ordenar también lo que hay en las subcarpetas",
-        "Saca los archivos de adentro y quita las que queden vacías.",
+        "Saca los archivos de adentro y quita las subcarpetas que queden vacías.",
     );
     if p.recursivo {
         subcarpetas(ui, pestana, &mut p.subcarpetas);
@@ -499,7 +499,7 @@ fn regla(ui: &Ui, m: &Modelo, r: &mut ReglaNueva, luego: &Luego) -> bool {
     let armada = r.armar();
     let se_puede = armada.problema().is_none();
     let respuesta = Dialogo::nuevo("Una regla nueva", "Guardar la regla")
-        .texto("Vale para todas las carpetas que ordenes, y también cuando se ordenan solas.")
+        .texto("Vale para todas las carpetas que ordenes, también en automático.")
         .ancho(580.0)
         .con_campos()
         .se_puede(se_puede)

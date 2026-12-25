@@ -172,6 +172,7 @@ fn cuadraditos_en_marcha(ui: &Ui, zona: Rect, color: Color32) {
 #[must_use = "hay que agregarlo con ui.add(…)"]
 pub struct Boton<'a> {
     pub(super) texto: Cow<'a, str>,
+    nombre: Option<Cow<'a, str>>,
     icono: Option<(Icono, f32)>,
     chico: bool,
     /// Los que abren un menú llevan una flecha, y quedan marcados mientras está abierto.
@@ -182,10 +183,17 @@ impl<'a> Boton<'a> {
     pub fn nuevo(texto: impl Into<Cow<'a, str>>) -> Self {
         Boton {
             texto: texto.into(),
+            nombre: None,
             icono: None,
             chico: false,
             abierto: None,
         }
+    }
+
+    /// Lo que dice el lector de pantalla cuando hay varios que dicen lo mismo: «Deshacer» de qué.
+    pub fn nombre(mut self, nombre: impl Into<Cow<'a, str>>) -> Self {
+        self.nombre = Some(nombre.into());
+        self
     }
 
     pub fn icono(mut self, icono: Icono) -> Self {
@@ -224,7 +232,8 @@ impl Widget for Boton<'_> {
             Sense::click(),
         );
         foco::traer(ui, &r, rect);
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &*self.texto));
+        let dicho = self.nombre.as_ref().unwrap_or(&self.texto);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), &**dicho));
         if !ui.is_rect_visible(rect) {
             return r;
         }
@@ -337,6 +346,7 @@ impl Widget for BotonIcono<'_> {
 #[must_use = "hay que agregarlo con ui.add(…)"]
 pub struct Enlace<'a> {
     texto: Cow<'a, str>,
+    nombre: Option<Cow<'a, str>>,
     letra: Letra,
     suave: bool,
     una_linea: bool,
@@ -346,6 +356,7 @@ impl<'a> Enlace<'a> {
     pub fn nuevo(texto: impl Into<Cow<'a, str>>) -> Self {
         Enlace {
             texto: texto.into(),
+            nombre: None,
             letra: Letra::Fuerte,
             suave: false,
             una_linea: false,
@@ -355,6 +366,12 @@ impl<'a> Enlace<'a> {
     /// Si no entra en lo que queda del renglón, se corta con puntos suspensivos.
     pub fn una_linea(mut self) -> Self {
         self.una_linea = true;
+        self
+    }
+
+    /// Como [`Boton::nombre`].
+    pub fn nombre(mut self, nombre: impl Into<Cow<'a, str>>) -> Self {
+        self.nombre = Some(nombre.into());
         self
     }
 
@@ -380,7 +397,8 @@ impl Widget for Enlace<'_> {
         };
         // Ocupa un renglón, pero se puede apretar en una zona más alta.
         let (rect, r) = reservar(ui, galley.size(), Sense::click());
-        r.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), &*self.texto));
+        let dicho = self.nombre.as_ref().unwrap_or(&self.texto);
+        r.widget_info(|| WidgetInfo::labeled(Role::Link, ui.is_enabled(), &**dicho));
         if ui.is_rect_visible(rect) {
             let t = Tema::de(ui);
             let q = toque(ui, &r);

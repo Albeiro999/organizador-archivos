@@ -110,7 +110,9 @@ impl<'a> Aviso<'a> {
         } else {
             0.0
         };
-        let al_lado = interior - mitad >= 240.0;
+        // Un detalle largo en una columna fina queda como una tira; un título solo, no.
+        let minimo = if self.detalle.is_some() { 280.0 } else { 240.0 };
+        let al_lado = interior - mitad >= minimo;
         let ancho_texto = if al_lado { interior - mitad } else { interior };
 
         let titulo = parrafo(ui, &self.titulo, Letra::Fuerte, ancho_texto, 1.3);

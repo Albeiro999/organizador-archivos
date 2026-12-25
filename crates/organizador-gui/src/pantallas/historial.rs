@@ -1,12 +1,16 @@
-//! Todo lo que se ordenó: buscar dónde quedó algo y volver atrás.
+//! Todo lo que se ordenó: buscar dónde quedó algo y deshacer.
 
 use chrono::NaiveDateTime;
-use eframe::egui::{Align, Frame, Layout, Margin, Rect, ScrollArea, Ui, Vec2};
+use eframe::egui::{
+    Align, Frame, Layout, Margin, Rect, ScrollArea, TextWrapMode, Ui, UiBuilder, Vec2,
+};
 use organizador_core::categorias::CARPETAS;
 use organizador_core::historial::Resumen;
 use organizador_core::textos::{miles, plural};
 
-use super::lugar::{chica, columna, dos_renglones, en, extremos, fuerte, linea, marco, margen};
+use super::lugar::{
+    chica, columna, dos_renglones, en, extremos, fuerte, linea, marco, margen, FILA_LARGA,
+};
 use super::{Luego, Pantallas};
 use crate::modelo::historial::{Hallado, LIMITE};
 use crate::modelo::{Dialogo, Modelo};
@@ -19,6 +23,8 @@ use crate::ui::{
 /// Alto de una operación, con su línea.
 const FILA: f32 = 67.0;
 const BUSCADOR: f32 = 620.0;
+/// Lo que entra la barra de desplazamiento en el margen de la hoja.
+const BARRA: f32 = 18.0;
 
 pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect, luego: &Luego) {
     let hoja = marco(ui, ventana, false, false).hoja;
@@ -46,7 +52,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
             if h.filas.is_some() {
                 ui.add_space(10.0);
                 let texto = "Acá va a quedar anotado cada archivo que se mueva, para encontrarlo \
-                             o para volver atrás.";
+                             o para deshacerlo.";
                 ui.add(Texto::parrafo(texto).suave());
             }
             return;
@@ -146,13 +152,15 @@ pub(super) fn un_archivo(
                 return;
             }
             ui.spacing_mut().item_spacing.x = 8.0;
-            if ui.add(Boton::nuevo("Mostrar").chico()).clicked() {
+            let mostrar = Boton::nuevo("Mostrar").nombre(format!("Mostrar {}", a.nombre));
+            if ui.add(mostrar.chico()).clicked() {
                 let ruta = a.ruta.clone();
                 luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
             }
             let de = m.ruta_legible(a.origen.parent().unwrap_or(&a.origen));
+            let devolver = Boton::nuevo("Devolver").nombre(format!("Devolver {}", a.nombre));
             let devolver = ui
-                .add_enabled(m.operacion().is_none(), Boton::nuevo("Devolver").chico())
+                .add_enabled(m.operacion().is_none(), devolver.chico())
                 .on_hover_text(format!("Vuelve a {de}, donde estaba."));
             if devolver.clicked() {
                 let a = a.clone();
@@ -165,10 +173,20 @@ pub(super) fn un_archivo(
 // ---------------------------------------------------------------- operaciones
 
 fn operaciones(ui: &mut Ui, m: &Modelo, v: &Pantallas, filas: &[Resumen], luego: &Luego) {
-    ui.add_space(34.0);
+    ui.add_space(29.0);
+    let ancho = ui.available_width().min(FILA_LARGA);
+    let titulo = ui.available_rect_before_wrap();
+    let titulo = titulo.with_max_x(titulo.left() + ancho);
+    let titulo = titulo.with_max_y(titulo.top() + 36.0);
+    ui.advance_cursor_after_rect(titulo);
+    let mut arriba = ui.new_child(
+        UiBuilder::new()
+            .max_rect(titulo)
+            .layout(super::lugar::abajo()),
+    );
     extremos(
-        ui,
-        26.0,
+        &mut arriba,
+        36.0,
         |ui| {
             ui.add(Texto::subtitulo("Todo lo que se ordenó"));
         },
@@ -183,7 +201,7 @@ fn operaciones(ui: &mut Ui, m: &Modelo, v: &Pantallas, filas: &[Resumen], luego:
             });
         },
     );
-    ui.add_space(6.0);
+    ui.add_space(1.0);
     let ilegibles = m.historial().ilegibles.len();
     if ilegibles > 0 {
         let texto = format!(
@@ -196,15 +214,20 @@ fn operaciones(ui: &mut Ui, m: &Modelo, v: &Pantallas, filas: &[Resumen], luego:
             .mostrar(ui, |_| {});
         ui.add_space(6.0);
     }
-    ScrollArea::vertical()
-        .id_salt("operaciones")
-        .auto_shrink(false)
-        .show_rows(ui, FILA, filas.len(), |ui, rango| {
-            ui.set_max_width(ui.available_width() - 8.0);
-            for r in &filas[rango] {
-                ui.push_id(&r.id, |ui| una_operacion(ui, m, v, r, luego));
-            }
-        });
+    // La barra va en el margen, como en las demás pantallas.
+    let zona = ui.available_rect_before_wrap();
+    let con_barra = zona.with_max_x(zona.right() + BARRA);
+    en(ui, con_barra, super::lugar::abajo(), |ui| {
+        ScrollArea::vertical()
+            .id_salt("operaciones")
+            .auto_shrink(false)
+            .show_rows(ui, FILA, filas.len(), |ui, rango| {
+                ui.set_max_width(ancho);
+                for r in &filas[rango] {
+                    ui.push_id(&r.id, |ui| una_operacion(ui, m, v, r, luego));
+                }
+            });
+    });
 }
 
 fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Luego) {
@@ -217,21 +240,30 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
         luego.hacer(move |m| m.ver_operacion(&id));
     };
     // De a poco, lo menos importante deja lugar.
-    let (con_hilera, con_nota) = (ancho > 860.0, ancho > 620.0);
+    let (con_hilera, con_nota, con_fecha) = (ancho > 860.0, ancho > 620.0, ancho > 480.0);
     extremos(
         ui,
         FILA - 1.0,
         |ui| {
-            columna(ui, 146.0, |ui| {
-                ui.add(Texto::nuevo(t.cuando.as_str()).suave());
-            });
-            let nota = if con_nota { "" } else { &t.nota };
-            if que_fue(ui, &t.que, nota, t.se_puede_deshacer) {
+            if con_fecha {
+                columna(ui, 146.0, |ui| {
+                    ui.add(Texto::nuevo(t.cuando.as_str()).suave());
+                });
+            }
+            let debajo = match (con_fecha, con_nota || t.nota.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => t.nota.clone(),
+                (false, true) => t.cuando.clone(),
+                (false, false) => format!("{}. {}", t.cuando, t.nota),
+            };
+            if que_fue(ui, &t.que, &debajo, t.se_puede_deshacer) {
                 ver(luego);
             }
         },
         |ui| {
-            let mas = ui.add(BotonIcono::nuevo(Icono::Opciones, "Más opciones").suave());
+            let mas = ui.add(
+                BotonIcono::nuevo(Icono::Opciones, format!("Más opciones para {}", t.que)).suave(),
+            );
             menu(&mas, |ui| {
                 if t.se_puede_deshacer {
                     let archivos = ItemMenu::nuevo("Ver los archivos").icono(Icono::Buscar);
@@ -256,13 +288,16 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
                     return;
                 }
                 let b = Boton::nuevo("Deshacer").icono(Icono::Deshacer).chico();
+                let b = b.nombre(format!("Deshacer {}", t.que));
                 if ui.add_enabled(!ocupada, b).clicked() {
                     let ids = vec![r.id.clone()];
                     luego.hacer(move |m| m.pedir_deshacer(ids));
                 }
             });
             if con_nota {
-                columna(ui, 150.0, |ui| {
+                columna(ui, 158.0, |ui| {
+                    ui.set_max_width(ui.available_width() - 10.0);
+                    ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
                     ui.add(chica(t.nota.as_str()));
                 });
             }

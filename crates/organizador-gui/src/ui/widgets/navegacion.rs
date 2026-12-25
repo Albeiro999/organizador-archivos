@@ -43,16 +43,31 @@ impl<'a, T: PartialEq + Copy> Riel<'a, T> {
     pub fn mostrar(self, ui: &mut Ui, abierta: T) -> Option<T> {
         const LOGO: Vec2 = vec2(46.0, 40.0);
         const AIRE: f32 = 6.0;
+        /// Hasta dónde llega el logo, con su aire, y dónde empieza todo si no va.
+        const CON_LOGO: f32 = 76.0;
+        const SIN_LOGO: f32 = 8.0;
+        const ABAJO: f32 = 14.0;
         let zona = Rect::from_min_size(
             ui.available_rect_before_wrap().min,
             vec2(Self::ANCHO, ui.available_height()),
         );
         ui.advance_cursor_after_rect(zona);
-        let logo = Rect::from_min_size(
-            pos2(zona.center().x - LOGO.x / 2.0, zona.top() + 18.0),
-            LOGO,
-        );
-        iconos::logo(ui.painter(), logo);
+        // En una ventana baja primero cede el aire y después el logo: las partes del programa
+        // tienen que entrar todas, que entre ellas está cómo volver a achicar la letra.
+        let alto = alto_riel(ui);
+        let cuantas = (self.arriba.len() + self.abajo.len()) as f32;
+        let queda = zona.height() - cuantas * alto;
+        let con_logo = queda >= CON_LOGO;
+        let desde = if con_logo { CON_LOGO } else { SIN_LOGO };
+        let aire = ((queda - desde) / (cuantas + 1.0)).clamp(0.0, AIRE);
+        let al_borde = (queda - desde - cuantas * aire).clamp(0.0, ABAJO);
+        if con_logo {
+            let logo = Rect::from_min_size(
+                pos2(zona.center().x - LOGO.x / 2.0, zona.top() + 18.0),
+                LOGO,
+            );
+            iconos::logo(ui.painter(), logo);
+        }
 
         let mut elegida = None;
         let mut item = |ui: &mut Ui, i: &ItemRiel<'_, T>, y: f32| {
@@ -60,18 +75,17 @@ impl<'a, T: PartialEq + Copy> Riel<'a, T> {
                 elegida = Some(i.parte);
             }
         };
-        let alto = alto_riel(ui);
-        let mut y = logo.bottom() + 18.0 + AIRE;
+        let mut y = zona.top() + desde + aire;
         for i in self.arriba {
             item(ui, i, y);
-            y += alto + AIRE;
+            y += alto + aire;
         }
         // Abajo de todo, salvo que la ventana sea tan baja que se encimaría.
         let n = self.abajo.len() as f32;
-        let mut y = y.max(zona.bottom() - 14.0 - n * alto - (n - 1.0) * AIRE);
+        let mut y = y.max(zona.bottom() - al_borde - n * alto - (n - 1.0) * aire);
         for i in self.abajo {
             item(ui, i, y);
-            y += alto + AIRE;
+            y += alto + aire;
         }
         elegida
     }
@@ -287,7 +301,7 @@ impl<'a> Pestana<'a> {
                 if !(a_la_vista || con_foco) {
                     ui.set_opacity(0.0);
                 }
-                let nombre = format!("Sacar {} de la lista", self.nombre);
+                let nombre = format!("Quitar {} de la lista", self.nombre);
                 let b = ui.place(
                     zona,
                     BotonIcono::nuevo(Icono::Cerrar, nombre).chico().suave(),

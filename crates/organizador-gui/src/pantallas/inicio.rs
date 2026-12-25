@@ -9,7 +9,7 @@ use super::{Luego, Pantallas, Para};
 use crate::modelo::novedades;
 use crate::modelo::{Conocida, Cuanto, Modelo};
 use crate::textos;
-use crate::ui::{Boton, Enlace, Icono, Letra, TarjetaCarpeta, Texto};
+use crate::ui::{Boton, BotonPrincipal, Enlace, Icono, Letra, TarjetaCarpeta, Texto};
 
 /// Aire entre tarjetas.
 const ENTRE: f32 = 28.0;
@@ -60,10 +60,12 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, hoja: Rect, lu
         if !tranquilas.is_empty() {
             sin_nada(ui, &tranquilas, en_orden, luego);
         }
-        botones(ui, v, &con_algo, luego);
+        botones(ui, v, m.conocidas().is_empty(), &con_algo, luego);
         if let Some(nueva) = m.version_nueva() {
             ui.add_space(34.0);
-            let r = ui.add(Enlace::nuevo(format!("Ya salió la versión {nueva}")));
+            let r = ui.add(Enlace::nuevo(format!(
+                "Ya se puede bajar la versión {nueva}"
+            )));
             if r.clicked() {
                 luego.hacer(|m| m.abrir_enlace(&novedades::pagina()));
             }
@@ -111,7 +113,7 @@ fn una(ui: &mut Ui, m: &Modelo, c: &Conocida, luego: &Luego) {
         }
     }
     let detalle = if m.automatico().cuida(&c.lugar.ruta) && !texto.detalle.is_empty() {
-        format!("{}. Se ordena sola", texto.detalle)
+        format!("{}. En automático", texto.detalle)
     } else {
         texto.detalle
     };
@@ -147,14 +149,11 @@ fn sin_nada(ui: &mut Ui, cuales: &[&Conocida], solas: bool, luego: &Luego) {
     ui.add_space(26.0);
 }
 
-fn botones(ui: &mut Ui, v: &mut Pantallas, con_algo: &[&Conocida], luego: &Luego) {
+/// `ninguna`: no hay ninguna carpeta a la vista, así que elegir una es lo que hay para hacer.
+fn botones(ui: &mut Ui, v: &mut Pantallas, ninguna: bool, con_algo: &[&Conocida], luego: &Luego) {
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(12.0, 10.0);
-        let elegir = Boton::nuevo("Elegir otra carpeta").icono(Icono::Carpeta);
-        if ui.add(elegir).clicked() {
-            v.elegir = Some(Para::Ordenar);
-        }
         let juntas: Vec<_> = con_algo
             .iter()
             .filter(|c| sueltos(c).is_some())
@@ -165,6 +164,15 @@ fn botones(ui: &mut Ui, v: &mut Pantallas, con_algo: &[&Conocida], luego: &Luego
             if ui.add(boton).clicked() {
                 luego.hacer(move |m| m.abrir_varias(juntas));
             }
+        }
+        let elegir = if ninguna {
+            let boton = BotonPrincipal::nuevo("Elegir una carpeta").mediano();
+            ui.add(boton.icono(Icono::Carpeta))
+        } else {
+            ui.add(Boton::nuevo("Elegir otra carpeta").icono(Icono::Carpeta))
+        };
+        if elegir.clicked() {
+            v.elegir = Some(Para::Ordenar);
         }
         ui.add(Texto::nuevo("o arrastrá una hasta acá").suave());
     });

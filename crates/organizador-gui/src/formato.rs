@@ -93,6 +93,14 @@ pub fn momento(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
     }
 }
 
+/// Cuándo va a pasar algo: `hoy a las 15:20`, `mañana a las 9:20`, `el 12 de diciembre`.
+pub fn momento_que_viene(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
+    if (f.date() - ahora.date()).num_days() == 1 {
+        return momento(f, f).replacen("hoy", "mañana", 1);
+    }
+    momento(f, ahora)
+}
+
 /// Lo mismo, para encabezar una fila: `Hoy, 9:20`, `Martes, 11:40`, `12 de diciembre`,
 /// `12 dic 2025`.
 pub fn momento_corto(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
@@ -181,6 +189,13 @@ mod tests {
             assert_eq!(momento_corto(m(f), ahora), corto);
         }
         assert!(leer_momento("ayer").is_none());
+        for (f, texto) in [
+            ("2026-12-25T11:00:00", "hoy a las 11:00"),
+            ("2026-12-26T01:30:00", "mañana a la 1:30"),
+            ("2027-01-01T10:00:00", "el 1 de enero de 2027"),
+        ] {
+            assert_eq!(momento_que_viene(m(f), ahora), texto);
+        }
     }
 
     #[test]

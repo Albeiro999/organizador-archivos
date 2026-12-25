@@ -291,6 +291,11 @@ pub fn mejorables(n: usize) -> String {
     )
 }
 
+/// Lo que dice el botón que abre la lista de unos cuantos archivos.
+pub fn ver_cuales(n: usize) -> &'static str {
+    segun(n, "Ver cuál", "Ver cuáles")
+}
+
 /// Una carpeta de la pantalla inicial.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tarjeta {
@@ -434,12 +439,9 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     }
     if e.cambiados > 0 {
         parrafos.push(format!(
-            "{} desde que se {}. {} como {} ahora.",
-            segun(
-                e.cambiados,
-                "1 cambió",
-                &format!("{} cambiaron", miles(e.cambiados))
-            ),
+            "{} {} desde que se {}. {} como {} ahora.",
+            archivos(e.cambiados),
+            segun(e.cambiados, "cambió", "cambiaron"),
             segun(e.cambiados, "ordenó", "ordenaron"),
             segun(e.cambiados, "Vuelve", "Vuelven"),
             segun(e.cambiados, "está", "están")
@@ -448,7 +450,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     if e.no_estan > 0 {
         parrafos.push(format!(
             "{} ya no {} donde se {}: {} a mano. {} no {}.",
-            miles(e.no_estan),
+            archivos(e.no_estan),
             segun(e.no_estan, "está", "están"),
             segun(e.no_estan, "guardó", "guardaron"),
             segun(
@@ -463,7 +465,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
     if e.ocupados > 0 {
         parrafos.push(format!(
             "{} no {} volver con su nombre: en su lugar ya hay {}.",
-            miles(e.ocupados),
+            archivos(e.ocupados),
             segun(e.ocupados, "puede", "pueden"),
             segun(e.ocupados, "otro archivo", "otros archivos")
         ));
@@ -564,8 +566,8 @@ pub fn donde_quedo(x: &Hallado, carpeta: &str, ahora: Option<NaiveDateTime>) -> 
 /// Cómo se llama cada forma de cuidar una carpeta.
 pub fn cuidado(c: Cuidado) -> &'static str {
     match c {
-        Cuidado::Avisar => "Avisarme",
-        Cuidado::Ordenar => "Ordenar sola",
+        Cuidado::Avisar => "Solo avisarme",
+        Cuidado::Ordenar => "Ordenar",
     }
 }
 
@@ -587,20 +589,24 @@ pub fn cada(c: Cada) -> &'static str {
     }
 }
 
-/// Cómo está una carpeta que se cuida sola.
+/// Lo que se pregunta cuando aparecieron tantos juntos que conviene que lo decida la persona.
+pub fn en_espera(n: usize) -> Titulo {
+    titulo(
+        format!("Aparecieron {} juntos", archivos(n)),
+        "Como son muchos, no se movió nada. ¿Los ordeno?",
+    )
+}
+
+/// Cómo está una carpeta que se cuida sola. Vacío si ya se cuenta de otra forma.
 pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> String {
     let Some(s) = s.filter(|_| v.activa) else {
         return String::new();
     };
     if !s.disponible {
-        return "Ahora no se puede abrir. Sigue sola cuando vuelva a estar.".into();
+        return "Ahora no se puede abrir. Sigue cuando vuelva a estar.".into();
     }
-    if let Some(n) = s.en_espera {
-        return format!(
-            "{} {} juntos. No se movió nada: decime si los ordeno.",
-            segun(n, "Apareció", "Aparecieron"),
-            archivos(n)
-        );
+    if s.en_espera.is_some() {
+        return String::new();
     }
     let sueltos = |s: &Situacion| {
         format!(
@@ -781,7 +787,7 @@ pub fn boton_apartar(r: &Resultado) -> String {
     match r.cuenta() {
         (0, _) => "Apartar copias".into(),
         (n, bytes) => format!(
-            "Apartar {}, {}",
+            "Apartar {} ({})",
             plural(n, "copia", "copias"),
             tamano(bytes)
         ),
@@ -1065,9 +1071,9 @@ mod tests {
             todos.lines().take(6).collect::<Vec<_>>(),
             [
                 "Vuelve 1 archivo a su lugar.",
-                "1 cambió desde que se ordenó. Vuelve como está ahora.",
-                "1 ya no está donde se guardó: se movió o se borró a mano. Ese no vuelve.",
-                "1 no puede volver con su nombre: en su lugar ya hay otro archivo.",
+                "1 archivo cambió desde que se ordenó. Vuelve como está ahora.",
+                "1 archivo ya no está donde se guardó: se movió o se borró a mano. Ese no vuelve.",
+                "1 archivo no puede volver con su nombre: en su lugar ya hay otro archivo.",
                 "Deshacer y devolver ese con otro nombre",
                 "También se deshace 1 cosa que se hizo después, porque movió algunos de los \
                  mismos archivos.",
@@ -1152,7 +1158,8 @@ mod tests {
         s.sueltos = 7;
         assert_eq!(t(&v, &s), "Hay 7 archivos sueltos.");
         s.en_espera = Some(320);
-        assert!(t(&v, &s).starts_with("Aparecieron 320 archivos juntos."));
+        assert_eq!(t(&v, &s), "");
+        assert_eq!(en_espera(320).titulo, "Aparecieron 320 archivos juntos");
         s.disponible = false;
         assert!(t(&v, &s).starts_with("Ahora no se puede abrir."));
         v.activa = false;

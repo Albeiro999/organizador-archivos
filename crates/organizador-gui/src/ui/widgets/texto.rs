@@ -1,5 +1,6 @@
 //! Textos con los estilos de la guía, y nombres de archivo que se cortan en el medio.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use eframe::egui;
@@ -203,6 +204,35 @@ pub(crate) fn cortar_al_final(ui: &Ui, texto: &str, letra: Letra, ancho: f32) ->
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
+/// `nombre` con las palabras en el orden en que se dibujan. egui arma bien cada palabra árabe o
+/// hebrea, pero las pone de izquierda a derecha: la frase quedaría al revés.
+fn de_izquierda_a_derecha(nombre: &str) -> Cow<'_, str> {
+    let al_reves = |c: char| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+    if !nombre.contains(al_reves) {
+        return Cow::Borrowed(nombre);
+    }
+    let (base, extension) = nombre.split_at(nombre.rfind('.').unwrap_or(nombre.len()));
+    let mut palabras: Vec<&str> = base.split(' ').collect();
+    let otra = |p: &str| p.contains(|c: char| c.is_alphabetic() && !al_reves(c));
+    let mut i = 0;
+    while i < palabras.len() {
+        // Un número entre dos palabras va con ellas; en la punta, no.
+        let seguidas = palabras[i..].iter().take_while(|p| !otra(p));
+        let suyas = seguidas.collect::<Vec<_>>();
+        let suyas = suyas
+            .iter()
+            .rposition(|p| p.contains(al_reves))
+            .map_or(0, |ultima| ultima + 1);
+        if suyas > 0 && palabras[i].contains(al_reves) {
+            palabras[i..i + suyas].reverse();
+            i += suyas;
+        } else {
+            i += 1;
+        }
+    }
+    Cow::Owned(palabras.join(" ") + extension)
+}
+
 /// Lo menos que se deja ver antes de los puntos suspensivos y antes de la extensión.
 const COMIENZO: usize = 4;
 const FINAL: usize = 3;
@@ -212,6 +242,7 @@ const FINAL: usize = 3;
 ///
 /// Devuelve si hubo que cortarlo.
 pub fn cortar_en_el_medio(ui: &Ui, nombre: &str, letra: Letra, ancho: f32) -> (Arc<Galley>, bool) {
+    let nombre = &*de_izquierda_a_derecha(nombre);
     let entero = renglon(ui, nombre, letra);
     if entero.size().x <= ancho {
         return (entero, false);
@@ -289,4 +320,22 @@ pub(crate) fn alto_de(ui: &Ui, letra: Letra) -> f32 {
     letra
         .renglon()
         .unwrap_or_else(|| ui.fonts_mut(|f| f.row_height(&letra.fuente())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lo_que_se_lee_al_reves_queda_en_orden() {
+        for (nombre, dibujo) in [
+            ("foto.jpg", "foto.jpg"),
+            ("א ב ג.pdf", "ג ב א.pdf"),
+            ("informe א ב final.pdf", "informe ב א final.pdf"),
+            ("א 12 ב 3.pdf", "ב 12 א 3.pdf"),
+            ("ב  א", "א  ב"),
+        ] {
+            assert_eq!(de_izquierda_a_derecha(nombre), dibujo);
+        }
+    }
 }

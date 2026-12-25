@@ -345,7 +345,7 @@ pub struct RespuestaCarpeta {
 impl<'a> FilaCarpeta<'a> {
     pub const ALTO: f32 = 50.0;
     /// Con esto entran todos los nombres que pone el programa.
-    const NOMBRE: f32 = 196.0;
+    const NOMBRE: f32 = 214.0;
     const MARGEN: f32 = 12.0;
     const CUADRO: f32 = 30.0;
     /// Entre el nombre y los cuadraditos.
@@ -355,7 +355,7 @@ impl<'a> FilaCarpeta<'a> {
     /// empiezan a la misma altura. Si falta lugar, ceden primero los nombres largos.
     fn ancho_del_nombre(fila: f32) -> f32 {
         let queda = fila - 2.0 * Self::MARGEN - Self::CUADRO - Self::AIRE;
-        (queda - 200.0).clamp(132.0, Self::NOMBRE)
+        (queda - 190.0).clamp(132.0, Self::NOMBRE)
     }
 
     pub fn nueva(carpeta: &'a str, detalle: impl Into<Cow<'a, str>>) -> Self {
@@ -572,8 +572,8 @@ impl<'a> FilaArchivo<'a> {
             let en_uso = ui.data(|d| d.get_temp(recuerdo)).unwrap_or(false);
             let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(zona));
             if !en_uso && !fila.contains_pointer() {
-                // En reposo se ve apenas: se sabe que está sin llenar la lista de puntos.
-                hijo.multiply_opacity(0.45);
+                // En reposo se ve menos, sin dejar de verse: está en cada renglón.
+                hijo.multiply_opacity(0.8);
             }
             let boton = hijo.place(
                 zona,
@@ -662,6 +662,19 @@ mod tests {
         assert!((40..=46).contains(&asomados(1210)));
         assert_eq!(asomados(2_000_000), 46);
         assert!((0..5000).all(|n| asomados(n) <= asomados(n + 1)));
+    }
+
+    #[test]
+    fn entran_los_nombres_que_pone_el_programa() {
+        let ctx = egui::Context::default();
+        crate::ui::instalar(&ctx, false);
+        let mut salida = ctx.run_ui(Default::default(), |ui| {
+            for nombre in organizador_core::categorias::nombres_de_categorias() {
+                let ancho = renglon(ui, nombre, Letra::Fuerte).size().x;
+                assert!(ancho <= FilaCarpeta::NOMBRE, "{nombre}: {ancho}");
+            }
+        });
+        salida.textures_delta.clear();
     }
 
     #[test]
