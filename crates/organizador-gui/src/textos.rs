@@ -807,20 +807,65 @@ pub fn boton_apartar(r: &Resultado) -> String {
 
 /// Una regla, en dos partes: a cuáles se aplica y qué se hace.
 pub fn regla(r: &Regla) -> (String, String) {
-    // «Los .xml van», pero «Si el nombre dice… va».
-    let varios = r.contiene.is_none();
     let cuales = match (&r.extension, &r.contiene) {
         (Some(e), None) => format!("Los {e}"),
-        (Some(e), Some(c)) => format!("Un {e} que dice «{c}»"),
-        (None, c) => format!("Si el nombre dice «{}»", c.as_deref().unwrap_or_default()),
+        (Some(e), Some(c)) => format!("Los {e} con «{c}» en el nombre"),
+        (None, c) => format!(
+            "Los que tienen «{}» en el nombre",
+            c.as_deref().unwrap_or_default()
+        ),
     };
-    let que = match (&r.accion, varios) {
-        (Accion::Carpeta(c), true) => format!("van a {}", c.replace('/', " › ")),
-        (Accion::Carpeta(c), false) => format!("va a {}", c.replace('/', " › ")),
-        (_, true) => "no se mueven".into(),
-        (_, false) => "no se mueve".into(),
+    (cuales, que_hace(&r.accion))
+}
+
+fn que_hace(a: &Accion) -> String {
+    match a {
+        Accion::Carpeta(c) => format!("van a {}", en_camino(c)),
+        Accion::NoMover => "no se mueven".into(),
+    }
+}
+
+/// `Casa/Recibos` como se muestra: `Casa › Recibos`.
+fn en_camino(carpeta: &str) -> String {
+    carpeta.replace('/', " › ")
+}
+
+/// Mientras se escribe una regla, qué archivos entran o qué falta para saberlo. `otra`: la que
+/// ya había para esos mismos.
+pub fn regla_cuales(r: &Regla, otra: Option<&Regla>) -> String {
+    let mut t = match (&r.extension, &r.contiene) {
+        (None, None) => {
+            return "Falta decir cuáles: completá uno de los dos, o los dos.".into();
+        }
+        (Some(e), None) => format!("Entran los que terminen en {e}."),
+        (None, Some(c)) => format!("Entran los que tengan «{c}» en el nombre."),
+        (Some(e), Some(c)) => {
+            format!("Entran los que terminen en {e} y además tengan «{c}» en el nombre.")
+        }
     };
-    (cuales, que)
+    if let Some(otra) = otra {
+        t.push_str(&format!(
+            " Ya tenés una regla para esos ({}): esta la reemplaza.",
+            que_hace(&otra.accion)
+        ));
+    }
+    t
+}
+
+/// Dónde va a quedar la carpeta de una regla, o qué falta para saberlo. `en`: una carpeta de la
+/// persona, para el ejemplo. `conocida`: es una de las que ya se usan.
+pub fn regla_donde(a: &Accion, en: &str, conocida: bool) -> String {
+    match a {
+        Accion::NoMover => "Se quedan donde están en todas las carpetas que ordenes.".into(),
+        Accion::Carpeta(c) if c.is_empty() => {
+            "Falta el nombre. Poné el que quieras: si la carpeta no existe, se crea.".into()
+        }
+        Accion::Carpeta(c) => format!(
+            "{} dentro de la carpeta que ordenes. Por ejemplo, {en} › {}.",
+            if conocida { "Está" } else { "Se crea" },
+            en_camino(c)
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -1234,7 +1279,7 @@ mod tests {
         );
         assert_eq!(
             r(None, Some("recibo"), Accion::Carpeta("Casa/Recibos".into())),
-            "Si el nombre dice «recibo» va a Casa › Recibos"
+            "Los que tienen «recibo» en el nombre van a Casa › Recibos"
         );
         assert_eq!(
             r(Some(".blend"), None, Accion::NoMover),
@@ -1242,7 +1287,47 @@ mod tests {
         );
         assert_eq!(
             r(Some(".pdf"), Some("factura"), Accion::NoMover),
-            "Un .pdf que dice «factura» no se mueve"
+            "Los .pdf con «factura» en el nombre no se mueven"
+        );
+    }
+
+    #[test]
+    fn una_regla_a_medio_escribir() {
+        let r = |e: Option<&str>, c: Option<&str>, a| Regla {
+            extension: e.map(Into::into),
+            contiene: c.map(Into::into),
+            accion: a,
+        };
+        let cuales = |e, c| regla_cuales(&r(e, c, Accion::NoMover), None);
+        assert!(cuales(None, None).starts_with("Falta decir cuáles"));
+        assert_eq!(
+            cuales(Some(".xml"), None),
+            "Entran los que terminen en .xml."
+        );
+        assert_eq!(
+            cuales(None, Some("factura")),
+            "Entran los que tengan «factura» en el nombre."
+        );
+        assert_eq!(
+            cuales(Some(".pdf"), Some("factura")),
+            "Entran los que terminen en .pdf y además tengan «factura» en el nombre."
+        );
+        let otra = r(Some(".xml"), None, Accion::Carpeta("Casa/Facturas".into()));
+        assert_eq!(
+            regla_cuales(&otra, Some(&otra)),
+            "Entran los que terminen en .xml. Ya tenés una regla para esos (van a Casa › \
+             Facturas): esta la reemplaza."
+        );
+        let donde =
+            |c: &str, conocida| regla_donde(&Accion::Carpeta(c.into()), "Descargas", conocida);
+        assert!(donde("", false).starts_with("Falta el nombre."));
+        assert_eq!(
+            donde("Mis facturas", false),
+            "Se crea dentro de la carpeta que ordenes. Por ejemplo, Descargas › Mis facturas."
+        );
+        assert_eq!(
+            donde("Documentos/Casa", true),
+            "Está dentro de la carpeta que ordenes. Por ejemplo, Descargas › Documentos › Casa."
         );
     }
 

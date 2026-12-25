@@ -1,14 +1,17 @@
 //! Los ajustes, las reglas y qué es este programa.
 
-use eframe::egui::{Rect, Ui};
+use std::cell::Cell;
+
+use eframe::egui::text::LayoutJob;
+use eframe::egui::{CursorIcon, Frame, Label, Margin, Rect, Sense, Ui};
 
 use super::aparte::Aparte;
-use super::lugar::{ajuste, desplazable, dos_columnas, extremos, fuerte, linea, marco, si_o_no};
+use super::lugar::{ajuste, desplazable, dos_columnas, extremos, linea, marco, si_o_no};
 use super::{Luego, Pantallas};
 use crate::ajustes::{Colores, Letra as Tamano};
 use crate::modelo::{novedades, Modelo};
 use crate::textos;
-use crate::ui::{Boton, Enlace, Icono, Segmentos, Texto};
+use crate::ui::{Boton, Enlace, Icono, Letra, Segmentos, Tema, Texto};
 
 const COLUMNA: f32 = 500.0;
 
@@ -117,30 +120,27 @@ fn reglas(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego) {
     ui.add_space(8.0);
     for r in reglas {
         let (cuales, que) = textos::regla(r);
+        let cambiar = Cell::new(false);
         extremos(
             ui,
             46.0,
+            |ui| cambiar.set(cambiar.get() | una_regla(ui, &cuales, &que)),
             |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = eframe::egui::vec2(4.0, 2.0);
-                    ui.add(fuerte(cuales.as_str()));
-                    ui.add(Texto::nuevo(que.as_str()).suave());
-                });
-            },
-            |ui| {
-                if ui
-                    .add(
-                        Enlace::nuevo("Quitar")
-                            .nombre(format!("Quitar la regla: {cuales} {que}"))
-                            .suave(),
-                    )
-                    .clicked()
-                {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                let quitar = Enlace::nuevo("Quitar").suave();
+                let dicho = format!("Quitar la regla: {cuales} {que}");
+                if ui.add(quitar.nombre(dicho)).clicked() {
                     let r = r.clone();
                     luego.hacer(move |m| m.cambiar_ajustes(|a| a.reglas.retain(|x| *x != r)));
                 }
+                let dicho = format!("Cambiar la regla: {cuales} {que}");
+                let enlace = Enlace::nuevo("Cambiar").suave().nombre(dicho);
+                cambiar.set(cambiar.get() | ui.add(enlace).clicked());
             },
         );
+        if cambiar.get() {
+            v.aparte = Some(Aparte::regla(r));
+        }
         linea(ui);
     }
     ui.add_space(14.0);
@@ -148,6 +148,19 @@ fn reglas(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego) {
     if ui.add(agregar).clicked() {
         v.aparte = Some(Aparte::Regla(Default::default()));
     }
+}
+
+/// Una regla en una frase. Devuelve si se tocó: es un atajo de «Cambiar», que va al lado.
+fn una_regla(ui: &mut Ui, cuales: &str, que: &str) -> bool {
+    let toca = ui.interact(ui.max_rect(), ui.unique_id().with("regla"), Sense::CLICK);
+    let t = Tema::de(ui);
+    let mut frase = LayoutJob::default();
+    frase.append(cuales, 0.0, Letra::Fuerte.formato(t.tinta));
+    let color = if toca.hovered() { t.tinta } else { t.suave };
+    frase.append(&format!(" {que}"), 0.0, Letra::Cuerpo.formato(color));
+    let aire = Frame::new().inner_margin(Margin::symmetric(0, 8));
+    aire.show(ui, |ui| ui.add(Label::new(frase).selectable(false)));
+    toca.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 fn acerca_de(ui: &mut Ui, v: &Pantallas, m: &Modelo, luego: &Luego) {

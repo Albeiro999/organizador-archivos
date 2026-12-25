@@ -123,7 +123,9 @@ impl Widget for Texto {
         } else {
             Role::Label
         };
-        r.widget_info(|| WidgetInfo::labeled(rol, ui.is_enabled(), &self.texto));
+        if !self.texto.is_empty() {
+            r.widget_info(|| WidgetInfo::labeled(rol, ui.is_enabled(), &self.texto));
+        }
         if ui.is_rect_visible(rect) {
             let pos = match galley.job.halign {
                 Align::LEFT => rect.left_top(),

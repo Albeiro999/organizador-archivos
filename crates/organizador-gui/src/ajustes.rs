@@ -395,6 +395,24 @@ impl Ajustes {
         self.reglas.push(regla);
     }
 
+    /// Cambia una regla y la deja en su lugar: entre dos igual de precisas gana la de más abajo.
+    /// Si ya no está, la agrega.
+    pub fn cambiar_regla(&mut self, antes: &Regla, nueva: Regla) {
+        let Some(lugar) = self.reglas.iter().position(|r| r == antes) else {
+            return self.agregar_regla(nueva);
+        };
+        if let Accion::Carpeta(c) = &nueva.accion {
+            self.recordar_carpeta(c);
+        }
+        // Otra para los mismos archivos sobra, como al agregar.
+        let mut n = 0..;
+        self.reglas
+            .retain(|r| n.next() == Some(lugar) || !r.mismos_archivos(&nueva));
+        if let Some(r) = self.reglas.iter_mut().find(|r| *r == antes) {
+            *r = nueva;
+        }
+    }
+
     /// Recuerda una carpeta que eligió la persona: lo que se guarde ahí ya está ordenado,
     /// aunque después la regla se borre.
     pub fn recordar_carpeta(&mut self, carpeta: &str) {
@@ -738,6 +756,33 @@ mod tests {
         assert_eq!(a.carpetas_propias, ["Facturas", "Trabajo"]);
         a.recordar_carpeta("facturas");
         assert_eq!(a.carpetas_propias.len(), 2);
+    }
+
+    #[test]
+    fn cambiar_una_regla_la_deja_en_su_lugar() {
+        let mut a = Ajustes::default();
+        for (e, c) in [(".xml", "Facturas"), (".csv", "Cuentas"), (".txt", "Notas")] {
+            a.agregar_regla(regla(e, c));
+        }
+        a.cambiar_regla(&regla(".csv", "Cuentas"), regla(".csv", "Trabajo/Cuentas"));
+        assert_eq!(
+            a.reglas,
+            [
+                regla(".xml", "Facturas"),
+                regla(".csv", "Trabajo/Cuentas"),
+                regla(".txt", "Notas")
+            ]
+        );
+        assert!(a.carpetas_propias.contains(&"Trabajo".to_string()));
+        // Si pasa a hablar de los mismos archivos que otra, queda una sola.
+        a.cambiar_regla(&regla(".txt", "Notas"), regla(".xml", "Notas"));
+        assert_eq!(
+            a.reglas,
+            [regla(".csv", "Trabajo/Cuentas"), regla(".xml", "Notas")]
+        );
+        // Una que ya no está se agrega: lo que la persona escribió no se pierde.
+        a.cambiar_regla(&regla(".zip", "x"), regla(".zip", "y"));
+        assert_eq!(a.reglas.last(), Some(&regla(".zip", "y")));
     }
 
     #[test]

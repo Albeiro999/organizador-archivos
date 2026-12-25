@@ -607,6 +607,77 @@ fn nada_se_encima_con_letra_mas_grande() {
     revisar_lugares(Letra::MasGrande);
 }
 
+/// Escribir una regla va diciendo qué falta y qué va a pasar; al volver, la carpeta abierta ya la
+/// tiene en cuenta; y se puede cambiar sin hacerla de nuevo.
+#[test]
+fn una_regla_se_hace_y_se_cambia() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.xml", "b.xml", "c.pdf"]);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.m().ir_a(Seccion::Ajustes);
+    x.quieta();
+    x.tocar("Agregar regla");
+    assert_eq!(x.foco().as_deref(), Some("Los que terminan en"));
+    let guardar = |x: &Mesa| !x.boton("Guardar la regla").accesskit_node().is_disabled();
+    assert!(!guardar(&x) && x.dice("Falta decir cuáles") && x.dice("Falta el nombre"));
+    x.boton("Los que terminan en").type_text("xml");
+    x.esperar("Entran los que terminen en .xml.");
+    assert!(!guardar(&x) && !x.dice("Falta decir cuáles") && x.dice("Falta el nombre"));
+    x.boton("Nombre de la carpeta").focus();
+    x.boton("Nombre de la carpeta").type_text("Mis facturas");
+    x.esperar("Se crea dentro de la carpeta que ordenes. Por ejemplo, Descargas › Mis facturas.");
+    assert!(guardar(&x) && !x.dice("Falta"));
+    // Lo mismo dice el lector de pantalla al llegar al campo.
+    let nombre = x.boton("Nombre de la carpeta");
+    let nota = nombre.accesskit_node().description().unwrap_or_default();
+    assert!(nota.contains("Descargas › Mis facturas"), "{nota}");
+    x.tecla(Modifiers::NONE, Key::Enter);
+    assert!(x.dialogo().is_none());
+    x.m().ir_a(Seccion::Ordenar);
+    x.quieta();
+    x.esperar("Mis facturas");
+
+    // Otra más, para ver que la primera no cambia de lugar.
+    let zip = Regla {
+        extension: Some(".zip".into()),
+        contiene: None,
+        accion: Accion::NoMover,
+    };
+    x.m().cambiar_ajustes(|a| a.agregar_regla(zip.clone()));
+    x.m().ir_a(Seccion::Ajustes);
+    x.quieta();
+    // Tocar la frase es lo mismo que «Cambiar».
+    x.0.get_by_label("Los .xml van a Mis facturas").click();
+    x.quieta();
+    assert!(x.dice("Cambiar la regla"));
+    let nodo = |x: &Mesa, n: &str| x.boton(n).accesskit_node().value();
+    assert_eq!(nodo(&x, "Los que terminan en").as_deref(), Some(".xml"));
+    assert_eq!(
+        nodo(&x, "Nombre de la carpeta").as_deref(),
+        Some("Mis facturas")
+    );
+    assert!(!x.dice("Ya tenés una regla"), "es la misma");
+    x.tecla(Modifiers::NONE, Key::Escape);
+    x.tocar("Cambiar la regla: Los .xml van a Mis facturas");
+    x.boton("Los que tienen en el nombre").focus();
+    x.boton("Los que tienen en el nombre").type_text("a");
+    x.esperar("Entran los que terminen en .xml y además tengan «a» en el nombre.");
+    x.tocar("Guardar la regla");
+    let r = &x.m().ajustes().reglas;
+    assert_eq!((r.len(), r[0].contiene.as_deref()), (2, Some("a")));
+    assert_eq!(r[1], zip);
+    // Si queda igual que otra, avisa antes.
+    x.tocar("Agregar regla");
+    x.boton("Los que terminan en").type_text(".zip");
+    x.esperar("Ya tenés una regla para esos (no se mueven): esta la reemplaza.");
+    // Una terminación que no existe se dice al lado del campo.
+    x.boton("Los que terminan en").type_text(", .rar");
+    x.esperar("Va una sola terminación");
+    assert!(!guardar(&x));
+}
+
 /// Una casa con de todo: carpetas que se cuidan solas, reglas, archivos repetidos e historial.
 fn casa_llena() -> (Banco, PathBuf) {
     let mut b = Banco::nuevo();
@@ -718,6 +789,66 @@ fn con_tab_se_llega_a_todo_con_todo_activado() {
     recorrer(&mut x, &d, se_recorre_con_tab);
 }
 
+/// Lo que ve un lector de pantalla: todo lo que nombra tiene un lugar en la ventana, y lo que
+/// se usa tiene nombre.
+#[track_caller]
+fn se_puede_leer(x: &Mesa, donde: &str) {
+    for n in x.0.root().children_recursive() {
+        let a = n.accesskit_node();
+        let rol = a.role();
+        // Lo que no se nombra: lo que solo contiene a otros y los pedazos de lo que se escribe.
+        let mudos = [Role::GenericContainer, Role::Window, Role::TextRun];
+        if mudos.contains(&rol) || a.is_hidden() {
+            continue;
+        }
+        let nombre = a.label().or_else(|| a.value()).unwrap_or_default();
+        let lugar = a.raw_bounds();
+        assert!(
+            lugar.is_some_and(|r| [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite())),
+            "{donde}: {rol:?} «{nombre}» no dice dónde está: {lugar:?}"
+        );
+        assert!(!nombre.is_empty(), "{donde}: {rol:?} sin nombre: {lugar:?}");
+    }
+}
+
+#[test]
+fn un_lector_de_pantalla_sabe_que_es_cada_cosa() {
+    let (b, d) = casa_llena();
+    let mut x = Mesa::nueva(b, 1180.0, 480.0);
+    recorrer(&mut x, &d, |x, donde| {
+        x.quieta();
+        se_puede_leer(x, donde);
+    });
+    // Las reglas y las opciones no entran en la ventana: ahí está la barra.
+    assert!(x.dice("Barra de desplazamiento"));
+
+    // De las pestañas y las carpetas una está elegida: no son botones que se prenden y apagan.
+    let elegida = |x: &Mesa, que: &str| {
+        let n = x.0.get_by(|n| {
+            matches!(n.role(), Role::Tab | Role::ListBoxOption)
+                && n.label().is_some_and(|t| t.starts_with(que))
+        });
+        let a = n.accesskit_node();
+        assert_eq!(a.toggled(), None, "{que}");
+        a.is_selected()
+    };
+    let d = x.0.state().1.carpeta("otra", &["a.jpg", "b.pdf", "c.mp3"]);
+    x.m().ir_a(Seccion::Ordenar);
+    x.m().abrir(&d);
+    x.quieta();
+    for (que, si) in [
+        ("Ordenar", true),
+        ("Automático", false),
+        ("Ajustes", false),
+        ("otra, 3", true),
+        ("Descargas", false),
+        ("Imágenes, 1 archivo", true),
+        ("Música, 1 archivo", false),
+    ] {
+        assert_eq!(elegida(&x, que), Some(si), "{que}");
+    }
+}
+
 /// En la ventana más chica se ven enteras todas las partes del programa: con la letra más
 /// grande, si no se llega a Ajustes no hay cómo volver a achicarla.
 #[test]
@@ -777,6 +908,8 @@ fn los_dialogos_entran() {
         (Letra::MasGrande, 720.0, 1300.0),
         (Letra::Normal, 720.0, 480.0),
         (Letra::MasGrande, 720.0, 480.0),
+        // La ventana más chica con la letra más grande, en puntos.
+        (Letra::MasGrande, 554.0, 369.0),
     ] {
         let (b, d) = casa_llena();
         let mut x = Mesa::nueva(b, ancho, alto);
@@ -790,6 +923,7 @@ fn los_dialogos_entran() {
             x.quieta();
             let (d, ventana) = (x.dialogo().unwrap(), x.0.ctx.content_rect());
             assert!(ventana.contains_rect(d), "{donde}: {d:?} no entra");
+            se_puede_leer(x, &donde);
             x.tecla(Modifiers::NONE, Key::Escape);
             assert!(x.dialogo().is_none(), "{donde}: Escape no lo cierra");
         };
