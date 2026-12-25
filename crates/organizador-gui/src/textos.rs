@@ -546,8 +546,8 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
             segun(e.no_estan, "guardó", "guardaron"),
             segun(
                 e.no_estan,
-                "se movió o se borró",
-                "se movieron o se borraron"
+                "se movió, se borró o está en la Papelera",
+                "se movieron, se borraron o están en la Papelera"
             ),
             segun(e.no_estan, "Ese", "Esos"),
             segun(e.no_estan, "vuelve", "vuelven")
@@ -969,14 +969,19 @@ pub fn envio(e: &Envio) -> (String, Vec<String>) {
         }
     };
     contar(
+        e.borradas,
+        "no entraba en la Papelera y se borró, como le contestaste a Windows.",
+        "no entraban en la Papelera y se borraron, como le contestaste a Windows.",
+    );
+    contar(
         cuantas(&|p| *p == Porque::EsLaUnica),
         "se quedó: no encontré la otra igual, así que puede ser la única.",
         "se quedaron: no encontré la otra igual, así que pueden ser las únicas.",
     );
     contar(
         cuantas(&|p| *p == Porque::Cambio),
-        "se quedó porque cambió después de apartarla.",
-        "se quedaron porque cambiaron después de apartarlas.",
+        "no se mandó: ya no está ahí, o cambió después de apartarla.",
+        "no se mandaron: ya no están ahí, o cambiaron después de apartarlas.",
     );
     contar(
         cuantas(&|p| *p == Porque::SinPapelera),
@@ -1161,6 +1166,7 @@ mod tests {
         let (titulo, detalles) = envio(&Envio {
             enviadas: 1,
             bytes: 5_000_000,
+            borradas: 1,
             quedaron: quedaron(&todos, 1),
         });
         assert_eq!(titulo, "1 copia en la Papelera");
@@ -1168,8 +1174,9 @@ mod tests {
             detalles,
             [
                 "Cuando la vacíes se liberan 4,8 MB.",
+                "1 no entraba en la Papelera y se borró, como le contestaste a Windows.",
                 "1 se quedó: no encontré la otra igual, así que puede ser la única.",
-                "1 se quedó porque cambió después de apartarla.",
+                "1 no se mandó: ya no está ahí, o cambió después de apartarla.",
                 "1 se quedó: ahí no hay Papelera, o no entra. Si no la necesitás, borrala vos.",
                 "1 está abierto en otro programa.",
             ]
@@ -1177,10 +1184,11 @@ mod tests {
         let (titulo, detalles) = envio(&Envio {
             enviadas: 0,
             bytes: 0,
+            borradas: 3,
             quedaron: quedaron(&todos, 3),
         });
         assert_eq!(titulo, "No se mandó ninguna copia a la Papelera");
-        assert_eq!(detalles.len(), todos.len());
+        assert_eq!(detalles.len(), todos.len() + 1);
         for d in &detalles {
             assert!(d.starts_with("3 "), "{d}");
             revisar(d);
@@ -1507,7 +1515,8 @@ mod tests {
             [
                 "Vuelve 1 archivo a donde estaba.",
                 "1 archivo cambió desde que se ordenó. Vuelve como está ahora.",
-                "1 archivo ya no está donde se guardó: se movió o se borró. Ese no vuelve.",
+                "1 archivo ya no está donde se guardó: se movió, se borró o está en la Papelera. \
+                 Ese no vuelve.",
                 "1 archivo no puede volver con su nombre: en su lugar ya hay otro archivo.",
                 "Deshacer y devolver ese con otro nombre",
                 "También se deshace 1 cosa que se hizo después, porque movió algunos de los \

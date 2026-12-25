@@ -32,11 +32,11 @@ fn enviar(env: &Entorno, cuales: &[Apartada]) -> Envio {
     let papelera = env.home_org.path().join("papelera");
     fs::create_dir_all(&papelera).unwrap();
     enviar_con(cuales, &|r| {
-        fs::rename(r, papelera.join(r.file_name().unwrap()))
+        fs::rename(r, papelera.join(r.file_name().unwrap())).map(|()| true)
     })
 }
 
-fn enviar_con(cuales: &[Apartada], papelera: &dyn Fn(&Path) -> io::Result<()>) -> Envio {
+fn enviar_con(cuales: &[Apartada], papelera: &dyn Fn(&Path) -> io::Result<bool>) -> Envio {
     let mut s = Seguimiento {
         avance: &mut |_, _| {},
         detener: &|| false,
@@ -144,7 +144,7 @@ fn si_cambia_mientras_se_compara_no_se_manda() {
             avance: &mut |_, _| {},
             detener: &detener,
         };
-        let e = mandar(&v, &|r| fs::remove_file(r), &mut s).unwrap();
+        let e = mandar(&v, &|r| fs::remove_file(r).map(|()| true), &mut s).unwrap();
         assert!(veces.get() > 5);
         assert!(v[0].ruta.exists() || leer(&otra) == texto, "{e:?}");
         if la_apartada {
@@ -164,7 +164,7 @@ fn la_otra_espera_hasta_el_final() {
     apartar(&c);
     let papelera = |r: &Path| {
         assert!(fs::write(&otra, "otra cosa").is_err() && fs::remove_file(&otra).is_err());
-        fs::remove_file(r)
+        fs::remove_file(r).map(|()| true)
     };
     assert_eq!(enviar_con(&pendientes().unwrap(), &papelera).enviadas, 1);
     assert_eq!(leer(&otra), "igual");
@@ -221,7 +221,7 @@ fn cada_una_figura_una_vez() {
         apartar(&c);
         let v = pendientes().unwrap();
         assert_eq!(v.len(), 1);
-        let e = enviar_con(&v, &|r| fs::remove_file(r));
+        let e = enviar_con(&v, &|r| fs::remove_file(r).map(|()| true));
         assert_eq!((e.enviadas, e.quedaron.len()), (1, 0));
     }
 }
@@ -242,6 +242,16 @@ fn si_no_se_puede_se_dice_y_se_puede_cortar() {
     let e = enviar_con(&v[..1], &|_| Err(io::ErrorKind::Unsupported.into()));
     assert_eq!(e.quedaron[0].1, Porque::SinPapelera);
 
+    // No entraba, y la persona dejó que Windows la borrara: no está en la Papelera.
+    let e = enviar_con(&v[2..], &|r| fs::remove_file(r).map(|()| false));
+    let esperado = Envio {
+        borradas: 1,
+        ..Envio::default()
+    };
+    assert_eq!(e, esperado);
+    let v = pendientes().unwrap();
+    assert_eq!(v.len(), 2);
+
     let hechas = Cell::new(0);
     let mut s = Seguimiento {
         avance: &mut |_, _| {},
@@ -249,11 +259,11 @@ fn si_no_se_puede_se_dice_y_se_puede_cortar() {
     };
     let papelera = |r: &Path| {
         hechas.set(hechas.get() + 1);
-        fs::remove_file(r)
+        fs::remove_file(r).map(|()| true)
     };
     let e = mandar(&v, &papelera, &mut s).unwrap();
     assert_eq!((e.enviadas, e.quedaron.len()), (1, 0));
-    assert_eq!(pendientes().unwrap().len(), 2);
+    assert_eq!(pendientes().unwrap().len(), 1);
     // Las que se devolvieron a su lugar ya no están apartadas.
     let mut s = Seguimiento {
         avance: &mut |_, _| {},
@@ -261,7 +271,7 @@ fn si_no_se_puede_se_dice_y_se_puede_cortar() {
     };
     ctl::deshacer_ids(&ids, OpcionesDeshacer::default(), &mut s).unwrap();
     assert!(pendientes().unwrap().is_empty());
-    assert_eq!(archivos(&c).len(), 3);
+    assert_eq!(archivos(&c).len(), 2);
 }
 
 // ------------------------------------------------------------ al azar
@@ -400,7 +410,7 @@ fn una_vuelta(semilla: u64) -> usize {
                     fs::rename(r, &ahi)?;
                     nuevas.borrow_mut().push((ahi, r.to_path_buf()));
                     llegaron.set(n + 1);
-                    Ok(())
+                    Ok(true)
                 });
                 assert_eq!(
                     antes,
