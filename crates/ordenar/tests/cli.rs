@@ -211,6 +211,21 @@ fn deshacer_parcial_permite_reintentar() {
     assert!(!c.join("Imágenes").exists());
 }
 
+#[test]
+fn deshacer_dice_si_alguno_ya_no_estaba() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("b.pdf"));
+    t.ordenar(&[s(&c), "--aplicar"]);
+    fs::rename(c.join("Imágenes"), c.join("Fotos")).unwrap();
+    let r = t.ordenar(&["deshacer"]);
+    assert!(r.out.contains("volvió 1 archivo"), "{}", r.out);
+    assert!(r.out.contains("ya no está"), "{}", r.out);
+    assert_eq!(r.codigo, 2);
+    assert_eq!(archivos(&c), ["Fotos/a.jpg", "b.pdf"]);
+}
+
 /// Si no, `ordenar "$X" --aplicar` con `X` sin valor ordenaría la carpeta actual.
 #[test]
 fn una_carpeta_sin_nombre_no_es_la_actual() {
