@@ -7,20 +7,18 @@ $exe = 'C:\diag\Programa\organizador.exe'; $env:ORGANIZADOR_HOME = 'C:\diag\home
 Preparar-Equipo; "medida $([W]::Medir(1920, 1080))"
 
 Seccion 'se pierde la placa de video'
-$d = 'C:\diag\cosas'; New-Item -ItemType Directory -Force $d | Out-Null; foreach ($k in 1..12) { Set-Content "$d\cosa $k.pdf" "$k" }
-foreach ($sin in $true, $false) {
-  if ($sin) { $env:DIAG_SIN_ARREGLO = '1' } else { Remove-Item Env:DIAG_SIN_ARREGLO }
-  $v = Start-Process C:\diag\Programa\perder.exe -ArgumentList "`"$d`"" -PassThru -RedirectStandardError "C:\diag\sal\perder-$sin.txt"; $h = Esperar-Ventana; Start-Sleep 5
-  Start-Sleep 9; foreach ($p in 200, 400, 600, 800) { [W]::SetCursorPos($p, $p) | Out-Null; Start-Sleep -Milliseconds 700 }
-  "sin el arreglo: $sin. Terminó: $($v.HasExited), ventanas $(@(Ventanas).Count)"; Get-Content "C:\diag\sal\perder-$sin.txt" | Select-Object -First 12
-  Apretar (@(Ventanas)[0]) '^Historial' 4; Start-Sleep 3; Captura "30-placa-sin-arreglo-$sin"; if (-not $v.HasExited) { Cpu $v.Id 5 }
-  Get-Process perder -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
-}
+$d = 'C:\diag\cosas'; New-Item -ItemType Directory -Force $d | Out-Null; foreach ($k in 1..4000) { [IO.File]::WriteAllText("$d\cosa $k.pdf", "$k") }
+$v = Start-Process C:\diag\Programa\perder.exe -ArgumentList "`"$d`"" -PassThru -RedirectStandardError "C:\diag\sal\perder.txt"; $h = Esperar-Ventana; $t = Get-Date; Start-Sleep 5
+$b = Encontrar $h '^Ordenar 4'; "botón: $($b.Current.Name)"; while (((Get-Date) - $t).TotalMilliseconds -lt 10800) { Start-Sleep -Milliseconds 20 }
+Apretar $h '^Ordenar 4'; foreach ($k in 1..10) { Start-Sleep 1; "  $k s: terminó $($v.HasExited), ventanas $(@(Ventanas).Count), sueltos $(@([IO.Directory]::GetFiles($d)).Count)"; if ($k -in 2, 5) { Captura "30-placa-$k" } }
+Get-Content C:\diag\sal\perder.txt | Select-Object -First 20; Captura '30-placa-despues'; "archivos en total: $(@(Get-ChildItem -Recurse -File $d).Count)"; Cpu $v.Id 5
+$h = @(Ventanas)[0]; Apretar $h '^Historial' 5; Start-Sleep 2; Captura '31-placa-historial'; Hijos $h | Where-Object { $_.Current.Name } | ForEach-Object { "    «$($_.Current.Name)»" }
+Get-Process perder -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
 if (Test-Path C:\diag\home\errores.log) { Get-Content C:\diag\home\errores.log }
 
 Seccion 'escritorio remoto'
 $clave = 'Prueba-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!A'
-net user persona $clave /add | Out-Null; net localgroup 'Remote Desktop Users' persona /add | Out-Null; net localgroup Administrators persona /add | Out-Null
+New-LocalUser persona -Password (ConvertTo-SecureString $clave -AsPlainText -Force) | Out-Null; net localgroup 'Remote Desktop Users' persona /add | Out-Null; net localgroup Administrators persona /add | Out-Null
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 0
 Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue

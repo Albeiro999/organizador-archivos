@@ -9,9 +9,9 @@ def cambiar(p, *pares):
 cambiar('crates/organizador-gui/Cargo.toml', ("[target.'cfg(windows)'.dependencies]\n", "[target.'cfg(windows)'.dependencies]\nwindows = { version = \"0.62\", features = [\"Win32_Graphics_Direct3D12\"] }\n"))
 cambiar('crates/organizador-gui/src/main.rs',
     ('#![forbid(unsafe_code)]\n', ''),
-    ('            let app = App::nueva(', '''            {
-                static YA: AtomicBool = AtomicBool::new(false);
-                if !YA.swap(true, Ordering::Relaxed) {
+    ('            Ok(Box::new(App::nueva(', '''            {
+                static YA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !YA.swap(true, std::sync::atomic::Ordering::Relaxed) {
                     let w = cc.wgpu_render_state.clone().expect("wgpu");
                     std::thread::spawn(move || {
                         use windows::core::Interface;
@@ -23,6 +23,4 @@ cambiar('crates/organizador-gui/src/main.rs',
                     });
                 }
             }
-            let app = App::nueva('''))
-cambiar('crates/organizador-gui/src/app.rs',
-    ('    if let Some(w) = &cc.wgpu_render_state {\n        let (perdida', '    if let Some(w) = cc.wgpu_render_state.as_ref().filter(|_| std::env::var_os("DIAG_SIN_ARREGLO").is_none()) {\n        let (perdida'))
+            Ok(Box::new(App::nueva('''))

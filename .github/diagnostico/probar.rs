@@ -24,6 +24,14 @@ fn main() {
         "abrir" => println!("{:?}", abrir::abrir(exe)),
         "mostrar-lento" => { println!("{:?}", abrir::mostrar_en_carpeta(exe)); std::thread::sleep(Duration::from_secs(6)); }
         "mostrar" => println!("{:?}", abrir::mostrar_en_carpeta(exe)),
+        "cambio" => {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Storage::FileSystem::{FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO};
+            let f = std::fs::File::open(exe).unwrap();
+            let mut i = FILE_BASIC_INFO::default();
+            let r = unsafe { GetFileInformationByHandleEx(f.as_raw_handle(), FileBasicInfo, std::ptr::from_mut(&mut i).cast(), size_of::<FILE_BASIC_INFO>() as u32) };
+            println!("{r} hace {} s", (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64) - (i.ChangeTime / 10_000_000 - 11_644_473_600));
+        }
         "enlace" => println!("{:?}", abrir::abrir_enlace(&a[1])),
         "enviar" => println!("{:?}", instancia::enviar(exe, instancia::Papel::SegundoPlano, &a[2])),
         "largas" => {

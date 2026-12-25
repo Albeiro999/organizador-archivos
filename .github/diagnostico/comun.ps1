@@ -109,6 +109,7 @@ function Apretar($h, $patron, $segundos = 15) {
   foreach ($p in [System.Windows.Automation.InvokePattern]::Pattern, [System.Windows.Automation.SelectionItemPattern]::Pattern, [System.Windows.Automation.TogglePattern]::Pattern) {
     $x = $null; if ($e.TryGetCurrentPattern($p, [ref]$x)) { if ($x.Invoke) { $x.Invoke() } elseif ($x.Select) { $x.Select() } else { $x.Toggle() }; "  apretado «$n» ($t, $($p.ProgrammaticName))"; return }
   }
+  $x = $null; if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$x)) { $x.Expand(); "  abierto «$n»"; return }
   "  «$n» ($t) NO SE PUEDE APRETAR"
 }
 function Esperar-Ventana($s = 40) { $t = Get-Date; while (-not (Ventanas) -and ((Get-Date) - $t).TotalSeconds -lt $s) { Start-Sleep -Milliseconds 20 }; @(Ventanas)[0] }
@@ -120,4 +121,5 @@ function Preparar-Equipo {
   Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE DisablePrivacyExperience 1 -Type DWord
   Get-Process WWAHost, CloudExperienceHost*, UserOOBE*, SystemSettings, FirstLogonAnim*, msoobe, ServerManager, mmc -ErrorAction SilentlyContinue | ForEach-Object { "  cierro $($_.Name)"; $_ | Stop-Process -Force }
   Stop-Process -Name explorer -Force; Start-Sleep 5; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep 4 }
+  Get-Process wsl, StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 }

@@ -28,7 +28,7 @@ $d1 = 'C:\diag\Mis cosas, ñ & 100%'; Carpeta-De-Ejemplo $d1
 Seccion 'arranque'
 $script:veces = 0
 function Medir-Arranque($que) {
-  $e = "C:\diag\sal\arranque-$(++$script:veces).txt"
+  $script:veces++; $e = "C:\diag\sal\arranque-$($script:veces).txt"
   $t = Get-Date; $v = Start-Process $exe -PassThru -RedirectStandardError $e; $h = Esperar-Ventana; $a = ((Get-Date) - $t).TotalMilliseconds
   Start-Sleep 3; "$que`: visible a los $([math]::Round($a)) ms; $(Get-Content $e | Select-Object -First 1)"; "  $(Memoria $v.Id)"; return
 }
@@ -48,6 +48,9 @@ foreach ($demora in 0, 30, 60, 100, 150, 250, 400) {
   "a los $demora ms: la primera terminó $($v.HasExited), la segunda terminó $($n.HasExited), ventanas $(@(Ventanas).Count)$(if (-not (Ventanas)) { '  <-- LA PERSONA NO VE NADA' })"
   Get-Process organizador -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
 }
+
+Seccion 'el ícono en la barra de tareas'
+foreach ($k in 1..10) { $v = Start-Process $exe -PassThru; $h = Esperar-Ventana; Start-Sleep 2; Captura "22-barra-$k"; Cerrar $h $v; Start-Sleep -Milliseconds 700 }
 
 Seccion 'ocho a la vez'
 foreach ($k in 1..8) { New-Item -ItemType Directory -Force "C:\diag\varias\Carpeta $k" | Out-Null; Set-Content "C:\diag\varias\Carpeta $k\a.txt" 'x' }
@@ -87,9 +90,9 @@ function Tema-De-Windows($claro) {
   $r = [IntPtr]::Zero; [N.M]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 3000, [ref]$r) | Out-Null
 }
 $v = Start-Process $exe -ArgumentList "`"$d1`"" -PassThru; $h = Esperar-Ventana; Start-Sleep 3
-Tema-De-Windows 0; Start-Sleep 4; Captura '09-oscuro-sin-reiniciar'; Cerrar $h $v
+Tema-De-Windows 0; Start-Sleep 3; Captura '09-oscuro-un-aviso'; Tema-De-Windows 0; Start-Sleep 3; Captura '09-oscuro-dos-avisos'; Cerrar $h $v
 $v = Start-Process $exe -ArgumentList "`"$d1`"" -PassThru; $h = Esperar-Ventana; Start-Sleep 4; Captura '10-oscuro-de-entrada'
-Tema-De-Windows 1; Start-Sleep 3; Captura '11-claro-de-nuevo'; Cerrar $h $v
+Tema-De-Windows 1; Start-Sleep 1; Tema-De-Windows 1; Start-Sleep 3; Captura '11-claro-de-nuevo'; Cerrar $h $v
 
 Seccion 'escalas'
 foreach ($e in 125, 150, 175, 200, 100) {
@@ -124,7 +127,8 @@ function Del-Menu($patron) {
   Hijos $eh | Where-Object { $_.Current.Name -match $patron -and $_.Current.ControlType.ProgrammaticName -match 'MenuItem|Button' } | Select-Object -First 1
 }
 $m = Del-Menu 'more options|más opciones'; if ($m) { $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 30)) ([int]($q.Y + $q.Height / 2)); Start-Sleep 3; Captura '15-menu-2' }
-$m = Del-Menu 'Organizador'; if ($m) { "opción: «$($m.Current.Name)»"; $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 30)) ([int]($q.Y + $q.Height / 2)); $h = Esperar-Ventana; Start-Sleep 4; Captura '16-abierta-desde-el-menu'; "adelante: $([W]::GetForegroundWindow() -eq $h)"; "se ve: $((Hijos $h | Where-Object { $_.Current.Name -match 'Año 2024' } | ForEach-Object { $_.Current.Name } | Select-Object -Unique) -join ' / ')" } else { 'NO ESTÁ LA OPCIÓN'; [W]::De(0) | Where-Object { [W]::IsWindowVisible($_) } | ForEach-Object { "  $([W]::Clase($_)) | $([W]::Texto($_))" } }
+$m = Buscar 'Ordenar con Organizador' 5; "opción: $([bool]$m)"; if ($m) { $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 30)) ([int]($q.Y + $q.Height / 2)) } else { 'por teclado'; foreach ($k in 1..10) { Teclas '{DOWN}' }; Captura '15-menu-3'; Teclas '{ESC}'; Teclas '{ESC}'; Teclas '+{F10}'; Teclas 'o' ; Teclas 'o'; Captura '15-menu-4'; Teclas '{ENTER}' }
+$h = Esperar-Ventana 15; Start-Sleep 4; Captura '16-abierta-desde-el-menu'; "adelante: $([W]::GetForegroundWindow() -eq $h)"; if ($h) { "se ve: $((Hijos $h | Where-Object { $_.Current.Name -match 'Año 2024' } | ForEach-Object { $_.Current.Name } | Select-Object -Unique) -join ' / ')" }
 $sh.Windows() | ForEach-Object { $_.Quit() }; & $probar sacar $exe
 if (Ventanas) { Cerrar (@(Ventanas)[0]) (Get-Process organizador | Select-Object -First 1) }
 
@@ -145,7 +149,7 @@ $z = 'C:\diag\del zip'; New-Item -ItemType Directory -Force $z, 'C:\diag\del zip
 foreach ($n in 'sin fechas', 'con fechas', 'fecha cero') { try { Expand-Archive "C:\diag\zips\$n.zip" $z -Force } catch { "  Expand-Archive con $n`: $_" }; $sh.NameSpace('C:\diag\del zip 2').CopyHere($sh.NameSpace("C:\diag\zips\$n.zip").Items(), 0x14) }
 Start-Sleep 5
 foreach ($d in $z, 'C:\diag\del zip 2') {
-  "  $d"; Get-ChildItem $d | ForEach-Object { "    $($_.Name): modificado $($_.LastWriteTime.ToString('yyyy-MM-dd HH:mm')) creado $($_.CreationTime.ToString('yyyy-MM-dd HH:mm'))" }
+  "  $d"; Get-ChildItem $d | ForEach-Object { "    $($_.Name): modificado $($_.LastWriteTime.ToString('yyyy-MM-dd HH:mm')) creado $($_.CreationTime.ToString('yyyy-MM-dd HH:mm')) cambiado $(& $probar cambio $_.FullName)" }
   $v = Start-Process $exe -ArgumentList "`"$d`"" -PassThru; $h = Esperar-Ventana; Start-Sleep 3
   Apretar $h '^Cómo ordenar'; Start-Sleep 1; Apretar $h '^Por fecha'; Start-Sleep 3; Captura "17-zip-$((Split-Path $d -Leaf))"; Apretar $h '^Ordenar \d+ archivos'; Encontrar $h '^Deshacer$' 15 | Out-Null; Start-Sleep 1
   Get-ChildItem -Recurse -File $d | ForEach-Object { "    -> $($_.FullName.Substring($d.Length))" }; Cerrar $h $v
@@ -154,6 +158,7 @@ foreach ($d in $z, 'C:\diag\del zip 2') {
 Seccion 'miniaturas que explotan'
 python .github/diagnostico/preparar.py bombas C:\diag\bombas
 Get-ChildItem C:\diag\bombas | Select-Object -First 9 | ForEach-Object { "  $($_.Name) $($_.Length)" }
+Remove-Item C:\diag\home\ajustes.json -ErrorAction SilentlyContinue
 $v = Start-Process $exe -ArgumentList '"C:\diag\bombas"' -PassThru -RedirectStandardError C:\diag\sal\bombas-err.txt; $h = Esperar-Ventana
 $pico = 0; foreach ($k in 1..60) { Start-Sleep -Milliseconds 500; $v.Refresh(); if (-not $v.HasExited) { $pico = [math]::Max($pico, $v.PeakPagedMemorySize64) } }
 "viva: $(-not $v.HasExited), memoria pedida como mucho: $([math]::Round($pico/1MB)) MB; $(Memoria $v.Id)"; Captura '18-bombas'
@@ -170,7 +175,8 @@ Set-Content C:\diag\home\automatico.json (@{ carpetas = @(@{ ruta = $d1; activa 
 $f = Start-Process $exe -ArgumentList '--segundo-plano' -PassThru; Start-Sleep 6; Memoria $f.Id; Cpu $f.Id 20
 Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object { $x = Get-ItemProperty $_.PSPath; if ($x.ExecutablePath -match 'organizador') { Set-ItemProperty $_.PSPath IsPromoted 1 -Type DWord } }; Start-Sleep 2
 $i = Icono $f.Id; "icono: $i"
-if ($i) { $r = $i.Split(',') | ForEach-Object { [int]$_ }; $t = Get-Date; Clic ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)); $h = Esperar-Ventana 15; "clic en el ícono sin ventana: apareció a los $([math]::Round(((Get-Date) - $t).TotalMilliseconds)) ms"; Start-Sleep 2; "adelante: $([W]::GetForegroundWindow() -eq $h)"; Captura '21-desde-el-icono' }
+if ($i) { $r = $i.Split(',') | ForEach-Object { [int]$_ }; $x = [int](($r[0] + $r[2]) / 2); $y = [int](($r[1] + $r[3]) / 2); Mover $x $y; Captura '21-antes-del-clic'
+  foreach ($k in 1..4) { $t = Get-Date; Clic $x $y; $h = Esperar-Ventana 5; "  clic $k`: $([bool]$h)"; if ($h) { break } }; "clic en el ícono sin ventana: apareció a los $([math]::Round(((Get-Date) - $t).TotalMilliseconds)) ms"; Start-Sleep 2; "adelante: $([W]::GetForegroundWindow() -eq $h)"; Captura '21-desde-el-icono' }
 $c = Start-Process $exe -ArgumentList '--cerrar' -PassThru -Wait; "cerrar: $($c.ExitCode)"
 
 Seccion 'errores'
