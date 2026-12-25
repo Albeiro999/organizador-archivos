@@ -207,6 +207,49 @@ fn al_momento_espera_a_que_termine_de_llegar() {
     assert_eq!(guardados(&t.pasan(MIN)).0, 1);
 }
 
+/// Una descarga directa o una copia grande: el programa que escribe no cierra el archivo, y
+/// Windows sigue mostrando en la lista de la carpeta el tamaño que tenía al principio.
+#[test]
+fn lo_que_se_esta_escribiendo_se_espera() {
+    let mut t = Caso::nuevo(Espera::AlMomento);
+    let p = t.c.join("copia grande.mkv");
+    let mut f = fs::File::create(&p).unwrap();
+    t.revisar();
+    for i in 0..60 {
+        f.write_all(&[b'x'; 10_000]).unwrap();
+        let n = t.pasan(MIN);
+        assert!(n.is_empty() && p.exists(), "a los {i} minutos: {n:?}");
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    drop(f);
+    assert_eq!(guardados(&t.dias(2)).0, 1);
+    let guardado = fs::metadata(t.c.join("Videos/copia grande.mkv")).unwrap();
+    assert_eq!(guardado.len(), 600_000);
+}
+
+/// Un documento abierto no se deja mover: se vuelve a probar sin molestar a nadie.
+#[cfg(windows)]
+#[test]
+fn lo_que_esta_abierto_en_otro_programa_espera() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut t = Caso::nuevo(Espera::UnDia);
+    let p = t.mk("informe.docx");
+    t.mk("~$informe.docx");
+    t.mk("otro.pdf");
+    let solo_leer = 1; // FILE_SHARE_READ, como Word
+    let abrir = |p: &Path| {
+        let mut o = OpenOptions::new();
+        o.read(true).write(true).share_mode(solo_leer).open(p)
+    };
+    let f = abrir(&p).unwrap();
+    t.revisar();
+    assert_eq!(guardados(&t.dias(2)).0, 1, "los demás no lo esperan");
+    assert!(t.dias(3).is_empty() && p.exists());
+    drop(f);
+    assert_eq!(guardados(&t.dias(1)).0, 1);
+    assert_eq!(t.archivos()[0], "Documentos/informe.docx");
+}
+
 #[test]
 fn lo_que_se_esta_usando_cuenta_de_nuevo() {
     let mut t = Caso::nuevo(Espera::UnDia);
