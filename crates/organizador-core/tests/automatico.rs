@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,21 @@ fn deshacer(ids: &[String]) -> ctl::Devolucion {
 fn agregar(ruta: &Path, texto: &str) {
     let mut f = OpenOptions::new().append(true).open(ruta).unwrap();
     f.write_all(texto.as_bytes()).unwrap();
+}
+
+/// Un archivo que se creó ahora. Hay que decirlo: en Windows, uno nuevo con el nombre de otro
+/// que estaba ahí hace menos de quince segundos se queda con la fecha de creación del viejo, y
+/// acá los días pasan en un instante.
+fn recien_creado(ruta: &Path, texto: &str) -> PathBuf {
+    let p = crear(ruta, texto, None);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTimesExt;
+        let ahora = fs::FileTimes::new().set_created(SystemTime::now());
+        let f = OpenOptions::new().write(true).open(&p).unwrap();
+        f.set_times(ahora).unwrap();
+    }
+    p
 }
 
 /// Una carpeta que se cuida y el paso del tiempo.
@@ -192,6 +207,49 @@ fn al_momento_espera_a_que_termine_de_llegar() {
     assert_eq!(guardados(&t.pasan(MIN)).0, 1);
 }
 
+/// Una descarga directa o una copia grande: el programa que escribe no cierra el archivo, y
+/// Windows sigue mostrando en la lista de la carpeta el tamaño que tenía al principio.
+#[test]
+fn lo_que_se_esta_escribiendo_se_espera() {
+    let mut t = Caso::nuevo(Espera::AlMomento);
+    let p = t.c.join("copia grande.mkv");
+    let mut f = fs::File::create(&p).unwrap();
+    t.revisar();
+    for i in 0..60 {
+        f.write_all(&[b'x'; 10_000]).unwrap();
+        let n = t.pasan(MIN);
+        assert!(n.is_empty() && p.exists(), "a los {i} minutos: {n:?}");
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    drop(f);
+    assert_eq!(guardados(&t.dias(2)).0, 1);
+    let guardado = fs::metadata(t.c.join("Videos/copia grande.mkv")).unwrap();
+    assert_eq!(guardado.len(), 600_000);
+}
+
+/// Un documento abierto no se deja mover: se vuelve a probar sin molestar a nadie.
+#[cfg(windows)]
+#[test]
+fn lo_que_esta_abierto_en_otro_programa_espera() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut t = Caso::nuevo(Espera::UnDia);
+    let p = t.mk("informe.docx");
+    t.mk("~$informe.docx");
+    t.mk("otro.pdf");
+    let solo_leer = 1; // FILE_SHARE_READ, como Word
+    let abrir = |p: &Path| {
+        let mut o = OpenOptions::new();
+        o.read(true).write(true).share_mode(solo_leer).open(p)
+    };
+    let f = abrir(&p).unwrap();
+    t.revisar();
+    assert_eq!(guardados(&t.dias(2)).0, 1, "los demás no lo esperan");
+    assert!(t.dias(3).is_empty() && p.exists());
+    drop(f);
+    assert_eq!(guardados(&t.dias(1)).0, 1);
+    assert_eq!(t.archivos()[0], "Documentos/informe.docx");
+}
+
 #[test]
 fn lo_que_se_esta_usando_cuenta_de_nuevo() {
     let mut t = Caso::nuevo(Espera::UnDia);
@@ -300,7 +358,7 @@ fn lo_que_se_devuelve_no_se_vuelve_a_tocar() {
     t.mk("c.pdf");
     fs::remove_file(t.c.join("a.pdf")).unwrap();
     assert_eq!(guardados(&t.dias(2)).0, 1);
-    crear(&t.c.join("a.pdf"), "uno que no tiene nada que ver", None);
+    recien_creado(&t.c.join("a.pdf"), "uno que no tiene nada que ver");
     assert_eq!(guardados(&t.dias(2)).0, 1);
     assert_eq!(t.archivos(), ["B.jpg", "PDF/a.pdf", "PDF/c.pdf"]);
 }
@@ -343,11 +401,11 @@ fn otro_archivo_con_el_mismo_nombre_no_es_el_que_volvio() {
     fs::create_dir(t.c.join("Luz")).unwrap();
     fs::rename(t.c.join("PDF/factura.pdf"), t.c.join("Luz/enero.pdf")).unwrap();
     std::thread::sleep(Duration::from_millis(30));
-    crear(&t.c.join("factura.pdf"), "la de febrero", None);
+    recien_creado(&t.c.join("factura.pdf"), "la de febrero");
     assert_eq!(guardados(&t.dias(2)).0, 1);
     // Y si la anterior sigue ahí, van las dos.
     std::thread::sleep(Duration::from_millis(30));
-    crear(&t.c.join("factura.pdf"), "la de marzo, con aumento", None);
+    recien_creado(&t.c.join("factura.pdf"), "la de marzo, con aumento");
     assert_eq!(guardados(&t.dias(2)).0, 1);
     assert_eq!(
         t.archivos(),
@@ -377,6 +435,43 @@ fn lo_que_ordena_la_persona_tambien_se_respeta() {
     t.pasan(HORA);
     fs::rename(t.c.join("PDF/a.pdf"), t.c.join("a.pdf")).unwrap();
     assert!(t.dias(3).is_empty());
+}
+
+/// Todo entre una revisión y la siguiente: sin enterarse de que pasó, parecería que nunca se
+/// movió de ahí.
+#[test]
+fn lo_que_ordena_y_saca_antes_de_la_proxima_revision() {
+    let mut t = Caso::nuevo(Espera::UnDia);
+    t.config.guardar().unwrap();
+    t.config = Configuracion::cargar();
+    t.mk("a.pdf");
+    t.revisar();
+    let plan = planificar(&t.c, Modo::Tipo, &Opciones::default()).unwrap();
+    ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
+    fs::rename(t.c.join("PDF/a.pdf"), t.c.join("a.pdf")).unwrap();
+    assert!(t.dias(3).is_empty());
+    assert!(t.hay("a.pdf"));
+}
+
+/// Por un acceso directo del sistema se llega a la misma carpeta con otro nombre.
+#[cfg(unix)]
+#[test]
+fn la_misma_carpeta_escrita_de_dos_maneras() {
+    let mut t = Caso::nuevo(Espera::UnDia);
+    let otra = t.c.with_file_name("la misma");
+    std::os::unix::fs::symlink(&t.c, &otra).unwrap();
+    t.config.carpetas.push(Vigilada::nueva(&otra));
+    t.mk("a.pdf");
+    t.revisar();
+    assert_eq!(t.proxima(), 15 * MIN);
+    assert_eq!(guardados(&t.dias(2)).0, 1);
+    fs::rename(t.c.join("PDF/a.pdf"), t.c.join("a.pdf")).unwrap();
+    assert!(t.dias(3).is_empty());
+    // Si se apaga la primera, sigue la otra.
+    t.config.carpetas[0].activa = false;
+    t.mk("b.pdf");
+    assert_eq!(guardados(&t.dias(2)).0, 1);
+    assert_eq!(t.archivos(), ["PDF/b.pdf", "a.pdf"]);
 }
 
 /// Si se pierde lo que recordaba, queda el historial.
@@ -449,6 +544,9 @@ fn si_son_demasiados_pregunta_una_vez() {
     t.reiniciar();
     assert!(t.dias(2).is_empty());
     assert_eq!(nombres(&t.c).len(), 201);
+    // Una vez por semana lo recuerda: mientras tanto no se guarda nada.
+    assert_eq!(t.dias(6).len(), 1);
+    assert_eq!(nombres(&t.c).len(), 201);
     // Salvo que ya sean muchos más.
     for i in 201..450 {
         t.mk(&format!("f{i}.jpg"));
@@ -476,6 +574,24 @@ fn si_son_demasiados_pregunta_una_vez() {
     assert_eq!(guardados(&t.pasan(MIN)).0, 150);
     assert_eq!(deshacer(&[id]).restaurados, 450);
     assert!(t.dias(1).is_empty(), "devueltos: ni los mueve ni pregunta");
+}
+
+#[test]
+fn si_los_ordena_la_persona_ya_no_espera_nada() {
+    let mut t = Caso::nuevo(Espera::AlMomento);
+    for i in 0..201 {
+        t.mk(&format!("f{i}.jpg"));
+    }
+    t.revisar();
+    assert_eq!(t.pasan(MIN).len(), 1);
+    assert_eq!(t.situacion().en_espera, Some(201));
+    let plan = planificar(&t.c, Modo::Tipo, &Opciones::default()).unwrap();
+    ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
+    assert_eq!(
+        t.situacion().en_espera,
+        None,
+        "la pantalla no espera a la revisión"
+    );
 }
 
 #[test]
@@ -718,6 +834,14 @@ fn cada_cuanto_revisa() {
     assert_eq!(t.proxima(), 7 * MIN);
     t.pasan(6 * MIN + 50);
     assert_eq!(t.proxima(), MIN);
+    // Algo que ya se tendría que haber guardado y no se puede no es para mirar a cada minuto.
+    guardados(&t.pasan(MIN));
+    t.mk("juego.exe");
+    t.mk("motor.dll");
+    t.mk("leeme.txt");
+    problema(&t.revisar());
+    assert!(t.dias(2).is_empty());
+    assert_eq!(t.proxima(), 15 * MIN);
     // El aviso no es urgente, y lo apagado menos.
     t.config.carpetas[0].cuidado = Cuidado::Avisar;
     assert_eq!(t.proxima(), 15 * MIN);
@@ -939,12 +1063,15 @@ struct Suelto {
     desde: i64,
     /// La persona lo devolvió.
     devuelto: bool,
+    /// Lo editó o le cambió el nombre después de la última revisión.
+    editado: bool,
+    renombrado: bool,
 }
 
 /// Meses de uso en unos segundos: archivos que llegan, crecen, se borran, se devuelven y se
 /// sacan a mano, relojes que saltan, reinicios, discos que se desconectan. Pase lo que pase:
 /// ningún contenido desaparece, nada se mueve antes de tiempo, lo devuelto no se vuelve a
-/// mover solo y todo se puede deshacer.
+/// mover solo, lo demás se termina guardando y todo se puede deshacer.
 #[test]
 fn meses_de_uso_al_azar() {
     let espera = [Espera::AlMomento, Espera::UnDia, Espera::TresDias];
@@ -979,25 +1106,39 @@ fn meses_de_uso_al_azar() {
     let mut otro = Vigilante::abrir().unwrap();
     let (mut real, mut desvio, mut encendida) = (1_800_000_000i64, 0i64, 0i64);
     let mut sueltos: HashMap<String, Suelto> = HashMap::new();
+    let mut hubo_devuelto: HashSet<PathBuf> = HashSet::new();
+    // Si cambia la hora entre que arranca y la primera revisión, no hay cómo saberlo.
+    let mut ya_miro = false;
     let mut vivos = 0usize;
     let (mut guardadas, mut devueltas, mut creados) = (0, 0, 0);
-    for paso in 0..pasos {
+    for paso in 0..pasos + 60 {
+        // Al final ya no pasa nada más: lo que quedaba pendiente se tiene que guardar.
+        let tranquilo = paso >= pasos;
         let c = carpetas[azar.hasta(3)].clone();
         let hay = sueltos_en(&c);
-        match azar.hasta(20) {
+        let mut cambio_la_hora = false;
+        match if tranquilo { 99 } else { azar.hasta(20) } {
             // Llega un archivo, a veces con un nombre que ya se usó.
             0..=6 => {
                 let ext = *azar
                     .uno(&["pdf", "jpg", "txt", "zip", "raro", "mkv"])
                     .unwrap();
                 let p = c.join(format!("{}.{ext}", azar.hasta(60)));
-                if !p.exists() {
+                // Donde hubo uno devuelto, el que aparece enseguida se toma por el mismo.
+                if !p.exists() && !hubo_devuelto.contains(&p) {
+                    // La fecha de creación que da el disco puede venir atrasada unos milisegundos.
+                    std::thread::sleep(Duration::from_millis(5));
                     creados += 1;
                     vivos += 1;
-                    fs::write(&p, format!("n{creados} {}", "x".repeat(azar.hasta(9)))).unwrap();
+                    recien_creado(&p, &format!("n{creados} {}", "x".repeat(azar.hasta(9))));
+                    let f = OpenOptions::new().write(true).open(&p).unwrap();
+                    let fecha = UNIX_EPOCH + Duration::from_secs(real as u64);
+                    f.set_modified(fecha).unwrap();
                     let s = Suelto {
                         desde: real,
                         devuelto: false,
+                        editado: false,
+                        renombrado: false,
                     };
                     sueltos.insert(format!("n{creados}"), s);
                 }
@@ -1006,7 +1147,9 @@ fn meses_de_uso_al_azar() {
             7 => {
                 if let Some(p) = azar.uno(&hay) {
                     agregar(p, " y sigue");
-                    sueltos.get_mut(&quien(p)).unwrap().desde = real;
+                    let s = sueltos.get_mut(&quien(p)).unwrap();
+                    s.desde = real;
+                    s.editado = true;
                 }
             }
             8 => {
@@ -1029,6 +1172,8 @@ fn meses_de_uso_al_azar() {
                         let s = Suelto {
                             desde: real,
                             devuelto: true,
+                            editado: false,
+                            renombrado: false,
                         };
                         sueltos.insert(quien(&destino), s);
                     }
@@ -1060,9 +1205,18 @@ fn meses_de_uso_al_azar() {
                 ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
             }
             // Cambia la hora, se reinicia, hay dos andando o se desconecta el disco un rato.
-            12 => desvio += (azar.hasta(4000) as i64 - 2000) * DIA / 4,
-            13 => v = Vigilante::abrir().unwrap(),
-            14 => std::mem::swap(&mut v, &mut otro),
+            12 if ya_miro => {
+                desvio += (azar.hasta(4000) as i64 - 2000) * DIA / 4;
+                cambio_la_hora = true;
+            }
+            13 => {
+                v = Vigilante::abrir().unwrap();
+                ya_miro = false;
+            }
+            14 => {
+                std::mem::swap(&mut v, &mut otro);
+                ya_miro = false;
+            }
             15 => {
                 let lejos = c.with_extension("lejos");
                 fs::rename(&c, &lejos).unwrap();
@@ -1072,6 +1226,18 @@ fn meses_de_uso_al_azar() {
                 let ahora = UNIX_EPOCH + Duration::from_secs((real + desvio) as u64);
                 v.revisar(&config, ahora, &como);
                 fs::rename(&lejos, &c).unwrap();
+            }
+            // Le cambia el nombre a uno suelto: si no lo había devuelto, empieza a contar.
+            16 => {
+                if let Some(p) = azar.uno(&hay) {
+                    let otro = c.join(format!("{}.pdf", 100 + azar.hasta(60)));
+                    if !otro.exists() {
+                        fs::rename(p, &otro).unwrap();
+                        let s = sueltos.get_mut(&quien(&otro)).unwrap();
+                        s.desde = real;
+                        s.renombrado = true;
+                    }
+                }
             }
             _ => {}
         }
@@ -1086,12 +1252,34 @@ fn meses_de_uso_al_azar() {
             sueltos.entry(q.clone()).or_insert(Suelto {
                 desde: real,
                 devuelto: true,
+                editado: false,
+                renombrado: false,
             });
         }
+        let devueltos = ahora_sueltos.iter().filter(|(q, _)| sueltos[*q].devuelto);
+        hubo_devuelto.extend(devueltos.map(|(_, p)| p.clone()));
 
-        let pasa = [MIN, MIN, 10 * MIN, HORA, 5 * HORA, DIA][azar.hasta(6)];
+        // Con otro nombre y otro contenido no hay cómo reconocerlo: pasa por uno nuevo.
+        for s in sueltos.values_mut() {
+            s.devuelto &= !(s.editado && s.renombrado);
+        }
+        // A veces la persona hace varias cosas seguidas antes de la próxima revisión.
+        if !tranquilo && !cambio_la_hora && azar.hasta(3) == 0 {
+            real += 5;
+            encendida += 5;
+            continue;
+        }
+        let pasa = if tranquilo {
+            DIA / 4
+        } else {
+            [MIN, MIN, 10 * MIN, HORA, 5 * HORA, DIA][azar.hasta(6)]
+        };
         real += pasa;
         encendida += pasa;
+        ya_miro = true;
+        for s in sueltos.values_mut() {
+            (s.editado, s.renombrado) = (false, false);
+        }
         v.encendida_hace(Some(Duration::from_secs(encendida as u64)));
         let ahora = UNIX_EPOCH + Duration::from_secs((real + desvio) as u64);
         for n in v.revisar(&config, ahora, &como) {
@@ -1119,6 +1307,15 @@ fn meses_de_uso_al_azar() {
         assert_eq!(total, vivos, "paso {paso}: se perdió o se duplicó algo");
     }
     assert!(guardadas > 30 && devueltas > 5, "{guardadas} {devueltas}");
+    // No queda nada sin guardar, salvo lo devuelto y lo que lo acompaña (`peli.mkv`, `peli.jpg`).
+    let quedan: Vec<PathBuf> = carpetas.iter().flat_map(|c| sueltos_en(c)).collect();
+    let devuelto = |p: &PathBuf| sueltos[&quien(p)].devuelto;
+    for p in &quedan {
+        let mut juntos = quedan
+            .iter()
+            .filter(|x| x.with_extension("") == p.with_extension(""));
+        assert!(juntos.any(devuelto), "quedó sin guardar: {p:?}");
+    }
 
     // Todo lo que sigue guardado por una operación se puede devolver.
     let ids: Vec<String> = historial::listar()

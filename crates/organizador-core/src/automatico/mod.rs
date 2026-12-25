@@ -24,7 +24,7 @@ use crate::nucleo::{
     Plan, Reacomodar,
 };
 use crate::protegidos::Motivo;
-use crate::textos::{strerror, ClaseFallo};
+use crate::textos::{segun, strerror, ClaseFallo};
 
 pub use configuracion::{Cada, Configuracion, Cuidado, Espera, Vigilada};
 use memoria::{grupos_con, Juntos, Memoria, Recuerdo};
@@ -111,6 +111,10 @@ pub struct Vigilante {
     en_disco: Vec<u8>,
     /// Carpetas para las que la persona dijo que sí.
     permitidas: HashSet<String>,
+    /// Las que son otra manera de escribir una que está antes.
+    repetidas: HashSet<String>,
+    /// Había otra operación: lo que tocaba hacer quedó sin hacer.
+    ocupado: bool,
     /// Hace cuánto está encendida la computadora.
     encendida: Option<Duration>,
     /// El reloj y lo anterior, en la última revisión.
@@ -152,12 +156,17 @@ impl Vigilante {
         }
         // Mirar puede tardar (un disco de red): todavía no se le cierra el paso a nadie.
         let activas = config.carpetas.iter().filter(|v| v.activa);
-        let miradas: Vec<_> = activas.map(|v| (v, Mirada::nueva(v, como))).collect();
+        let mut miradas: Vec<_> = activas.map(|v| (v, Mirada::nueva(v, como))).collect();
         let base = directorio_base();
         let bloqueo = match base.and_then(|b| Bloqueo::tomar(&b, PACIENCIA)) {
-            Err(Error::Ocupado) => return Vec::new(),
+            Err(Error::Ocupado) => {
+                self.ocupado = true;
+                return Vec::new();
+            }
             r => r,
         };
+        self.ocupado = false;
+        self.sin_repetir(&mut miradas);
         self.releer();
         let hora = self.poner_en_hora(ahora);
         self.olvidar(config);
@@ -178,10 +187,10 @@ impl Vigilante {
     /// Cuánto esperar hasta la próxima revisión.
     pub fn proxima(&self, config: &Configuracion, ahora: SystemTime) -> Duration {
         let hora = segundos(ahora) - self.memoria.desfase;
-        let pendiente = !self.permitidas.is_empty(); // no se pudo: había otra operación
-        let mut falta = if pendiente { MINUTO } else { 15 * MINUTO };
+        let mut falta = if self.ocupado { MINUTO } else { 15 * MINUTO };
         for v in &config.carpetas {
-            if !v.activa || v.cuidado != Cuidado::Ordenar {
+            let repetida = self.repetidas.contains(&norm(&v.ruta));
+            if !v.activa || v.cuidado != Cuidado::Ordenar || repetida {
                 continue;
             }
             let Some(r) = self.memoria.de(&v.ruta) else {
@@ -193,8 +202,9 @@ impl Vigilante {
             } else if r.juntos.is_none() {
                 let espera = v.espera.segundos();
                 let sueltos = r.vistos.values().filter(|x| !x.respetar);
-                let proximo = sueltos.map(|x| (x.desde + espera).max(x.no_antes) - hora);
-                falta = falta.min(proximo.min().unwrap_or(falta));
+                let faltan = sueltos.map(|x| (x.desde + espera).max(x.no_antes) - hora);
+                // Si ya era hora y siguen ahí, hay algo que lo impide: no hay apuro.
+                falta = falta.min(faltan.filter(|f| *f > 0).min().unwrap_or(falta));
             }
         }
         Duration::from_secs(falta.max(MINUTO) as u64)
@@ -220,22 +230,43 @@ impl Vigilante {
             };
             let ordena = v.activa && v.cuidado == Cuidado::Ordenar;
             let juntos = self.memoria.de(&v.ruta).and_then(|r| r.juntos);
+            let sueltos = match Mirada::nueva(v, como) {
+                Mirada::Hay(m) => m.0.len(),
+                _ => 0,
+            };
             Situacion {
                 ruta: v.ruta.clone(),
                 disponible: raiz_disponible(&v.ruta),
-                sueltos: match Mirada::nueva(v, como) {
-                    Mirada::Hay(m) => m.0.len(),
-                    _ => 0,
-                },
+                sueltos,
                 guardados_en_la_semana: suyas()
                     .filter(|f| f.fecha >= hace_una_semana)
                     .map(|f| f.quedan)
                     .sum(),
                 ultima_vez: suyas().map(|f| f.fecha.clone()).max(),
-                en_espera: juntos.filter(|_| ordena).map(|j| j.cuantos),
+                // Si mientras tanto la persona se ocupó, ya no hay nada que preguntar.
+                en_espera: juntos
+                    .filter(|_| ordena && sueltos > MUCHOS)
+                    .map(|j| j.cuantos),
             }
         };
         config.carpetas.iter().map(una).collect()
+    }
+
+    /// La misma carpeta puede estar dos veces, escrita distinto (un disco de red, un acceso
+    /// directo del sistema). Vale la primera: la otra movería lo que la persona sacó de esta.
+    fn sin_repetir(&mut self, miradas: &mut Vec<(&Vigilada, Mirada)>) {
+        let mut raices = HashSet::new();
+        self.repetidas.clear();
+        miradas.retain(|(v, m)| {
+            let unica = match m {
+                Mirada::Hay(m) => raices.insert(norm(&m.0.raiz)),
+                _ => true,
+            };
+            if !unica {
+                self.repetidas.insert(norm(&v.ruta));
+            }
+            unica
+        });
     }
 
     // ------------------------------------------------------------- memoria
@@ -349,7 +380,7 @@ impl Vigilante {
         let listos = r.listos(&plan, hora, v.espera.segundos());
         r.permitida |= self.permitidas.remove(&norm(&v.ruta)) && r.juntos.is_some();
         if listos.len() > MUCHOS && !r.permitida {
-            return r.demasiados(listos.len());
+            return r.demasiados(listos.len(), hora);
         }
         r.juntos = None;
         if listos.is_empty() {
@@ -483,13 +514,20 @@ impl Recuerdo {
         })
     }
 
-    /// Avisa una vez, y otra si llegan a ser más del doble.
-    fn demasiados(&mut self, cuantos: usize) -> Option<Novedad> {
-        let avisados = self.juntos.map_or(0, |j| j.avisados);
-        let avisar = cuantos > 2 * avisados;
-        self.juntos = Some(Juntos {
-            cuantos,
-            avisados: if avisar { cuantos } else { avisados },
+    /// Avisa una vez, y otra si llegan a ser más del doble o si pasó una semana: hasta que la
+    /// persona conteste no se guarda nada, y puede no haber visto el aviso.
+    fn demasiados(&mut self, cuantos: usize, hora: i64) -> Option<Novedad> {
+        let antes = self.juntos.unwrap_or_default();
+        let hace_poco = (0..7 * DIA).contains(&(hora - antes.avisado));
+        let avisar = cuantos > 2 * antes.avisados || !hace_poco;
+        self.juntos = Some(if avisar {
+            Juntos {
+                cuantos,
+                avisados: cuantos,
+                avisado: hora,
+            }
+        } else {
+            Juntos { cuantos, ..antes }
         });
         avisar.then(|| Novedad::Demasiados {
             carpeta: self.ruta.clone(),
@@ -537,12 +575,20 @@ fn de_que_se_queja(fallos: &[Fallo]) -> Option<(&'static str, String)> {
         | ClaseFallo::Desconectado => return None,
     };
     let n = fallos.iter().filter(|f| f.clase == Some(clase)).count();
-    let mut texto = format!("{}.", clase.contar(n.max(1)));
+    Some((clave, contar_problema(clase, n.max(1))))
+}
+
+/// `3 archivos no entran en el disco. Liberá lugar y se guardan solos.`: en un aviso hay que
+/// decir de qué se habla, y nadie tiene que volver a intentar nada.
+fn contar_problema(clase: ClaseFallo, n: usize) -> String {
+    let que = segun(n, " archivo ", " archivos ");
+    let mut texto = format!("{}.", clase.contar(n).replacen(' ', que, 1));
     if let Some(q) = clase.que_hacer() {
+        let solos = segun(n, "y se guarda solo", "y se guardan solos");
         texto.push(' ');
-        texto.push_str(q);
+        texto.push_str(&q.replace("y volvé a intentar", solos));
     }
-    Some((clave, texto))
+    texto
 }
 
 fn sin_historial(e: &Error) -> String {
@@ -615,4 +661,26 @@ fn recordar(cambiar: impl Fn(&mut Recuerdo)) {
 fn segundos(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn los_problemas_se_entienden_en_un_aviso() {
+        assert_eq!(
+            contar_problema(ClaseFallo::Espacio, 1),
+            "1 archivo no entra en el disco. Liberá lugar y se guarda solo."
+        );
+        assert_eq!(
+            contar_problema(ClaseFallo::RutaLarga, 3),
+            "3 archivos quedarían con un nombre demasiado largo. Acortá el nombre y se guardan \
+             solos."
+        );
+        assert_eq!(
+            contar_problema(ClaseFallo::Otro, 2),
+            "2 archivos no se pudieron mover."
+        );
+    }
 }

@@ -119,8 +119,9 @@ struct Guardado {
 pub(super) struct Juntos {
     /// Cuántos hay.
     pub cuantos: usize,
-    /// Cuántos había cuando se avisó.
+    /// Cuántos había cuando se avisó, y cuándo fue.
     pub avisados: usize,
+    pub avisado: i64,
 }
 
 fn es_cero<T: Default + PartialEq>(n: &T) -> bool {
@@ -235,15 +236,13 @@ impl Recuerdo {
         for m in plan {
             let n = nombre(&m.origen);
             let Some(mut x) = antes.remove(n) else {
-                nuevos.push((n, m.huella));
+                nuevos.push((n, m.huella, false));
                 continue;
             };
             if x.huella() != m.huella {
                 // Lo están escribiendo, o es otro con el mismo nombre.
-                x = Visto {
-                    respetar: x.respetar,
-                    ..Visto::nuevo(m.huella, hora)
-                };
+                nuevos.push((n, m.huella, x.respetar));
+                continue;
             }
             x.desde = x.desde.min(hora);
             x.ausente = false;
@@ -253,7 +252,7 @@ impl Recuerdo {
         antes.retain(|_, x| x.respetar);
         if !nuevos.is_empty() {
             let conocidos = Conocidos::nuevo(&self.raiz, &self.guardados);
-            for (n, huella) in nuevos {
+            for (n, huella, ya_se_respetaba) in nuevos {
                 let con_otro_nombre = antes
                     .iter()
                     .find(|(v, x)| {
@@ -265,7 +264,9 @@ impl Recuerdo {
                     antes.remove(v);
                 }
                 let visto = Visto {
-                    respetar: con_otro_nombre.is_some() || conocidos.volvio(n, huella),
+                    respetar: ya_se_respetaba
+                        || con_otro_nombre.is_some()
+                        || conocidos.volvio(n, huella),
                     ..Visto::nuevo(huella, hora)
                 };
                 self.vistos.insert(n.to_string(), visto);
@@ -357,6 +358,9 @@ impl Recuerdo {
             suelto.then_some((origen, Path::new(&m.destino), m.huella()?))
         });
         let suyos: Vec<_> = suyos.collect();
+        for (origen, ..) in &suyos {
+            self.vistos.remove(nombre(origen)); // si aparece de nuevo, es que lo sacaron
+        }
         self.anotar(suyos, a_milisegundos(SystemTime::now()));
     }
 
@@ -456,7 +460,11 @@ impl<'a> Conocidos<'a> {
     /// Si un archivo que acaba de aparecer es uno que ya se había guardado: la persona lo
     /// sacó de ahí o deshizo la operación.
     fn volvio(&self, n: &str, huella: Huella) -> bool {
-        let ya_no_esta = |g: &&Guardado| !existe(&self.raiz.join(&g.destino));
+        // Con ese nombre puede haber otro, que se guardó después.
+        let ya_no_esta = |g: &&Guardado| match fs::symlink_metadata(self.raiz.join(&g.destino)) {
+            Ok(m) => !Huella::de(&m).coincide(&g.huella()),
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        };
         let tocayos = self.por_nombre.get(&casefold(n)).into_iter().flatten();
         for g in tocayos {
             if g.huella().coincide(&huella) {
