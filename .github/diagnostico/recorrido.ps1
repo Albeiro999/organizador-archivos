@@ -127,7 +127,7 @@ function Del-Menu($patron) {
   Hijos $eh | Where-Object { $_.Current.Name -match $patron -and $_.Current.ControlType.ProgrammaticName -match 'MenuItem|Button' } | Select-Object -First 1
 }
 $m = Del-Menu 'more options|más opciones'; if ($m) { $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 30)) ([int]($q.Y + $q.Height / 2)); Start-Sleep 3; Captura '15-menu-2' }
-$clasico = [Environment]::OSVersion.Version.Build -lt 22000; if ($clasico) { Clic 721 448 } else { Clic 783 543 }
+$clasico = [Environment]::OSVersion.Version.Build -lt 22000; if ($clasico) { Clic 721 448 } elseif ($env:RUNNER_ARCH -eq 'ARM64') { Clic 745 520 } else { Clic 783 543 }
 $h = Esperar-Ventana 15; Start-Sleep 4; Captura '16-abierta-desde-el-menu'; "adelante: $([W]::GetForegroundWindow() -eq $h)"; if ($h) { "se ve: $((Hijos $h | Where-Object { $_.Current.Name -match 'Año 2024' } | ForEach-Object { $_.Current.Name } | Select-Object -Unique) -join ' / ')" }
 $sh.Windows() | ForEach-Object { $_.Quit() }; & $probar sacar $exe
 if (Ventanas) { Cerrar (@(Ventanas)[0]) (Get-Process organizador | Select-Object -First 1) }
