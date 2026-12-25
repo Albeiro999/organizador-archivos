@@ -9,6 +9,9 @@ def cambiar(p, *pares):
 cambiar('crates/organizador-gui/Cargo.toml', ("[target.'cfg(windows)'.dependencies]\n", "[target.'cfg(windows)'.dependencies]\nwindows = { version = \"0.62\", features = [\"Win32_Graphics_Direct3D12\"] }\n"))
 cambiar('crates/organizador-gui/src/main.rs',
     ('#![forbid(unsafe_code)]\n', ''),
+    ('                Ok(Ok(())) => return', '                Ok(Ok(())) => { eprintln!("salió bien"); return'),
+    ('ExitCode::SUCCESS,\n                Ok(Err(e)) => {', 'ExitCode::SUCCESS }\n                Ok(Err(e)) => {'),
+    ('            match catch_unwind(AssertUnwindSafe(abrir)) {', '            let r = catch_unwind(AssertUnwindSafe(abrir)); eprintln!("volvió: {:?} {:?}", r.is_err(), inicio.elapsed());\n            match r {'),
     ('            Ok(Box::new(App::nueva(', '''            {
                 static YA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
                 if !YA.swap(true, std::sync::atomic::Ordering::Relaxed) {
