@@ -325,9 +325,13 @@ try {
   Esperar 'el proceso de segundo plano' { Cuidando } | Out-Null
   Start-Sleep 3
   Comprobar 'sigue cuidando' (Cuidando)
+  $antes = (Get-Item $Exe).Length, (Get-Item "$Programa\ordenar.exe").Length
   # Desmarca el acceso directo del Escritorio.
   Recorrer $Instalador 'oscuro-encima' $(if ($Anterior) { 'Actualizar' } else { 'Instalar' }) -Casillas 0 -NoAbrir
   ComprobarInstalado $version
+  if ($Anterior) {
+    Comprobar 'cambió los programas' ((Get-Item $Exe).Length -ne $antes[0] -and (Get-Item "$Programa\ordenar.exe").Length -ne $antes[1])
+  }
   ComprobarMenu
   Comprobar 'el acceso directo que se desmarcó ya no está' (-not (Test-Path $Escritorio))
   Comprobar 'cerró la ventana y no la abrió porque se le dijo que no' (-not (VentanaAbierta))
@@ -371,11 +375,28 @@ try {
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
   ComprobarInstalado $version
   ComprobarMenu
+  $PortableExe = New-TemporaryFile
+  Copy-Item $Exe $PortableExe
   Quitar 'oscuro-quitar'
   ComprobarQuitado
   Comprobar 'el historial sigue' (@(Get-ChildItem "$Datos\historial" -File).Count -eq $historial)
   Oscuro $false
+
+  "`n== Instalar con la versión portable abierta y cuidando las carpetas"
+  $Portable = Join-Path ([IO.Path]::GetTempPath()) "Portable de María Ñu $(Get-Random)"
+  New-Item -ItemType Directory $Portable | Out-Null
+  Copy-Item $PortableExe "$Portable\organizador.exe"
+  Set-ItemProperty $Run $Id "`"$Portable\organizador.exe`" --segundo-plano"
+  Start-Process "$Portable\organizador.exe"
+  Start-Process "$Portable\organizador.exe" '--segundo-plano'
+  Esperar 'la portable, con ventana y en segundo plano' { (VentanaAbierta) -and (Cuidando) } | Out-Null
+  Start-Sleep 2
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
+  Esperar 'que siga cuidando las carpetas' { Cuidando } | Out-Null
+  Comprobar 'lo que queda andando es lo instalado' (@(Procesos).Count -eq 1 -and (Procesos).Path -eq $Exe)
+  Comprobar 'con Windows arranca lo instalado' ((Get-Item $Run).GetValue($Id) -eq "`"$Exe`" --segundo-plano")
+  ComprobarMenu
+  Remove-Item -Recurse -LiteralPath $Portable
   Quitar 'claro-quitar' -BorrarHistorial
   ComprobarQuitado
   Comprobar 'el historial se borra si se pide' (-not (Test-Path $Datos))
