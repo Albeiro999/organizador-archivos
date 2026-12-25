@@ -55,12 +55,15 @@ pub fn para(p: &Pedido) -> Vec<OsString> {
     }
 }
 
-/// Windows pasa `"D:\"` como `D:"`: la barra final se come la comilla.
+/// La carpeta que se pasó, entera: puede ir a parar a una ventana que se abrió desde otro lado,
+/// y ahí `.` sería otra.
 fn ruta(a: OsString) -> PathBuf {
-    match a.to_str().and_then(|s| s.strip_suffix('"')) {
+    let r = match a.to_str().and_then(|s| s.strip_suffix('"')) {
+        // Windows pasa `"D:\"` como `D:"`: la barra final se come la comilla.
         Some(s) if cfg!(windows) => PathBuf::from(format!("{s}\\")),
         _ => PathBuf::from(a),
-    }
+    };
+    std::path::absolute(&r).unwrap_or(r)
 }
 
 #[cfg(test)]
@@ -71,9 +74,13 @@ mod tests {
         leer(v.iter().map(OsString::from))
     }
 
+    fn aca() -> PathBuf {
+        std::env::current_dir().unwrap()
+    }
+
     fn abrir(v: &[&str]) -> Orden {
         Orden::Ventana(Pedido::Abrir {
-            carpetas: v.iter().map(PathBuf::from).collect(),
+            carpetas: v.iter().map(|r| aca().join(r)).collect(),
         })
     }
 
@@ -90,6 +97,17 @@ mod tests {
         assert_eq!(l(&["D:\""]), abrir(&["D:\\"]));
     }
 
+    /// Quien la recibe puede ser una ventana que se abrió desde otra carpeta.
+    #[test]
+    fn las_carpetas_viajan_enteras() {
+        let Orden::Ventana(Pedido::Abrir { carpetas }) = l(&[".", "./sub", "foto.jpg"]) else {
+            panic!("tenía que abrir la ventana");
+        };
+        assert_eq!(carpetas, [aca(), aca().join("sub"), aca().join("foto.jpg")]);
+        let entera = aca().join("x y");
+        assert_eq!(l(&[entera.to_str().unwrap()]), abrir(&["x y"]));
+    }
+
     #[test]
     fn ida_y_vuelta() {
         for p in [
@@ -97,7 +115,7 @@ mod tests {
             Pedido::Automatico,
             Pedido::Abrir { carpetas: vec![] },
             Pedido::Abrir {
-                carpetas: vec!["--version".into(), "x y".into()],
+                carpetas: vec![aca().join("--version"), aca().join("x y")],
             },
         ] {
             assert_eq!(leer(para(&p)), Orden::Ventana(p));
