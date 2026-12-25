@@ -21,6 +21,7 @@ use crate::ui::dibujo::{camino, cuadradito, rellenar, Cuadradito};
 use crate::ui::foco;
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::Icono;
+use crate::ui::lector;
 use crate::ui::mosaico::tirados;
 use crate::ui::tema::{icono_de, mezclar, Tema};
 
@@ -414,13 +415,8 @@ impl<'a> FilaCarpeta<'a> {
         if self.aparece <= 0.0 {
             return RespuestaCarpeta { fila, zona };
         }
-        fila.widget_info(|| {
-            WidgetInfo::selected(
-                Role::ListBoxOption,
-                ui.is_enabled(),
-                self.elegida,
-                format!("{}, {}", self.carpeta, self.detalle),
-            )
+        lector::una_de_varias(&fila, Role::ListBoxOption, self.elegida, || {
+            format!("{}, {}", self.carpeta, self.detalle)
         });
         if ui.is_rect_visible(rect) {
             let q = toque(ui, &fila);

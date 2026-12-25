@@ -13,6 +13,7 @@ mod dibujo;
 mod foco;
 pub mod fuentes;
 pub mod iconos;
+mod lector;
 pub mod mosaico;
 pub mod tema;
 pub mod widgets;
@@ -22,6 +23,7 @@ use eframe::egui;
 pub(crate) use foco::{flechas, Pasos};
 pub use fuentes::Letra;
 pub use iconos::Icono;
+pub(crate) use lector::conjunto;
 pub use mosaico::{Grupo, Hilera, Mosaico};
 pub use tema::Tema;
 pub use widgets::*;
@@ -34,6 +36,7 @@ pub fn instalar(ctx: &egui::Context, animaciones: bool) {
     ctx.add_glyph_rasterizer(iconos::dibujante());
     tema::instalar(ctx, animaciones);
     ctx.add_plugin(foco::Teclado);
+    ctx.add_plugin(lector::Barras);
     // Lo que trae Windows: hay quien hace el doble clic más despacio que lo que espera egui.
     ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.5);
 }

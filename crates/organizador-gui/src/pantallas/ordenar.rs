@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use eframe::egui::accesskit::Role;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
     pos2, vec2, Align, Id, Layout, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
@@ -212,6 +213,7 @@ fn tira(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, luego: &Luego) {
                 eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
             )
             .show(ui, |ui| {
+                ui::conjunto(ui, zona, Role::TabList, "Carpetas abiertas");
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (i, p) in m.pestanas().iter().enumerate() {
                     let elegida = m.actual() == Some(i);
@@ -456,6 +458,9 @@ fn carpetas(
                 .scroll_bar_visibility(barra)
                 .auto_shrink(false)
                 .show(ui, |ui| {
+                    if ordenada {
+                        ui::conjunto(ui, dentro, Role::ListBox, "Carpetas");
+                    }
                     ui.set_max_width(ui.available_width() - 12.0);
                     ui.add_space(6.0);
                     for (i, g) in x.grupos.iter().enumerate() {

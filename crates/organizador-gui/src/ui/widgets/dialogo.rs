@@ -10,6 +10,7 @@ use egui::{
 
 use super::botones::{Boton, BotonPrincipal};
 use super::texto::Texto;
+use crate::ui::lector;
 use crate::ui::tema::Tema;
 
 /// Lo que se contestó en un [`Dialogo`].
@@ -188,6 +189,8 @@ impl<'a> Dialogo<'a> {
                     boton_cancelar = Some(ui.add(Boton::nuevo(&*self.cancelar)));
                 });
             });
+
+        lector::lugar(ctx, modal.response.layer_id.id, modal.response.rect);
 
         let armado = ahora - estado.desde >= ESPERA;
         let mut cancelado = false;

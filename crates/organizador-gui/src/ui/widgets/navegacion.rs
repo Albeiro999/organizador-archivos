@@ -13,6 +13,7 @@ use super::texto::cortar_en_el_medio;
 use crate::ui::foco;
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::{self, Icono};
+use crate::ui::lector;
 use crate::ui::tema::{mezclar, Tema};
 
 /// Una parte del programa en el riel.
@@ -52,6 +53,7 @@ impl<'a, T: PartialEq + Copy> Riel<'a, T> {
             vec2(Self::ANCHO, ui.available_height()),
         );
         ui.advance_cursor_after_rect(zona);
+        lector::conjunto(ui, zona, Role::TabList, "Partes del programa");
         // En una ventana baja primero cede el aire y después el logo: las partes del programa
         // tienen que entrar todas, que entre ellas está cómo volver a achicar la letra.
         let alto = alto_riel(ui);
@@ -108,7 +110,7 @@ fn boton_riel(
     let rect = Rect::from_min_size(pos2(zona.center().x - 40.0, y), vec2(80.0, alto_riel(ui)));
     let r = ui.interact(rect, ui.scope_id().with(("riel", nombre)), Sense::click());
     foco::traer(ui, &r, rect);
-    r.widget_info(|| WidgetInfo::selected(Role::Tab, ui.is_enabled(), abierta, nombre));
+    lector::una_de_varias(&r, Role::Tab, abierta, || nombre.to_string());
     if !ui.is_rect_visible(rect) {
         return r;
     }
@@ -242,12 +244,9 @@ impl<'a> Pestana<'a> {
         let (lugar, mut r) = ui.allocate_exact_size(vec2(ancho, Self::ALTO), Sense::click());
         foco::traer(ui, &r, lugar);
         let rect = Rect::from_min_max(pos2(lugar.left(), lugar.bottom() - alto), lugar.max);
-        r.widget_info(|| {
-            let dicho = match &self.cantidad {
-                Some(c) => format!("{}, {c}", self.nombre),
-                None => self.nombre.to_string(),
-            };
-            WidgetInfo::selected(Role::Tab, ui.is_enabled(), self.elegida, dicho)
+        lector::una_de_varias(&r, Role::Tab, self.elegida, || match &self.cantidad {
+            Some(c) => format!("{}, {c}", self.nombre),
+            None => self.nombre.to_string(),
         });
 
         // El botón va antes que lo demás en el orden de dibujo, pero se apoya sobre la pestaña.

@@ -718,6 +718,66 @@ fn con_tab_se_llega_a_todo_con_todo_activado() {
     recorrer(&mut x, &d, se_recorre_con_tab);
 }
 
+/// Lo que ve un lector de pantalla: todo lo que nombra tiene un lugar en la ventana, y lo que
+/// se usa tiene nombre.
+#[track_caller]
+fn se_puede_leer(x: &Mesa, donde: &str) {
+    for n in x.0.root().children_recursive() {
+        let a = n.accesskit_node();
+        let rol = a.role();
+        // Lo que no se nombra: lo que solo contiene a otros y los pedazos de lo que se escribe.
+        let mudos = [Role::GenericContainer, Role::Window, Role::TextRun];
+        if mudos.contains(&rol) || a.is_hidden() {
+            continue;
+        }
+        let nombre = a.label().or_else(|| a.value()).unwrap_or_default();
+        let lugar = a.raw_bounds();
+        assert!(
+            lugar.is_some_and(|r| [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite())),
+            "{donde}: {rol:?} «{nombre}» no dice dónde está: {lugar:?}"
+        );
+        assert!(!nombre.is_empty(), "{donde}: {rol:?} sin nombre: {lugar:?}");
+    }
+}
+
+#[test]
+fn un_lector_de_pantalla_sabe_que_es_cada_cosa() {
+    let (b, d) = casa_llena();
+    let mut x = Mesa::nueva(b, 1180.0, 480.0);
+    recorrer(&mut x, &d, |x, donde| {
+        x.quieta();
+        se_puede_leer(x, donde);
+    });
+    // Las reglas y las opciones no entran en la ventana: ahí está la barra.
+    assert!(x.dice("Barra de desplazamiento"));
+
+    // De las pestañas y las carpetas una está elegida: no son botones que se prenden y apagan.
+    let elegida = |x: &Mesa, que: &str| {
+        let n = x.0.get_by(|n| {
+            matches!(n.role(), Role::Tab | Role::ListBoxOption)
+                && n.label().is_some_and(|t| t.starts_with(que))
+        });
+        let a = n.accesskit_node();
+        assert_eq!(a.toggled(), None, "{que}");
+        a.is_selected()
+    };
+    let d = x.0.state().1.carpeta("otra", &["a.jpg", "b.pdf", "c.mp3"]);
+    x.m().ir_a(Seccion::Ordenar);
+    x.m().abrir(&d);
+    x.quieta();
+    for (que, si) in [
+        ("Ordenar", true),
+        ("Automático", false),
+        ("Ajustes", false),
+        ("otra, 3", true),
+        ("Descargas", false),
+        ("Imágenes, 1 archivo", true),
+        ("Música, 1 archivo", false),
+    ] {
+        assert_eq!(elegida(&x, que), Some(si), "{que}");
+    }
+}
+
 /// En la ventana más chica se ven enteras todas las partes del programa: con la letra más
 /// grande, si no se llega a Ajustes no hay cómo volver a achicarla.
 #[test]
@@ -790,6 +850,7 @@ fn los_dialogos_entran() {
             x.quieta();
             let (d, ventana) = (x.dialogo().unwrap(), x.0.ctx.content_rect());
             assert!(ventana.contains_rect(d), "{donde}: {d:?} no entra");
+            se_puede_leer(x, &donde);
             x.tecla(Modifiers::NONE, Key::Escape);
             assert!(x.dialogo().is_none(), "{donde}: Escape no lo cierra");
         };

@@ -9,6 +9,7 @@ use egui::{
 };
 
 use super::base::{apretable, pintar_renglon, renglon, reservar, toque, transicion, MEDIO};
+use super::texto::cortar_al_final;
 use crate::ui::fuentes::Letra;
 use crate::ui::iconos::{self, Icono};
 use crate::ui::tema::{mezclar, Tema};
@@ -57,10 +58,7 @@ impl<T: PartialEq + Copy> Widget for Segmentos<'_, T> {
             vec2(anchos.iter().sum::<f32>() + 2.0 * BORDE, alto),
             Sense::hover(),
         );
-        ui.accesskit_node_builder(r.id, |nodo| {
-            nodo.set_role(Role::RadioGroup);
-            nodo.set_label(&*self.nombre);
-        });
+        r.widget_info(|| WidgetInfo::labeled(Role::RadioGroup, ui.is_enabled(), &*self.nombre));
 
         let ids: Vec<Id> = (0..self.opciones.len()).map(|i| r.id.with(i)).collect();
         let elegida = |valor: &T| self.opciones.iter().position(|(v, _)| v == valor);
@@ -280,7 +278,8 @@ impl<'a> Casilla<'a> {
         }
     }
 
-    /// Muestra el nombre al lado; también se puede apretar.
+    /// Muestra el nombre al lado; también se puede apretar. Si no entra se corta, y se lee entero
+    /// al pasar por encima.
     pub fn con_texto(mut self) -> Self {
         self.con_texto = true;
         self
@@ -297,9 +296,11 @@ impl Widget for Casilla<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         const AIRE: f32 = 10.0;
         let lado = if self.chica { 18.0 } else { 22.0 };
-        let galley = self
-            .con_texto
-            .then(|| renglon(ui, &self.nombre, Letra::Cuerpo));
+        let galley = self.con_texto.then(|| {
+            let ancho = ui.available_width() - lado - AIRE;
+            cortar_al_final(ui, &self.nombre, Letra::Cuerpo, ancho)
+        });
+        let cortado = galley.as_ref().is_some_and(|g| g.elided);
         let tamano = match &galley {
             Some(g) => vec2(lado + AIRE + g.size().x, lado.max(g.size().y)),
             None => Vec2::splat(lado),
@@ -332,7 +333,11 @@ impl Widget for Casilla<'_> {
                 );
             }
         }
-        r
+        if cortado {
+            r.on_hover_text(self.nombre)
+        } else {
+            r
+        }
     }
 }
 
