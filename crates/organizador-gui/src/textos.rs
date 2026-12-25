@@ -1149,6 +1149,14 @@ pub fn regla(r: &Regla) -> (String, String) {
     (cuales, que_hace(&r.accion))
 }
 
+/// Dónde queda la carpeta que se está escribiendo para un archivo de `en`.
+pub fn carpeta_escrita(carpeta: &str, en: &str) -> String {
+    match carpeta.trim() {
+        "" => format!("Si no existe, se crea dentro de {en}."),
+        c => format!("Queda en {en} › {}.", en_camino(&c.replace('\\', "/"))),
+    }
+}
+
 fn que_hace(a: &Accion) -> String {
     match a {
         Accion::Carpeta(c) => format!("van a {}", en_camino(c)),
@@ -1922,6 +1930,10 @@ mod tests {
         let donde =
             |c: &str, conocida| regla_donde(&Accion::Carpeta(c.into()), "Descargas", conocida);
         assert!(donde("", false).starts_with("Falta el nombre."));
+        assert_eq!(
+            carpeta_escrita("Casa/Recibos", "Descargas"),
+            "Queda en Descargas › Casa › Recibos."
+        );
         assert_eq!(
             donde("Mis facturas", false),
             "Se crea dentro de la carpeta que ordenes. Por ejemplo, Descargas › Mis facturas."

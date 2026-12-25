@@ -15,7 +15,7 @@ use organizador_core::textos::plural;
 use super::lugar::{chica, extremos, fuerte, linea, si_o_no};
 use super::ordenar::{elegir, lista_de_quietos, Quieto};
 use super::{Luego, Pantallas};
-use crate::ajustes::{separar_nombres, Preferencias};
+use crate::ajustes::{leer_no_mover, mostrar_no_mover, Preferencias};
 use crate::formato::tamano;
 use crate::modelo::hecho::{Hecho, Problemas};
 use crate::modelo::pestana::Pestana;
@@ -93,7 +93,7 @@ impl Aparte {
 
     pub(super) fn opciones(p: &Pestana) -> Aparte {
         Aparte::Opciones {
-            no_mover: p.preferencias.no_mover.join(", "),
+            no_mover: mostrar_no_mover(&p.preferencias.no_mover),
             todo: p.reacomodar() == Reacomodar::Todo,
             p: Box::new(p.preferencias.clone()),
         }
@@ -241,6 +241,7 @@ fn elegir_carpeta(
     elegida: &mut Option<String>,
     otra: &mut String,
     enfocada: &mut bool,
+    en: &str,
 ) -> bool {
     const ENTRE: f32 = 6.0;
     let por_fila = if ui.available_width() > 660.0 { 3 } else { 2 };
@@ -293,11 +294,14 @@ fn elegir_carpeta(
     let error = (!otra.trim().is_empty())
         .then(|| problema_de_carpeta(otra))
         .flatten();
-    ui.add(
-        Campo::nuevo(otra, "O escribí otra")
-            .ayuda("Facturas, o Casa/Recibos")
-            .error(error),
-    );
+    let con_error = error.is_some();
+    let donde = textos::carpeta_escrita(otra, en);
+    let campo = Campo::nuevo(otra, "O escribí otra").nota(donde.as_str());
+    ui.add(campo.ayuda("Facturas, o Casa/Recibos").error(error));
+    if !con_error {
+        ui.add_space(6.0);
+        ui.add(chica(donde));
+    }
     seguir
 }
 
@@ -330,7 +334,8 @@ fn destino(
             ui.add_space(4.0);
             ui.add(Nombre::nuevo(nombre).letra(Letra::Cuerpo).suave());
             ui.add_space(16.0);
-            seguir = elegir_carpeta(ui, &carpetas_posibles(m), elegida, otra, enfocada);
+            let posibles = carpetas_posibles(m);
+            seguir = elegir_carpeta(ui, &posibles, elegida, otra, enfocada, &de_ejemplo(m));
         });
     seguir &= r.is_none();
     if let (true, Some(c)) = (seguir || r == Some(Respuesta::Confirmar), vale) {
@@ -359,18 +364,10 @@ fn opciones(
         .ancho(580.0)
         .mostrar_con(ui.ctx(), "opciones", |ui| {
             ui.add_space(8.0);
-            let alto = alto_comodo(ui, 560.0);
-            ScrollArea::vertical()
-                .id_salt("opciones")
-                .auto_shrink([false, true])
-                .max_height(alto)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 14.0);
-                    opciones_por_dentro(ui, pestana, p, no_mover, todo);
-                });
+            opciones_por_dentro(ui, pestana, p, no_mover, todo);
         });
     if r == Some(Respuesta::Confirmar) {
-        p.no_mover = separar_nombres(no_mover);
+        p.no_mover = leer_no_mover(no_mover, &p.no_mover);
         let (nuevas, todo) = (p.clone(), *todo);
         luego.hacer(move |m| {
             m.cambiar_preferencias(|p| *p = nuevas);
@@ -422,11 +419,13 @@ fn opciones_por_dentro(
         "Sirve si cambiaste de tipo a fecha, o al revés. Vale solo para esta vez.",
     );
     separar(ui);
-    ui.add(Campo::nuevo(no_mover, "No mover nunca").ayuda("presupuesto.xlsx, *.iso"));
+    let como =
+        "Nombres de archivos, separados con comas. Con .iso no se mueve ninguno que termine \
+                así.";
+    let campo = Campo::nuevo(no_mover, "No mover nunca").nota(como);
+    ui.add(campo.ayuda("presupuesto.xlsx, .iso"));
     ui.add_space(6.0);
-    ui.add(chica(
-        "Separá los nombres con comas. *.iso son todos los que terminan en .iso.",
-    ));
+    ui.add(chica(como));
     separar(ui);
     si_o_no(
         ui,
@@ -485,14 +484,22 @@ fn subcarpetas(ui: &mut Ui, pestana: &Pestana, elegidas: &mut Option<BTreeSet<St
                 ui.allocate_ui_with_layout(fila, layout, |ui| {
                     ui.set_height(34.0);
                     ui.spacing_mut().item_spacing.x = 10.0;
+                    // Un nombre largo no puede tapar lo que va al lado.
+                    let casilla = |ui: &mut Ui, marcada: bool, se_puede: bool, resto: f32| {
+                        let casilla = Casilla::nueva(marcada, s.nombre.as_str()).con_texto();
+                        ui.scope(|ui| {
+                            ui.set_max_width(ui.available_width() - resto);
+                            ui.add_enabled(se_puede, casilla)
+                        })
+                        .inner
+                    };
                     if let EstadoSubcarpeta::Protegida(motivo) = s.estado {
-                        ui.add_enabled(false, Casilla::nueva(false, s.nombre.as_str()).con_texto());
+                        casilla(ui, false, false, fila.x / 2.0);
                         ui.add(chica(motivo.explicacion()).una_linea());
                         return;
                     }
                     let entra = elegidas.as_ref().is_none_or(|e| e.contains(&s.nombre));
-                    let casilla = Casilla::nueva(entra, s.nombre.as_str()).con_texto();
-                    if ui.add(casilla).clicked() {
+                    if casilla(ui, entra, true, 120.0).clicked() {
                         let mut e = elegidas.take().unwrap_or_else(|| disponibles().collect());
                         if entra {
                             e.remove(&s.nombre);

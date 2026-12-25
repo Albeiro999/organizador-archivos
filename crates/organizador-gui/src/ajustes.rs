@@ -545,6 +545,42 @@ pub fn separar_nombres(texto: &str) -> Vec<String> {
         .collect()
 }
 
+/// Una terminación sola, como `.iso`.
+fn es_terminacion(p: &str) -> bool {
+    p.starts_with('.') && !p.contains(['*', '?', '['])
+}
+
+/// Cómo se muestra lo que no se mueve, para poder cambiarlo: `.iso` en vez de `*.iso`, que no
+/// lo entiende cualquiera.
+pub fn mostrar_no_mover(nombres: &[String]) -> String {
+    let nombres = nombres.iter().map(|p| match p.strip_prefix('*') {
+        Some(fin) if es_terminacion(fin) => fin,
+        _ => p.as_str(),
+    });
+    nombres.collect::<Vec<_>>().join(", ")
+}
+
+/// Lo que la persona dejó escrito. `antes`: lo que había, porque el nombre de un archivo puede
+/// tener comas y partirlo sería dejar de cuidarlo.
+pub fn leer_no_mover(texto: &str, antes: &[String]) -> Vec<String> {
+    let mut texto = texto.to_string();
+    let mut nombres = Vec::new();
+    for n in antes.iter().filter(|n| n.contains([',', ';'])) {
+        if let Some(i) = texto.find(n.as_str()) {
+            texto.replace_range(i..i + n.len(), ",");
+            nombres.push(n.clone());
+        }
+    }
+    let otros = separar_nombres(&texto).into_iter();
+    nombres.extend(
+        otros.map(|p| match es_terminacion(&p) && !antes.contains(&p) {
+            true => format!("*{p}"),
+            false => p,
+        }),
+    );
+    nombres
+}
+
 /// La 1.0 también separaba por espacios: `*.tmp *.log` eran dos patrones.
 fn patrones_viejos(texto: &str) -> Vec<String> {
     separar_nombres(texto)
@@ -860,5 +896,19 @@ mod tests {
             separar_nombres("*.iso, mi nota.txt;\nfoto [1].jpg "),
             ["*.iso", "mi nota.txt", "foto [1].jpg"]
         );
+    }
+
+    #[test]
+    fn lo_que_no_se_mueve_se_muestra_y_se_vuelve_a_leer_igual() {
+        let leidos = leer_no_mover("mi nota.txt, .iso, *.tmp, .*", &[]);
+        assert_eq!(leidos, ["mi nota.txt", "*.iso", "*.tmp", ".*"]);
+        assert_eq!(mostrar_no_mover(&leidos), "mi nota.txt, .iso, .tmp, .*");
+        // «Dejarlo siempre donde está» guarda el nombre tal cual, con sus comas.
+        let antes = ["Factura, enero; pagada.pdf", "*.iso", ".env"].map(String::from);
+        let texto = mostrar_no_mover(&antes);
+        assert_eq!(leer_no_mover(&texto, &antes), antes);
+        let texto = format!("{texto}, otra.txt");
+        assert_eq!(leer_no_mover(&texto, &antes)[3..], ["otra.txt"]);
+        assert_eq!(leer_no_mover("otra.txt", &antes), ["otra.txt"]);
     }
 }
