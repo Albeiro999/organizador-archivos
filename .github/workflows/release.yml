@@ -110,16 +110,29 @@ jobs:
         run: |
           diff <(find . -type f | sort) <(printf './%s\n' Organizador-Setup.exe Organizador-portable.zip SHA256SUMS.txt | sort)
           sha256sum -c --strict SHA256SUMS.txt
+          # Una corrida vieja que se repite no puede dejar como última una versión anterior.
+          publicadas=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          mayor=$(printf '%s\n' "$publicadas" "$ETIQUETA" | sort -V | tail -n 1)
+          if [ "$mayor" != "$ETIQUETA" ]; then
+            echo "::error::Ya está publicada $mayor, que es más nueva que $ETIQUETA."
+            exit 1
+          fi
       - name: Dejar constancia de dónde se armó
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: publicacion/*
       - name: Subir todo a un borrador y publicarlo recién cuando está completo
         run: |
+          # Puede haberse publicado y fallar lo de después: entonces no hay nada más que hacer.
+          publicadas=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -qxF "$ETIQUETA" <<< "$publicadas"; then
+            echo "$ETIQUETA ya está publicada."
+            exit 0
+          fi
           # Un borrador con esta etiqueta es de una vez anterior que se cortó.
-          gh api --paginate "repos/$GH_REPO/releases" \
-            --jq ".[] | select(.draft and .tag_name == \"$ETIQUETA\") | .id" |
-            while read -r id; do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+          borradores=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq ".[] | select(.draft and .tag_name == \"$ETIQUETA\") | .id")
+          for id in $borradores; do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
           gh release create "$ETIQUETA" publicacion/* --draft --target "$GITHUB_SHA" \
             --title "Organizador de archivos ${ETIQUETA#v}" --notes-file empaquetado/notas_version.md
           subidos=$(gh api --paginate "repos/$GH_REPO/releases" \
