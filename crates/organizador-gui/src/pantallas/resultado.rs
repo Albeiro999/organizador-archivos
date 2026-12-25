@@ -106,11 +106,13 @@ fn carpetas(
     let mut zonas = vec![Rect::NOTHING; destinos.len()];
     en(ui, zona, abajo(), |ui| {
         ui.shrink_clip_rect(zona);
-        en(ui, zona.shrink2(vec2(14.0, 0.0)), abajo(), |ui| {
+        let dentro = zona.shrink2(vec2(14.0, 0.0)).with_max_x(zona.right() - 2.0);
+        en(ui, dentro, abajo(), |ui| {
             ScrollArea::vertical()
                 .id_salt(("carpetas", p.id))
                 .auto_shrink(false)
                 .show(ui, |ui| {
+                    ui.set_max_width(ui.available_width() - 12.0);
                     ui.add_space(6.0);
                     for (i, d) in destinos.iter().enumerate() {
                         let cuantos = textos::en_destino(d);
@@ -162,7 +164,11 @@ fn bloques(
                 if ui.add(Boton::nuevo("Volver a intentar")).clicked() {
                     luego.hacer(|m| m.actualizar());
                 }
-                if !h.problemas.is_empty() && ui.add(Boton::nuevo("Ver cuáles")).clicked() {
+                if !h.problemas.is_empty()
+                    && ui
+                        .add(Boton::nuevo(textos::ver_cuales(h.fallidos())))
+                        .clicked()
+                {
                     v.aparte = Some(Aparte::problemas(h));
                 }
             });
@@ -210,7 +216,7 @@ fn bloques(
         ui.add_space(6.0);
         ui.add(Texto::parrafo(textos::quietos(quietos)).suave());
         ui.add_space(10.0);
-        if ui.add(Enlace::nuevo("Ver cuáles")).clicked() {
+        if ui.add(Enlace::nuevo(textos::ver_cuales(n))).clicked() {
             v.aparte = Some(Aparte::Quietos {
                 raiz: p.ruta.clone(),
                 renglones: renglones_quietos(quietos),
@@ -224,7 +230,7 @@ fn bloques(
 fn que_siga_asi(ui: &mut Ui, m: &Modelo, p: &Pestana, luego: &Luego) {
     let nombre = &p.nombre;
     if m.automatico().cuida(&p.ruta) {
-        let titulo = format!("{nombre} se ordena sola");
+        let titulo = format!("{nombre} está en automático");
         Aviso::nuevo(Tono::Bien, titulo).mostrar(ui, |ui| {
             if ui.add(Boton::nuevo("Cambiar cómo").chico()).clicked() {
                 luego.hacer(|m| m.ir_a(Seccion::Automatico));
@@ -235,10 +241,10 @@ fn que_siga_asi(ui: &mut Ui, m: &Modelo, p: &Pestana, luego: &Luego) {
     let r = Invitacion::nueva(
         "Que no se vuelva a desordenar",
         format!(
-            "Puedo guardar solo los archivos nuevos que lleguen a {nombre}. Espero un día antes \
-             de mover cada uno, así encontrás lo que acabás de bajar."
+            "Los archivos nuevos que lleguen a {nombre} pueden ir solos a su lugar. Espero un día \
+             antes de mover cada uno, así encontrás lo que acabás de bajar."
         ),
-        "Mantenerla ordenada",
+        "Poner en automático",
     )
     .mostrar(ui);
     if r.is_some() {

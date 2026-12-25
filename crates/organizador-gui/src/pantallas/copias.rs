@@ -249,8 +249,9 @@ fn un_grupo(
             |ui| {
                 opciones(ui, i, elegida.ruta.clone(), apartar, luego);
                 ui.add_space(6.0);
-                let cuantas = plural(g.copias.len(), "copia", "copias");
-                ui.add(Texto::nuevo(format!("{cuantas} de {}", tamano(g.tamano))).suave());
+                // El que se queda también cuenta: decir «copias» no daría lo mismo que el título.
+                let cuantos = plural(g.copias.len(), "igual", "iguales");
+                ui.add(Texto::nuevo(format!("{cuantos} de {}", tamano(g.tamano))).suave());
             },
         );
         let mut opciones = Vec::with_capacity(g.copias.len());
@@ -279,7 +280,10 @@ fn un_grupo(
                 },
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    let ver = BotonIcono::nuevo(Icono::MostrarEnCarpeta, "Mostrar en su carpeta");
+                    let ver = BotonIcono::nuevo(
+                        Icono::MostrarEnCarpeta,
+                        format!("Mostrar {} en su carpeta", nombre_de(&c.ruta)),
+                    );
                     if ui.add(ver.chico().suave()).clicked() {
                         let ruta = c.ruta.clone();
                         luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
@@ -314,9 +318,12 @@ fn un_grupo(
 
 fn opciones(ui: &mut Ui, i: usize, ruta: PathBuf, apartar: bool, luego: &Luego) {
     let mas = ui.add(
-        BotonIcono::nuevo(Icono::Opciones, "Más opciones")
-            .chico()
-            .suave(),
+        BotonIcono::nuevo(
+            Icono::Opciones,
+            format!("Más opciones para {}", nombre_de(&ruta)),
+        )
+        .chico()
+        .suave(),
     );
     menu(&mas, |ui| {
         if ui
@@ -389,7 +396,10 @@ fn hecho(
                     ui.add_space(10.0);
                 }
                 ui.add_space(4.0);
-                if ui.add(Boton::nuevo("Ver cuáles")).clicked() {
+                if ui
+                    .add(Boton::nuevo(textos::ver_cuales(h.fallidos())))
+                    .clicked()
+                {
                     v.aparte = Some(Aparte::problemas(h));
                 }
             },

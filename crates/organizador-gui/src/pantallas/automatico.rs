@@ -9,7 +9,7 @@ use organizador_core::nucleo::norm;
 use super::historial::resumida;
 use super::lugar::{ajuste, chica, desplazable, dos_columnas, en, linea, marco};
 use super::{Luego, Pantallas, Para};
-use crate::formato::momento;
+use crate::formato::momento_que_viene;
 use crate::modelo::carteles::Accion;
 use crate::modelo::Modelo;
 use crate::sistema::Arranque;
@@ -31,7 +31,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
             ui,
             Letra::Titulo.renglon().unwrap_or(34.0),
             |ui| {
-                ui.add(Texto::titulo("Carpetas que se mantienen ordenadas"));
+                ui.add(Texto::titulo("Carpetas en automático"));
             },
             |ui| {
                 if a.config.hay_algo_que_hacer() && en_pausa(m).is_none() {
@@ -42,12 +42,12 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
         let bajada = if !a.disponible {
             "En este sistema todavía no se puede. Podés ordenarlas a mano cuando quieras."
         } else if a.config.hay_algo_que_hacer() {
-            "Organizador las revisa aunque la ventana esté cerrada."
+            "Organizador las revisa aunque esta ventana esté cerrada."
         } else {
-            "Prendé la que quieras y lo nuevo que llegue se guarda solo, aunque esta ventana esté \
-             cerrada."
+            "Prendé la que quieras y los archivos nuevos van solos a su lugar, aunque esta ventana \
+             esté cerrada."
         };
-        ui.add_space(2.0);
+        ui.add_space(6.0);
         ui.add(Texto::nuevo(bajada).suave());
         if !a.disponible {
             return;
@@ -111,7 +111,7 @@ fn avisos(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
             .detalle(e.as_str())
             .mostrar(ui, |_| {});
     } else if let Some(hasta) = en_pausa(m).filter(|_| a.config.hay_algo_que_hacer()) {
-        let titulo = format!("En pausa. Sigue solo {}.", momento(hasta, v.ahora));
+        let titulo = format!("En pausa. Sigue {}.", momento_que_viene(hasta, v.ahora));
         Aviso::nuevo(Tono::Nota, titulo).mostrar(ui, |ui| {
             if ui.add(Boton::nuevo("Seguir ahora").chico()).clicked() {
                 luego.hacer(|m| m.pausar(None));
@@ -191,7 +191,7 @@ fn una_carpeta(
         let mas = en(ui, zona, Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = ENTRE;
             let mut si = activa;
-            let que = format!("Mantener {nombre} ordenada");
+            let que = format!("Poner {nombre} en automático");
             if ui.add(Interruptor::nuevo(&mut si, que)).changed() {
                 let ruta = ruta.to_path_buf();
                 luego.hacer(move |m| m.cambiar_automatico(&ruta, move |x| x.activa = si));
@@ -282,9 +282,11 @@ fn como(ui: &mut Ui, m: &Modelo, v: &Pantallas, nombre: &str, x: &Vigilada, lueg
         ui.add_space(10.0);
         ui.add(chica(texto));
     }
-    if situacion.is_some_and(|s| s.en_espera.is_some()) {
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
+    if let Some(n) = situacion.filter(|s| s.disponible).and_then(|s| s.en_espera) {
+        ui.add_space(12.0);
+        let t = textos::en_espera(n);
+        let aviso = Aviso::nuevo(Tono::Atencion, t.titulo).detalle(t.bajada);
+        aviso.mostrar(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if ui.add(Boton::nuevo("Ordenarlos").chico()).clicked() {
                 let ruta = x.ruta.clone();
@@ -305,7 +307,7 @@ fn lo_que_hizo(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
     let ultimas = m.historial().automaticas(v.ahora, 30);
     if ultimas.is_empty() {
         ui.add_space(8.0);
-        let texto = "Acá vas a ver cada vez que guarde algo, por si querés volver atrás.";
+        let texto = "Acá vas a ver cada vez que guarde algo, por si querés deshacerlo.";
         ui.add(Texto::parrafo(texto).suave());
         return;
     }

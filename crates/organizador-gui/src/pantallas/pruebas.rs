@@ -642,6 +642,26 @@ fn con_tab_se_llega_a_todo_con_todo_activado() {
     recorrer(&mut x, &d, se_recorre_con_tab);
 }
 
+/// En la ventana más chica se ven enteras todas las partes del programa: con la letra más
+/// grande, si no se llega a Ajustes no hay cómo volver a achicarla.
+#[test]
+fn el_riel_entra_en_la_ventana_mas_chica() {
+    for letra in [Letra::Normal, Letra::Grande, Letra::MasGrande] {
+        let (b, _) = casa_llena();
+        let mut x = Mesa::nueva(b, 720.0, 480.0);
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        x.quieta();
+        let ventana = x.0.ctx.content_rect();
+        let mut hasta = 0.0;
+        for que in ["Ordenar", "Automático", "Copias", "Historial", "Ajustes"] {
+            let r = x.boton(que).rect();
+            assert!(ventana.contains_rect(r), "{que} no entra: {r:?}, {letra:?}");
+            assert!(r.top() >= hasta, "{que} se encima: {r:?}, {letra:?}");
+            hasta = r.bottom();
+        }
+    }
+}
+
 /// Los diálogos entran en la ventana más chica, y donde hay lugar para verlos enteros no se
 /// encima nada.
 #[test]

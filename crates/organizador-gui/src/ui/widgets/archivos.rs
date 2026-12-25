@@ -572,8 +572,8 @@ impl<'a> FilaArchivo<'a> {
             let en_uso = ui.data(|d| d.get_temp(recuerdo)).unwrap_or(false);
             let mut hijo = ui.new_child(egui::UiBuilder::new().max_rect(zona));
             if !en_uso && !fila.contains_pointer() {
-                // En reposo se ve apenas: se sabe que está sin llenar la lista de puntos.
-                hijo.multiply_opacity(0.45);
+                // En reposo se ve menos, sin dejar de verse: está en cada renglón.
+                hijo.multiply_opacity(0.7);
             }
             let boton = hijo.place(
                 zona,

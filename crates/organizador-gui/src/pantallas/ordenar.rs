@@ -140,7 +140,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
     }
     let suya = m.operacion().filter(|o| o.es_de(p.id));
     let advertencia = p.advertencia();
-    let titulo = match (suya, advertencia) {
+    let mut titulo = match (suya, advertencia) {
         (Some(o), _) => textos::operacion(o, m.ahora()),
         (None, Some(a)) => textos::advertencia(a),
         // Si es rápido, ni se nombra.
@@ -149,13 +149,18 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
         }
         _ => textos::carpeta(p),
     };
+    // En una ventana baja con la letra grande, lo que importa es que se vean las carpetas.
+    let baja = lugar.hoja.height() < 300.0;
     let vista = p.vista().filter(|_| p.estado == Estado::Lista);
     let hay = vista.is_some_and(|x| !x.is_empty()) && advertencia.is_none();
 
     let zona = Rect::from_min_max(
-        lugar.hoja.min + vec2(26.0, 22.0),
+        lugar.hoja.min + vec2(26.0, if baja { 14.0 } else { 22.0 }),
         lugar.hoja.max - vec2(26.0, 0.0),
     );
+    if baja && hay && suya.is_none() {
+        titulo.bajada.clear();
+    }
     let fin = cabecera(ui, zona, &titulo, |ui| {
         if hay && suya.is_none() {
             como_ordenar(ui, v, p, luego);
@@ -167,9 +172,12 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
             }
         }
     });
-    let cuerpo = lugar
-        .hoja
-        .with_min_y((fin + 20.0).max(lugar.hoja.top() + 98.0));
+    let cuerpo = if baja {
+        lugar.hoja.with_min_y(fin + 10.0)
+    } else {
+        let desde = (fin + 20.0).max(lugar.hoja.top() + 98.0);
+        lugar.hoja.with_min_y(desde)
+    };
     match vista {
         Some(x) if hay => {
             let cuerpo = avisos(ui, p, cuerpo, luego);
@@ -435,7 +443,8 @@ fn carpetas(
     let mut filas = Vec::with_capacity(x.grupos.len() + 1);
     en(ui, zona, abajo(), |ui| {
         ui.shrink_clip_rect(zona);
-        let dentro = zona.shrink2(vec2(14.0, 0.0));
+        // La barra va en el margen, sin tapar los cuadraditos.
+        let dentro = zona.shrink2(vec2(14.0, 0.0)).with_max_x(zona.right() - 2.0);
         en(ui, dentro, abajo(), |ui| {
             // Con todo desparramado no hay ninguna lista para recorrer.
             let barra = if ordenada {
@@ -448,6 +457,7 @@ fn carpetas(
                 .scroll_bar_visibility(barra)
                 .auto_shrink(false)
                 .show(ui, |ui| {
+                    ui.set_max_width(ui.available_width() - 12.0);
                     ui.add_space(6.0);
                     for (i, g) in x.grupos.iter().enumerate() {
                         let van = p.cuenta().por_grupo[i];
@@ -1072,7 +1082,7 @@ fn pie_de_carpeta(
                 if ui.add(BotonPrincipal::nuevo("Volver a intentar")).clicked() {
                     luego.hacer(|m| m.actualizar());
                 }
-                if ui.add(Boton::nuevo("Sacarla de la lista")).clicked() {
+                if ui.add(Boton::nuevo("Quitarla de la lista")).clicked() {
                     luego.hacer(|m| {
                         if let Some(i) = m.actual() {
                             m.cerrar_pestana(i);

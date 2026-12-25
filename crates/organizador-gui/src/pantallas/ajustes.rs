@@ -128,7 +128,14 @@ fn reglas(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego) {
                 });
             },
             |ui| {
-                if ui.add(Enlace::nuevo("Quitar").suave()).clicked() {
+                if ui
+                    .add(
+                        Enlace::nuevo("Quitar")
+                            .nombre(format!("Quitar la regla: {cuales} {que}"))
+                            .suave(),
+                    )
+                    .clicked()
+                {
                     let r = r.clone();
                     luego.hacer(move |m| m.cambiar_ajustes(|a| a.reglas.retain(|x| *x != r)));
                 }

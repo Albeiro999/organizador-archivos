@@ -255,6 +255,8 @@ pub fn desplazable(ui: &mut Ui, hoja: Rect, id: &str, f: impl FnOnce(&mut Ui)) {
         egui::ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink(false)
+            // Sin pasar por encima de las esquinas redondeadas.
+            .scroll_bar_rect(con_barra.shrink2(vec2(0.0, 8.0)))
             .show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - sobra);
                 ui.spacing_mut().item_spacing = Vec2::ZERO;

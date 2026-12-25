@@ -289,6 +289,11 @@ pub fn mejorables(n: usize) -> String {
     )
 }
 
+/// Lo que dice el botón que abre la lista de unos cuantos archivos.
+pub fn ver_cuales(n: usize) -> &'static str {
+    segun(n, "Ver cuál", "Ver cuáles")
+}
+
 /// Una carpeta de la pantalla inicial.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tarjeta {
@@ -543,8 +548,8 @@ pub fn fila(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Fila {
 /// Cómo se llama cada forma de cuidar una carpeta.
 pub fn cuidado(c: Cuidado) -> &'static str {
     match c {
-        Cuidado::Avisar => "Avisarme",
-        Cuidado::Ordenar => "Ordenar sola",
+        Cuidado::Avisar => "Solo avisarme",
+        Cuidado::Ordenar => "Ordenar",
     }
 }
 
@@ -566,20 +571,24 @@ pub fn cada(c: Cada) -> &'static str {
     }
 }
 
-/// Cómo está una carpeta que se cuida sola.
+/// Lo que se pregunta cuando aparecieron tantos juntos que conviene que lo decida la persona.
+pub fn en_espera(n: usize) -> Titulo {
+    titulo(
+        format!("Aparecieron {} juntos", archivos(n)),
+        "Como son muchos, no se movió nada. ¿Los ordeno?",
+    )
+}
+
+/// Cómo está una carpeta que se cuida sola. Vacío si ya se cuenta de otra forma.
 pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> String {
     let Some(s) = s.filter(|_| v.activa) else {
         return String::new();
     };
     if !s.disponible {
-        return "Ahora no se puede abrir. Sigue sola cuando vuelva a estar.".into();
+        return "Ahora no se puede abrir. Sigue cuando vuelva a estar.".into();
     }
-    if let Some(n) = s.en_espera {
-        return format!(
-            "{} {} juntos. No se movió nada: decime si los ordeno.",
-            segun(n, "Apareció", "Aparecieron"),
-            archivos(n)
-        );
+    if s.en_espera.is_some() {
+        return String::new();
     }
     let sueltos = |s: &Situacion| {
         format!(
@@ -655,7 +664,8 @@ pub fn copias(c: &Copias) -> Titulo {
                 "{} en su propia carpeta",
                 plural(h.total(), "copia", "copias")
             ),
-            "Están en «Copias para revisar». Miralas y, si no las necesitás, borralas vos.",
+            "Están en «Copias para revisar», dentro de la carpeta donde se buscó. Miralas y, si no \
+             las necesitás, borralas vos.",
         ),
         Etapa::Problema(e) => titulo("No se pudo buscar", e.clone()),
     }
@@ -693,7 +703,7 @@ pub fn boton_apartar(r: &Resultado) -> String {
     match r.cuenta() {
         (0, _) => "Apartar copias".into(),
         (n, bytes) => format!(
-            "Apartar {}, {}",
+            "Apartar {} ({})",
             plural(n, "copia", "copias"),
             tamano(bytes)
         ),
@@ -1064,7 +1074,8 @@ mod tests {
         s.sueltos = 7;
         assert_eq!(t(&v, &s), "Hay 7 archivos sueltos.");
         s.en_espera = Some(320);
-        assert!(t(&v, &s).starts_with("Aparecieron 320 archivos juntos."));
+        assert_eq!(t(&v, &s), "");
+        assert_eq!(en_espera(320).titulo, "Aparecieron 320 archivos juntos");
         s.disponible = false;
         assert!(t(&v, &s).starts_with("Ahora no se puede abrir."));
         v.activa = false;
