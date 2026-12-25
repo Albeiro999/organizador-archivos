@@ -605,7 +605,19 @@ struct Cuenta {
     exe: usize,
 }
 
-impl Nivel<'_> {
+impl<'a> Nivel<'a> {
+    fn nuevo(
+        nombre: &str,
+        carpetas: impl Iterator<Item = &'a str>,
+        archivos: impl Iterator<Item = &'a str>,
+    ) -> Self {
+        Nivel {
+            nombre: casefold(nombre),
+            carpetas: carpetas.map(Cow::from).collect(),
+            archivos: archivos.map(Cow::from).collect(),
+        }
+    }
+
     fn contar(&self) -> Cuenta {
         let mut c = Cuenta::default();
         for n in &self.archivos {
@@ -863,12 +875,7 @@ pub fn parece<'a>(
     carpetas: impl Iterator<Item = &'a str>,
     archivos: impl Iterator<Item = &'a str>,
 ) -> Option<Motivo> {
-    Nivel {
-        nombre: casefold(nombre),
-        carpetas: carpetas.map(Cow::from).collect(),
-        archivos: archivos.map(Cow::from).collect(),
-    }
-    .motivo(true)
+    Nivel::nuevo(nombre, carpetas, archivos).motivo(true)
 }
 
 /// Si la carpeta elegida es, sin ninguna duda, un proyecto: ahí ni se ofrece entrar en las
@@ -883,12 +890,11 @@ pub fn motivo_raiz(ruta: &Path) -> Option<Motivo> {
 /// Motivo para dejar entera una subcarpeta por lo que tiene **directamente** adentro, sin
 /// mirar más abajo. Los nombres van en minúsculas.
 pub fn motivo_de_nivel<'a>(
-    _nombre: &str,
+    nombre: &str,
     carpetas: impl Iterator<Item = &'a str>,
     archivos: impl Iterator<Item = &'a str>,
 ) -> Option<Motivo> {
-    let nombres: Vec<String> = carpetas.chain(archivos).map(str::to_string).collect();
-    motivo_por_contenido(&nombres)
+    Nivel::nuevo(nombre, carpetas, archivos).motivo(false)
 }
 
 #[cfg(test)]

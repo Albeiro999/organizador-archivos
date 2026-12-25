@@ -296,7 +296,7 @@ impl Busqueda<'_> {
             .partition(|(_, e)| es_carpeta(e));
         let nombre = p.ruta.file_name().unwrap_or_default().to_string_lossy();
         let suyo = protegidos::motivo_de_nivel(
-            &casefold(&nombre),
+            &nombre,
             carpetas.into_iter().map(|(n, _)| n),
             archivos.into_iter().map(|(n, _)| n),
         );

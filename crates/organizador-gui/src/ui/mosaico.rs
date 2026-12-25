@@ -106,12 +106,7 @@ impl Ficha {
 
     fn mandar(&mut self, hasta: f32, sale: f64, ahora: f64) {
         if self.hasta != hasta {
-            // Sin animaciones (ver `reloj`) no hay vuelo: ya está ahí.
-            self.desde = if ahora < f64::MAX {
-                self.camino(ahora)
-            } else {
-                hasta
-            };
+            self.desde = self.camino(ahora);
             self.hasta = hasta;
             self.sale = sale;
         }
