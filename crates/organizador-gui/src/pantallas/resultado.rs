@@ -348,7 +348,7 @@ fn que_siga_asi(ui: &mut Ui, m: &Modelo, p: &Pestana, luego: &Luego) {
     let r = Invitacion::nueva(
         "Que no se vuelva a desordenar",
         format!(
-            "Puedo ir guardando lo que quede suelto en {nombre}, sin que tengas que pedirlo. {}",
+            "Puedo ir guardando lo que quede suelto en {nombre}. {}",
             textos::cuanto_espero(espera.unwrap_or_default())
         ),
         "Poner en automático",

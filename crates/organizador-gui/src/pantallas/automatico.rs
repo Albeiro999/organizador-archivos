@@ -378,7 +378,8 @@ pub(super) fn al_iniciar(ui: &mut Ui, m: &Modelo, luego: &Luego) {
     let activas = a.config.carpetas.iter().filter(|c| c.activa);
     let cuales: Vec<String> = activas.map(|c| m.nombre(&c.ruta)).collect();
     let mut si = m.ajustes().arrancar_solo && !deshabilitado;
-    let detalle = textos::al_iniciar(si, deshabilitado, &cuales);
+    let se_sabe = a.sin_leer.is_none() || !cuales.is_empty();
+    let detalle = textos::al_iniciar(si, deshabilitado, se_sabe.then_some(&cuales));
     ajuste(ui, que, &detalle, |ui| {
         let r = ui.add_enabled(!deshabilitado, Interruptor::nuevo(&mut si, que));
         if r.changed() {

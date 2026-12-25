@@ -1599,6 +1599,10 @@ impl Modelo {
         self.fila.agregar(move || {
             let leida = Configuracion::leer();
             let (arranque, en_marcha) = (s.arranque(), s.hay_segundo_plano());
+            if en_marcha && matches!(leida, Leida::Danada(_)) {
+                // El que las cuida todavía sabe qué decía: la vuelve a guardar y avisa.
+                let _ = s.avisar_segundo_plano(&Pedido::Configuracion);
+            }
             t.enviar(Box::new(move |m| {
                 if m.automatico.version == version {
                     m.poner_lo_leido(leida);
@@ -1658,11 +1662,8 @@ impl Modelo {
                 // Con la pantalla a la vista se cuenta de nuevo cada tanto. Recién ahora que
                 // terminó: con un disco que no contesta no se junta una cuenta atrás de otra.
                 let a = &m.automatico;
-                let hace_falta = a.config.hay_algo_que_hacer() || a.sin_leer.is_some();
-                if m.seccion == Seccion::Automatico
-                    && hace_falta
-                    && m.revisar_automatico_a.is_none()
-                {
+                let se_mira = m.seccion == Seccion::Automatico && a.config.hay_algo_que_hacer();
+                if (se_mira || a.sin_leer.is_some()) && m.revisar_automatico_a.is_none() {
                     let descanso = CONTAR_CADA.max(empezo.elapsed() * DESCANSO);
                     m.revisar_automatico_a = Some(m.ahora + descanso);
                 }
@@ -1674,6 +1675,9 @@ impl Modelo {
     /// vuelve a poner en marcha al que lo hace. Lo intenta una vez al abrir la ventana y otra
     /// después de cada cambio.
     fn retomar_automatico(&mut self) {
+        if self.automatico.sin_leer.is_some() {
+            return; // cuando se sepa qué hay que cuidar
+        }
         if !std::mem::replace(&mut self.automatico.retomado, true) && self.automatico.parado() {
             self.aplicar_automatico(|_| {});
         }
