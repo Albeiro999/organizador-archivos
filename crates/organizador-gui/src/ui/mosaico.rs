@@ -106,7 +106,12 @@ impl Ficha {
 
     fn mandar(&mut self, hasta: f32, sale: f64, ahora: f64) {
         if self.hasta != hasta {
-            self.desde = self.camino(ahora);
+            // Sin animaciones (ver `reloj`) no hay vuelo: ya está ahí.
+            self.desde = if ahora < f64::MAX {
+                self.camino(ahora)
+            } else {
+                hasta
+            };
             self.hasta = hasta;
             self.sale = sale;
         }
@@ -623,5 +628,24 @@ impl Widget for Hilera<'_> {
             ui.painter().add(mesh);
         }
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sin_animaciones_llegan_de_golpe() {
+        let grupos = vec![Grupo::nuevo("Imágenes", 5)];
+        let mut m = Mosaico::nuevo("/d", grupos);
+        for ordenada in [false, true, false, true] {
+            m.vista_a_las(ordenada, f64::MAX);
+            assert!(!m.en_movimiento(f64::MAX));
+            assert_eq!(m.llegada_a_las(0, f64::MAX), f32::from(u8::from(ordenada)));
+        }
+        m.vista_a_las(false, f64::MAX);
+        m.progreso_a_las(1.0, f64::MAX);
+        assert_eq!(m.recuento(f64::MAX).llegaron, m.cuadraditos(0));
     }
 }
