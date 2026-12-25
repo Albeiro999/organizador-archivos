@@ -332,11 +332,8 @@ begin
       WizardForm.FinishedHeadingLabel.Caption := CustomMessage('ActualizarFinal');
     { Si ya lo usaba, puede tener carpetas que se ordenan solas: no se le dice que nada se
       mueve sin que lo pida. }
-    if Anterior <> '' then begin
+    if Anterior <> '' then
       WizardForm.FinishedLabel.Caption := SetupMessage(msgFinishedLabel);
-      WizardForm.FinishedLabel.AdjustHeight;
-      Debajo(WizardForm.RunList, WizardForm.FinishedLabel, 12);
-    end;
   end;
 end;
 
