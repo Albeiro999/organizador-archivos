@@ -52,6 +52,7 @@ impl ClaseFallo {
     /// Lo mismo para varios archivos: «3 están abiertos en otro programa».
     pub fn contar(self, n: usize) -> String {
         let uno = n == 1;
+        let n = miles(n);
         match self {
             ClaseFallo::Abierto if uno => "1 está abierto en otro programa".into(),
             ClaseFallo::Abierto => format!("{n} están abiertos en otro programa"),
@@ -85,7 +86,8 @@ impl ClaseFallo {
         match self {
             ClaseFallo::Abierto => Some("Cerrá el programa que lo usa y volvé a intentar."),
             ClaseFallo::Permiso => Some(
-                "Si tenés activado el acceso controlado a carpetas de Windows, permití a Organizador.",
+                "Si tenés activado el acceso controlado a carpetas de Windows, agregá Organizador a las \
+                 aplicaciones permitidas.",
             ),
             ClaseFallo::Espacio => Some("Liberá lugar y volvé a intentar."),
             ClaseFallo::Cambio => Some("Mirá de nuevo la vista previa y volvé a ordenar."),
@@ -279,6 +281,33 @@ mod tests {
         // Lo desconocido conserva el texto del sistema, sin el número.
         let raro = io::Error::from_raw_os_error(if cfg!(windows) { 1 } else { 7 });
         assert!(!strerror(&raro).contains("os error"), "{}", strerror(&raro));
+    }
+
+    #[test]
+    fn las_fallas_se_cuentan_como_el_resto() {
+        let todas = [
+            ClaseFallo::Abierto,
+            ClaseFallo::Permiso,
+            ClaseFallo::Espacio,
+            ClaseFallo::NoEsta,
+            ClaseFallo::Cambio,
+            ClaseFallo::RutaLarga,
+            ClaseFallo::SoloLectura,
+            ClaseFallo::Desconectado,
+            ClaseFallo::Nube,
+            ClaseFallo::Otro,
+        ];
+        for c in todas {
+            assert!(c.contar(1).starts_with("1 "), "{}", c.contar(1));
+            assert!(c.contar(1200).starts_with("1.200 "), "{}", c.contar(1200));
+        }
+        assert_eq!(
+            ClaseFallo::Permiso.que_hacer(),
+            Some(
+                "Si tenés activado el acceso controlado a carpetas de Windows, agregá \
+                 Organizador a las aplicaciones permitidas."
+            )
+        );
     }
 
     #[test]

@@ -150,6 +150,20 @@ fn movido(plan: &Plan, m: &Movimiento, destino: &Path) -> Movido {
     }
 }
 
+/// Si lo que se va a mover está en su lugar, aunque haya cambiado por dentro.
+fn sigue_ahi(m: &Movimiento) -> bool {
+    fs::symlink_metadata(&m.origen).is_ok_and(|x| es_lo_mismo(m, &x))
+}
+
+/// Si es un archivo o una carpeta, como cuando se hizo el plan.
+fn es_lo_mismo(m: &Movimiento, ahora: &fs::Metadata) -> bool {
+    if m.es_carpeta {
+        ahora.is_dir()
+    } else {
+        ahora.is_file()
+    }
+}
+
 /// Carpetas de destino que todavía no existen (con sus carpetas de arriba).
 fn carpetas_por_crear(plan: &Plan) -> Vec<String> {
     let mut vistas: HashSet<&Path> = HashSet::new();
@@ -199,8 +213,8 @@ impl<'a> Obra<'a, '_, '_> {
                 Err((_, e)) if en_uso(&e) => self.en_uso.push(tramo.clone()),
                 Err((cual, e)) => {
                     let clase = self.anotar_fallo(tramo.clone(), cual, &e);
-                    let se_fue = matches!(clase, ClaseFallo::Desconectado | ClaseFallo::NoEsta)
-                        && !raiz_disponible(&self.plan.raiz);
+                    let se_fue =
+                        clase == ClaseFallo::Desconectado && !raiz_disponible(&self.plan.raiz);
                     if se_fue {
                         self.cortar(Corte::Interrumpida);
                         return;
@@ -271,12 +285,7 @@ impl<'a> Obra<'a, '_, '_> {
     fn mover_uno(&mut self, i: usize) -> io::Result<Movido> {
         let m = &self.plan.movimientos[i];
         let meta = fs::symlink_metadata(&m.origen)?;
-        let sigue = if m.es_carpeta {
-            meta.is_dir()
-        } else {
-            meta.is_file()
-        };
-        if !sigue {
+        if !es_lo_mismo(m, &meta) {
             return Err(Problema(ClaseFallo::NoEsta).into());
         }
         let testigo = self.plan.testigos.get(&m.origen);
@@ -321,16 +330,33 @@ impl<'a> Obra<'a, '_, '_> {
     }
 
     fn anotar_fallo(&mut self, tramo: Range<usize>, cual: usize, e: &io::Error) -> ClaseFallo {
-        let clase = clase_de(e);
+        let esta = |i: usize| sigue_ahi(&self.plan.movimientos[i]);
+        let (clase, porque) = match clase_de(e) {
+            // Si falta la carpeta entera, nadie borró este archivo: se desconectó el disco.
+            ClaseFallo::NoEsta if !raiz_disponible(&self.plan.raiz) => {
+                let c = ClaseFallo::Desconectado;
+                (c, c.explicacion().to_string())
+            }
+            // El archivo está: lo que no apareció es el lugar adonde iba.
+            ClaseFallo::NoEsta if esta(cual) => {
+                (ClaseFallo::Otro, "no se encontró adónde moverlo".into())
+            }
+            c => (c, strerror(e)),
+        };
         for i in tramo {
+            let (error, clase) = match clase {
+                _ if i == cual => (porque.clone(), clase),
+                // De los que iban con él, los que siguen ahí no se fueron: se los puede ordenar.
+                ClaseFallo::NoEsta if esta(i) => (
+                    "va junto con otro que ya no está".to_string(),
+                    ClaseFallo::Cambio,
+                ),
+                _ => ("va junto con otro que no se pudo mover".to_string(), clase),
+            };
             self.registro.fallos.push(Fallo {
                 origen: a_texto(&self.plan.movimientos[i].origen),
                 destino: None,
-                error: if i == cual {
-                    strerror(e)
-                } else {
-                    "va junto con otro que no se pudo mover".to_string()
-                },
+                error,
                 clase: Some(clase),
             });
         }

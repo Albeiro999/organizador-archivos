@@ -14,6 +14,7 @@ use crate::categorias::{categoria_de, CARPETAS};
 use crate::disco::con_paciencia;
 use crate::error::Resultado;
 use crate::reglas::sin_tildes;
+use crate::textos::ClaseFallo;
 
 /// En qué quedó una operación.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,7 +48,7 @@ pub struct Resumen {
     pub quedan: usize,
     /// Cuántos ya no estaban al deshacer.
     pub no_encontrados: usize,
-    /// Cuántos no se pudieron mover.
+    /// Cuántos no se pudieron mover, sin contar los que ya no estaban.
     pub fallos: usize,
     /// Si no llegó al final, por qué.
     pub corte: Option<Corte>,
@@ -84,6 +85,36 @@ impl<'de> Deserialize<'de> for Cantidad {
                     n += 1;
                 }
                 Ok(Cantidad(n))
+            }
+        }
+        d.deserialize_seq(V)
+    }
+}
+
+/// Cuenta lo que no se pudo mover. Lo que ya no estaba no es una falla.
+#[derive(Default)]
+struct Fallas(usize);
+
+#[derive(Deserialize)]
+struct FallaLigera {
+    #[serde(default)]
+    clase: Option<ClaseFallo>,
+}
+
+impl<'de> Deserialize<'de> for Fallas {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Fallas;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("una lista")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut s: A) -> Result<Fallas, A::Error> {
+                let mut n = 0;
+                while let Some(f) = s.next_element::<FallaLigera>()? {
+                    n += usize::from(f.clase != Some(ClaseFallo::NoEsta));
+                }
+                Ok(Fallas(n))
             }
         }
         d.deserialize_seq(V)
@@ -153,7 +184,7 @@ struct Ligero<'a> {
     #[serde(borrow)]
     raiz: Option<Cow<'a, str>>,
     movimientos: PorCategoria,
-    fallos: Cantidad,
+    fallos: Fallas,
     deshecha: bool,
     tipo: TipoOperacion,
     lote: Option<String>,

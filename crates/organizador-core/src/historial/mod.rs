@@ -85,7 +85,8 @@ pub struct Registro {
     pub carpetas_creadas: Vec<String>,
     /// Subcarpetas de origen que se borraron por quedar vacías.
     pub carpetas_borradas: Vec<String>,
-    /// Movimientos que fallaron al aplicar.
+    /// Movimientos que fallaron al aplicar, y los que ya no estaban (ver
+    /// [`Fallo::ya_no_estaba`]).
     pub fallos: Vec<Fallo>,
     /// Avisos de la planificación.
     pub avisos: Vec<String>,
