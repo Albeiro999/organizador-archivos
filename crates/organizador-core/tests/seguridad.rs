@@ -450,7 +450,7 @@ fn no_deja_deshacer_una_operacion_de_la_que_depende_otra() {
     )
     .unwrap();
     let (id1, id2) = (uno.id.clone().unwrap(), dos.id.clone().unwrap());
-    assert_eq!(ctl::dependientes(&id1).unwrap(), [id2.clone()]);
+    assert_eq!(ctl::dependientes(&id1).unwrap(), std::slice::from_ref(&id2));
     assert!(ctl::dependientes(&id2).unwrap().is_empty());
     let d = deshacer_todo(&uno);
     assert_eq!(d.restaurados, 0);

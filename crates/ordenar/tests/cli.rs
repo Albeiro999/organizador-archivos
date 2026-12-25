@@ -304,7 +304,9 @@ fn avisa_proyectos_saltados() {
     mk(&c.join("a.jpg"));
     let r = t.ordenar(&[s(&c), "--recursivo"]);
     assert_eq!(r.codigo, 0);
-    assert!(r.out.to_lowercase().contains("salte"));
+    assert!(r
+        .out
+        .contains("Se quedan en su lugar: 1 carpeta de un proyecto."));
 }
 
 #[test]
@@ -323,7 +325,10 @@ fn version_y_abreviaturas() {
     let c = t.carpeta();
     mk(&c.join("a.jpg"));
     let r = t.ordenar(&["--version"]);
-    assert_eq!((r.codigo, r.out.as_str()), (0, "ordenar 1.0.0\n"));
+    assert_eq!(
+        (r.codigo, r.out.as_str()),
+        (0, concat!("ordenar ", env!("CARGO_PKG_VERSION"), "\n"))
+    );
     let r = t.ordenar(&["--apl", s(&c)]);
     assert_eq!(r.codigo, 0);
     assert_eq!(archivos(&c), ["Imágenes/a.jpg"]);

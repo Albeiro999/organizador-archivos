@@ -28,9 +28,9 @@ cargo test --workspace
   el test.
 - **La lógica vive en `organizador-core`.** La interfaz y el comando solo la
   llaman.
-- **Los casos grabados no se editan a mano.** `rust/app-cases/` es el
+- **Los casos grabados no se editan a mano.** `crates/ordenar/tests/casos/` es el
   comportamiento del programa original. Si un cambio lo altera a propósito,
-  explicá por qué en `rust/DECISIONS.md`.
+  explicá por qué en `docs/DECISIONES.md`.
 - **Los tests no tocan archivos reales.** Usan carpetas temporales y un
   `ORGANIZADOR_HOME` temporal.
 - **Mensajes en español.** Sin `unsafe`.

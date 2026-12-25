@@ -5,14 +5,17 @@
 //! - [`nucleo`]: planificar, aplicar y deshacer (sin imprimir nada).
 //! - [`historial`]: operaciones guardadas, recuperación y búsqueda.
 //! - [`controlador`]: varias carpetas a la vez; lo que usan las interfaces.
+//! - [`duplicados`], [`automatico`]: apartar copias y mantener carpetas ordenadas.
 //!
 //! Todos los tipos de datos son `Send`, así que se pueden usar desde un hilo de trabajo.
 #![forbid(unsafe_code)]
 
+pub mod automatico;
 pub mod categorias;
 pub mod clasificar;
 pub mod controlador;
 pub mod disco;
+pub mod duplicados;
 pub mod error;
 pub mod fechas;
 pub mod fnmatch;

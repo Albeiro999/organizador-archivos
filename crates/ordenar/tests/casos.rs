@@ -1,10 +1,16 @@
-//! Casos grabados del CLI original (`rust/app-cases/*.toml`), verificados con `trycmd`.
-//! Los casos no se editan: son la referencia del comportamiento de la versión Python.
+//! Casos completos de la terminal (`tests/casos/*.toml`): argumentos, salida, código y
+//! archivos resultantes. Si un cambio es a propósito, se actualizan con
+//! `TRYCMD=overwrite cargo test -p ordenar --test casos` y se revisa el diff.
 
 #[cfg(target_os = "linux")]
 #[test]
-fn casos_grabados() {
+fn casos() {
     trycmd::TestCases::new()
-        .case("../../rust/app-cases/*.toml")
+        // Nunca la carpeta personal de quien corre las pruebas. El historial va en la
+        // carpeta temporal de cada caso (`ORGANIZADOR_HOME` en su `.toml`).
+        .env("HOME", "/no-existe")
+        .insert_var("[VERSION]", env!("CARGO_PKG_VERSION"))
+        .expect("variable válida")
+        .case("tests/casos/*.toml")
         .run();
 }

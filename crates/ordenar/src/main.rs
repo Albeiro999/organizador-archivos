@@ -11,7 +11,8 @@ fn main() -> ExitCode {
     let interactivo = args.is_empty() && std::io::stdin().is_terminal();
     let stdin = std::io::stdin();
     let mut stdin = stdin.lock();
-    let mut stdout = std::io::stdout().lock();
+    // Con miles de archivos, escribir línea por línea cuesta más que ordenarlos.
+    let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
     let mut stderr = std::io::stderr().lock();
     let codigo = {
         let mut es = ordenar::Es {

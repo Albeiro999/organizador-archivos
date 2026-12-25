@@ -145,14 +145,14 @@ Los ejecutables quedan en `target/release/`: `organizador` (ventanas) y
 | `crates/organizador-core` | La lógica: categorías, planificación, movimiento, historial y deshacer |
 | `crates/organizador-gui` | La aplicación de ventanas (egui) |
 | `crates/ordenar` | El comando de terminal |
-| `rust/app-cases` | Casos grabados del programa original, que los tests comparan byte a byte |
+| `crates/ordenar/tests/casos` | Casos grabados del programa original, que los tests comparan byte a byte |
 | `referencia-python` | La versión original en Python, solo como referencia |
 
 El programa nació en Python y se portó a Rust con
 [rust-anything](https://github.com/erkamyaman/rust-anything): el comportamiento
 del original se grabó en 32 casos (salida, código de salida y archivos
 resultantes) y la versión en Rust los reproduce todos. Las decisiones del port
-están en [`rust/DECISIONS.md`](rust/DECISIONS.md).
+están en [`docs/DECISIONES.md`](docs/DECISIONES.md).
 
 Las contribuciones son bienvenidas: mirá [CONTRIBUTING.md](CONTRIBUTING.md).
 
