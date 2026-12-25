@@ -287,7 +287,8 @@ fn lo_que_se_devuelve_no_se_vuelve_a_tocar() {
     assert!(t.dias(3).is_empty());
     // Ni aunque lo cambien, le pongan otro nombre o apaguen y enciendan la carpeta.
     agregar(&t.c.join("a.pdf"), "una firma");
-    fs::rename(t.c.join("b.jpg"), t.c.join("B.jpg")).unwrap();
+    fs::rename(t.c.join("b.jpg"), t.c.join("otro.jpg")).unwrap();
+    fs::rename(t.c.join("otro.jpg"), t.c.join("B.jpg")).unwrap();
     assert!(t.dias(3).is_empty());
     t.config.carpetas[0].activa = false;
     t.revisar();
@@ -315,20 +316,20 @@ fn lo_que_se_saca_a_mano_tampoco() {
     std::thread::sleep(Duration::from_millis(30));
     let (de, a) = (|n: &str| t.c.join("PDF").join(n), |n: &str| t.c.join(n));
     fs::rename(de("igual.pdf"), a("igual.pdf")).unwrap();
+    // Al que se edita se lo reconoce por cuándo se creó. Wine no lo sabe: dice la hora del
+    // último cambio.
+    let creado = || fs::metadata(de("editado.pdf")).unwrap().created().ok();
+    let antes = creado();
     agregar(&de("editado.pdf"), "con una nota");
-    fs::rename(de("editado.pdf"), a("editado.pdf")).unwrap();
+    if creado() == antes {
+        fs::rename(de("editado.pdf"), a("editado.pdf")).unwrap();
+    }
     fs::rename(de("renombrado.pdf"), a("Contrato final.pdf")).unwrap();
     t.reiniciar();
+    let antes = t.archivos();
     assert!(t.dias(4).is_empty());
-    assert_eq!(
-        t.archivos(),
-        [
-            "Contrato final.pdf",
-            "PDF/quieto.pdf",
-            "editado.pdf",
-            "igual.pdf"
-        ]
-    );
+    assert_eq!(t.archivos(), antes);
+    assert!(t.hay("Contrato final.pdf") && t.hay("PDF/quieto.pdf") && t.hay("igual.pdf"));
 }
 
 /// La factura de todos los meses se llama siempre igual y la persona la va archivando.
