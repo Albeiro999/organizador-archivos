@@ -137,9 +137,21 @@ fn un_hallado(ui: &mut Ui, m: &Modelo, v: &Pantallas, x: &Hallado, luego: &Luego
             });
         },
         |ui| {
-            if x.esta && ui.add(Boton::nuevo("Mostrar").chico()).clicked() {
+            if !x.esta {
+                return;
+            }
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if ui.add(Boton::nuevo("Mostrar").chico()).clicked() {
                 let ruta = a.ruta.clone();
                 luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
+            }
+            let de = m.ruta_legible(a.origen.parent().unwrap_or(&a.origen));
+            let devolver = ui
+                .add_enabled(m.operacion().is_none(), Boton::nuevo("Devolver").chico())
+                .on_hover_text(format!("Vuelve a {de}, donde estaba."));
+            if devolver.clicked() {
+                let a = a.clone();
+                luego.hacer(move |m| m.devolver(a, false));
             }
         },
     );

@@ -1,161 +1,240 @@
 <div align="center">
 
-# 🗂️ Organizador de archivos
+<img src="crates/organizador-gui/assets/icono-256.png" alt="" width="104">
 
-**Ordena tus carpetas en segundos: cada archivo a su lugar, sin perder nada.**
+# Organizador de archivos
 
-[![Tests](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
-![Rust](https://img.shields.io/badge/hecho%20en-Rust-orange)
-![Plataformas](https://img.shields.io/badge/plataformas-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-yellow.svg)](LICENSE)
+Guarda cada archivo suelto en su carpeta. Te muestra cómo va a quedar<br>
+antes de mover nada, y siempre podés volver atrás.
 
-<img src="docs/captura-claro.png" alt="Ventana principal en tema claro" width="49%">
-<img src="docs/captura-oscuro.png" alt="Ventana principal en tema oscuro" width="49%">
+<a href="https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-Setup.exe"><img src="docs/descargar.png" alt="Descargar para Windows" height="60"></a>
+
+Para Windows 10 y 11. Gratis, sin cuenta y sin publicidad.
+
+[![Pruebas](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
+[![Última versión](https://img.shields.io/github/v/release/Albeiro999/organizador-archivos?label=versi%C3%B3n&color=ffc531)](https://github.com/Albeiro999/organizador-archivos/releases/latest)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5c6b80)](LICENSE)
+
+<img src="docs/ordenar.gif" alt="Una carpeta con archivos sueltos se ordena: cada cuadradito es un archivo y vuela a su carpeta" width="860">
 
 </div>
 
-Elegís una carpeta (Descargas, Escritorio, la que sea) y el programa mueve cada
-archivo a una subcarpeta según lo que es: Imágenes, Documentos, PDF, Videos,
-Música y más.
+## Instalarlo
 
-Como mueve archivos reales, está pensado para que no puedas arrepentirte:
+1. Bajá [**Organizador-Setup.exe**](https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-Setup.exe) y abrilo.
+2. Windows te va a decir «Windows protegió su PC». Lo dice con cualquier programa
+   que no paga una firma digital, y este no la tiene. Elegí **Más información** y
+   después **Ejecutar de todas formas**.
+3. Apretá **Instalar**. No hace falta ser administrador.
 
-- **Primero te muestra, después mueve.** La vista previa se actualiza sola y
-  nada se mueve hasta que confirmás.
-- **Nunca sobrescribe ni borra** un archivo.
-- **Todo se puede deshacer**, incluso días después, desde el historial.
+Queda en el menú Inicio: apretá la tecla de Windows y escribí «Organizador». También
+podés hacer clic derecho en cualquier carpeta y elegir **Ordenar con Organizador**
+(en Windows 11 está adentro de «Mostrar más opciones»).
 
-## Descargar (Windows)
+**Sin instalar nada:** bajá [Organizador-portable.zip](https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-portable.zip),
+descomprimilo en una carpeta que no vayas a borrar y abrí `organizador.exe`.
 
-Bajá **`Organizador.exe`** desde la
-[última versión](https://github.com/Albeiro999/organizador-archivos/releases/latest)
-y hacé doble clic. Es un solo archivo: no hay que instalar nada.
+**Si tenías la versión 1:** podés borrar el `Organizador.exe` suelto. La nueva usa el
+mismo historial, así que lo que ordenaste con la anterior también se puede deshacer.
 
-Windows puede mostrar "Windows protegió su PC" porque el ejecutable no está
-firmado. Elegí **Más información → Ejecutar de todas formas**.
+## Lo que hace
 
-Para tenerlo a mano, guardalo en una carpeta fija (no en Descargas) y hacé clic
-derecho → **Anclar a Inicio**.
+### Primero te muestra, después mueve
 
-## Cómo se usa
+Elegís una carpeta y ves cuántos archivos van a cada lugar. Podés buscar uno, sacar
+los que no quieras mover o mandarlos a otra carpeta. Se ordena por tipo, por fecha o
+por tipo y año.
 
-1. **Agregá carpetas**: arrastralas a la ventana, usá el botón "Elegir" o los
-   accesos rápidos a Descargas, Escritorio, Documentos e Imágenes. También
-   podés soltar una carpeta sobre el ícono de `Organizador.exe`.
-2. **Elegí cómo ordenar**: por tipo, por fecha o por tipo y año. Opcionalmente
-   incluí subcarpetas, archivos ocultos o excluí patrones como `*.tmp`.
-3. **Revisá la vista previa**: cuántos archivos se mueven, a qué categorías y a
-   dónde va cada uno. Hay buscador y filtro por categoría.
-4. **Ordená**: el botón pide confirmación y muestra el progreso.
-5. **Si te arrepentís**: "Deshacer" en el aviso de éxito, "Deshacer último" o
-   cualquier operación del historial.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/ordenar-oscuro.png">
+  <img src="docs/ordenar-claro.png" alt="La vista previa de una carpeta de descargas, con los archivos agrupados por carpeta de destino" width="860">
+</picture>
 
-El programa recuerda tus carpetas, opciones y tema para la próxima vez. No
-ordena solo ni corre en segundo plano: ordena cuando vos lo abrís y confirmás.
+No se guía solo por el final del nombre. Reconoce por dentro un archivo sin extensión,
+usa la fecha en que se sacó la foto, y mantiene juntas las cosas que van juntas, como
+una película y sus subtítulos.
 
-## Categorías
+### Mantiene la carpeta ordenada
 
-| Carpeta | Ejemplos |
+Elegí Descargas, o la que quieras, y se ocupa aunque la ventana esté cerrada. Vos
+decidís si guarda cada archivo al momento, después de unos días, o si solo te avisa
+cuando se juntaron varios. Lo que devolvés a su lugar no lo vuelve a tocar.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/automatico-oscuro.png">
+  <img src="docs/automatico-claro.png" alt="Tres carpetas que se mantienen ordenadas solas y la lista de lo que se guardó" width="860">
+</picture>
+
+### Encuentra lo que está repetido
+
+Compara los archivos por dentro, no por el nombre. Las copias de más van a una carpeta
+aparte para que las mires y las borres vos si querés. Nunca aparta la última.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/copias-oscuro.png">
+  <img src="docs/copias-claro.png" alt="Archivos repetidos, con la copia que se queda y las que se apartan" width="860">
+</picture>
+
+### Se acuerda de todo
+
+¿Dónde quedó aquella factura? Escribí el nombre en Historial y te dice adónde fue. Y
+cualquier cosa que se haya ordenado se puede deshacer, aunque hayan pasado meses.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/historial-oscuro.png">
+  <img src="docs/historial-claro.png" alt="El historial, con un buscador y un botón para deshacer cada operación" width="860">
+</picture>
+
+### Hace lo que vos digas
+
+Si querés que los `.xml` vayan a Facturas, o que un archivo no se toque nunca, lo
+decís una vez y vale siempre.
+
+## Lo que no hace
+
+- **No borra archivos.** Solo los cambia de carpeta. Lo único que quita son carpetas
+  que quedaron vacías, si le pediste ordenar también las subcarpetas.
+- **No pisa nada.** Si en el destino ya hay uno con ese nombre, guarda el otro como
+  `nombre (1)`.
+- **No desarma programas ni proyectos.** Si una carpeta parece uno, te avisa antes. Las
+  de Windows y las de tus programas no se pueden elegir.
+- **No mueve lo que conviene dejar donde está:** accesos directos, descargas sin
+  terminar, archivos ocultos y temporales.
+- **No envía tus archivos ni sus nombres a ningún lado.** La única consulta que hace
+  por internet es si hay una versión nueva, una vez por semana, y se puede apagar.
+
+Si se corta la luz a la mitad, al volver a abrirlo sabe qué alcanzó a mover y lo podés
+deshacer igual.
+
+## Preguntas
+
+<details>
+<summary><b>¿Adónde van los archivos?</b></summary>
+<br>
+
+Quedan adentro de la misma carpeta que ordenaste, en subcarpetas: si ordenás Descargas,
+las fotos van a `Descargas\Imágenes`. Las tuyas que ya estaban no se tocan, salvo que
+lo pidas en «Más opciones para esta carpeta».
+
+| Carpeta | Por ejemplo |
 |---|---|
-| Imágenes | `.jpg` `.png` `.gif` `.webp` `.svg` `.heic` |
-| Documentos | `.docx` `.odt` `.txt` `.rtf` `.md` |
-| Hojas de cálculo | `.xlsx` `.ods` `.csv` |
-| Presentaciones | `.pptx` `.odp` `.key` |
+| Imágenes | fotos, capturas, dibujos |
+| Videos | películas, videos y sus subtítulos |
+| Música | canciones, audios, listas |
 | PDF | `.pdf` |
-| Videos | `.mp4` `.mkv` `.mov` `.avi` |
-| Música | `.mp3` `.flac` `.wav` `.ogg` |
-| Comprimidos | `.zip` `.rar` `.7z` `.tar.gz` |
-| Programas e instaladores | `.exe` `.msi` `.dmg` `.deb` `.iso` |
-| Código | `.py` `.js` `.ts` `.html` `.json` |
-| Fuentes | `.ttf` `.otf` `.woff2` |
-| Libros electrónicos | `.epub` `.mobi` |
-| Diseño | `.psd` `.ai` `.fig` |
-| Otros | todo lo que no encaja en las anteriores |
+| Documentos | Word, textos, páginas guardadas |
+| Hojas de cálculo | Excel, `.csv` |
+| Presentaciones | PowerPoint |
+| Libros electrónicos | `.epub`, `.mobi`, historietas |
+| Comprimidos | `.zip`, `.rar`, `.7z` |
+| Programas e instaladores | `.exe`, `.msi`, `.iso` |
+| Diseño | Photoshop, Illustrator, planos, impresión 3D |
+| Proyectos de edición | Premiere, FL Studio, Audacity |
+| Juegos | mapas, mods, partidas |
+| Código, Fuentes, Correo y contactos, Datos y copias de seguridad, Certificados y claves, Enlaces y torrents | |
+| Otros | lo que no se reconoce |
 
-La lista completa está en
-[`crates/organizador-core/src/categorias.rs`](crates/organizador-core/src/categorias.rs).
+En Ajustes podés elegir «Simples», que usa menos carpetas.
 
-## Garantías de seguridad
+</details>
 
-- **No pisa archivos.** Si el destino ya existe, guarda el archivo como
-  `nombre (1).ext`, `nombre (2).ext`...
-- **No borra archivos.** Solo los mueve.
-- **Es idempotente.** Ordenar dos veces no cambia nada la segunda vez: solo se
-  mueven los archivos nuevos que estén sueltos.
-- **Protege el sistema.** Se niega a ordenar la raíz del disco, las carpetas
-  del sistema y tu carpeta personal entera: hay que indicarle una subcarpeta.
-- **Respeta tus proyectos.** Al incluir subcarpetas no entra en las que
-  contengan `.git` o `node_modules`, y avisa que las salteó.
-- **Ignora enlaces simbólicos y archivos ocultos** (estos últimos, salvo que
-  lo actives).
-- **Tolera fallos.** Si un archivo no se puede mover, sigue con el resto, lo
-  informa al final y registra solo lo que realmente movió.
-- **Deshacer es exacto.** Cada archivo vuelve a su ruta original; si esa ruta
-  fue ocupada mientras tanto, no la pisa: la saltea y avisa.
+<details>
+<summary><b>Se movió algo que no quería, ¿cómo lo devuelvo?</b></summary>
+<br>
+
+Apenas termina de ordenar aparece **Deshacer**. Más tarde, en **Historial**, está todo
+lo que se ordenó: podés deshacer una operación entera o buscar un archivo puntual y
+devolver solo ese.
+
+</details>
+
+<details>
+<summary><b>¿Por qué hay archivos que no movió?</b></summary>
+<br>
+
+La ventana te dice cuáles son y por qué. Lo más común es que sean accesos directos,
+descargas sin terminar o archivos que otro programa tiene abiertos. En «Más opciones
+para esta carpeta» podés pedir que mueva también algunos de esos.
+
+</details>
+
+<details>
+<summary><b>¿Cómo hago para que no arranque con la computadora?</b></summary>
+<br>
+
+Solo arranca si le pediste que cuide alguna carpeta. Se apaga en **Automático**, donde
+dice «Arrancar al iniciar Windows».
+
+</details>
+
+<details>
+<summary><b>¿Cómo lo desinstalo?</b></summary>
+<br>
+
+Como cualquier programa: Configuración de Windows, Aplicaciones, Organizador de
+archivos, Desinstalar. Tus archivos quedan donde están. Te pregunta si querés borrar
+también el historial; si lo borrás, ya no vas a poder deshacer lo que ordenaste.
+
+</details>
+
+<details>
+<summary><b>¿Qué guarda en mi computadora?</b></summary>
+<br>
+
+El historial y tus ajustes, en `C:\Users\tu usuario\.organizador`. El historial tiene
+los nombres y las carpetas de lo que se movió, porque sin eso no se podría deshacer.
+Queda en tu computadora y lo podés vaciar desde la ventana.
+
+</details>
+
+<details>
+<summary><b>¿Anda en Mac o en Linux?</b></summary>
+<br>
+
+La ventana y el comando compilan y pasan las mismas pruebas en los tres sistemas, pero
+solo hay instalador para Windows. En los otros hay que compilarlo (más abajo).
+
+</details>
+
+¿Otra duda, o algo que no anduvo? [Contalo acá](https://github.com/Albeiro999/organizador-archivos/issues).
 
 ## Desde la terminal
 
-La misma lógica está disponible como comando, `ordenar` (`ordenar.exe` en la
-página de descargas):
+`ordenar` usa el mismo motor y el mismo historial que la ventana.
 
-| Quiero... | Comando |
-|---|---|
-| Ver qué haría, sin mover nada | `ordenar ~/Descargas` |
-| Ordenar por tipo de archivo | `ordenar ~/Descargas --aplicar` |
-| Ordenar varias carpetas a la vez | `ordenar ~/Descargas ~/Escritorio --aplicar` |
-| Ordenar por fecha (`2024/03-Marzo/`) | `ordenar ~/Fotos --por fecha --aplicar` |
-| Ordenar por tipo y año (`PDF/2024/`) | `ordenar ~/Descargas --por tipo-fecha --aplicar` |
-| Incluir también las subcarpetas | `ordenar ~/Descargas --recursivo --aplicar` |
-| Dejar afuera algunos archivos | `ordenar ~/Descargas --excluir "*.tmp" --aplicar` |
-| Incluir archivos ocultos | `ordenar ~/Descargas --incluir-ocultos --aplicar` |
-| Ver las operaciones hechas | `ordenar historial` |
-| Revertir la última operación | `ordenar deshacer` |
+```bash
+ordenar ~/Descargas                       # muestra qué haría, sin mover nada
+ordenar ~/Descargas --aplicar             # ordena por tipo
+ordenar ~/Fotos --por fecha --aplicar     # ordena en 2026/03-Marzo
+ordenar historial                         # lista lo que se hizo
+ordenar deshacer                          # revierte lo último
+```
 
-Códigos de salida: `0` todo correcto, `1` error de uso o carpeta inválida,
-`2` terminó pero algunos archivos no se pudieron mover.
+`ordenar --help` muestra el resto. Los códigos de salida son `0` si salió todo bien, `1`
+si hubo un error de uso y `2` si algún archivo no se pudo mover.
 
-El historial y la configuración se guardan en `~/.organizador/`. La ubicación
-se cambia con la variable de entorno `ORGANIZADOR_HOME`.
-
-## Limitaciones conocidas
-
-- Al incluir subcarpetas, una carpeta tuya que se llame igual que una categoría
-  (por ejemplo `Documentos`) se considera ya ordenada y no se revisa por dentro.
-- Una operación sobre varias carpetas se guarda como una entrada del historial
-  por carpeta; "Deshacer último" revierte solo la más reciente.
-- Los ejecutables de Windows no están firmados digitalmente.
-
-## Compilar desde el código
+## Para programar
 
 Hace falta [Rust](https://rustup.rs) estable.
 
 ```bash
 git clone https://github.com/Albeiro999/organizador-archivos.git
 cd organizador-archivos
-cargo build --release
+cargo run --release -p organizador-gui
 ```
 
-Los ejecutables quedan en `target/release/`: `organizador` (ventanas) y
-`ordenar` (terminal).
-
-## Cómo está hecho
-
-| Carpeta | Contenido |
+| Carpeta | Qué hay |
 |---|---|
-| `crates/organizador-core` | La lógica: categorías, planificación, movimiento, historial y deshacer |
-| `crates/organizador-gui` | La aplicación de ventanas (egui) |
-| `crates/ordenar` | El comando de terminal |
-| `crates/ordenar/tests/casos` | Casos grabados del programa original, que los tests comparan byte a byte |
-| `referencia-python` | La versión original en Python, solo como referencia |
+| `crates/organizador-core` | El motor: qué va adónde, mover, historial, deshacer, copias, automático |
+| `crates/organizador-sistema` | Lo propio de cada sistema: archivos, avisos, arranque, menú del Explorador |
+| `crates/organizador-gui` | La ventana, con [egui](https://github.com/emilk/egui) |
+| `crates/ordenar` | El comando de la terminal |
+| `empaquetado` | El instalador, el ícono y sus imágenes |
 
-El programa nació en Python y se portó a Rust con
-[rust-anything](https://github.com/erkamyaman/rust-anything): el comportamiento
-del original se grabó en 32 casos (salida, código de salida y archivos
-resultantes) y la versión en Rust los reproduce todos. Las decisiones del port
-están en [`docs/DECISIONES.md`](docs/DECISIONES.md).
-
-Las contribuciones son bienvenidas: mirá [CONTRIBUTING.md](CONTRIBUTING.md).
+En [`docs/DECISIONES.md`](docs/DECISIONES.md) está por qué se hizo así, y en
+[CONTRIBUTING.md](CONTRIBUTING.md) cómo colaborar.
 
 ## Licencia
 
-[MIT](LICENSE)
+[MIT](LICENSE). Las letras de la ventana son [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/)
+y [Gabarito](https://github.com/naipefoundry/gabarito), con licencia OFL.

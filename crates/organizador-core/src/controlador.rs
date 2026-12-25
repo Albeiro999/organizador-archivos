@@ -4,10 +4,12 @@
 //!
 //! 1. [`crate::nucleo::planificar_con`] por cada carpeta y [`quitar_repetidos`].
 //! 2. [`aplicar_planes`] -> [`Aplicacion`].
-//! 3. [`dependientes`] y [`deshacer_ids`] -> [`Devolucion`].
+//! 3. [`dependientes`] y [`deshacer_ids`] -> [`Devolucion`]; [`devolver_uno`] para un solo
+//!    archivo.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::mem;
+use std::path::{Path, PathBuf};
 
 use crate::automatico;
 use crate::disco::Bloqueo;
@@ -135,16 +137,21 @@ pub fn aplicar_planes(
 /// apartar copias). Hay que deshacerlas antes: si no, esos archivos no se encontrarían.
 /// Devuelve los IDs, de la más nueva a la más vieja.
 pub fn dependientes(id: &str) -> Resultado<Vec<String>> {
+    dependientes_de(id, |_| true)
+}
+
+/// Como [`dependientes`], mirando solo algunos de los archivos que movió.
+fn dependientes_de(id: &str, cuales: impl Fn(&Movido) -> bool) -> Resultado<Vec<String>> {
     let registros = historial::listar()?;
     let Some(desde) = registros.iter().position(|r| r.id.as_deref() == Some(id)) else {
         return Ok(Vec::new());
     };
     let mut lugares = Dejados::default();
-    lugares.agregar(&registros[desde]);
+    lugares.agregar(registros[desde].movimientos.iter().filter(|m| cuales(m)));
     let mut ids = Vec::new();
     for r in registros[desde + 1..].iter().filter(|r| !r.deshecha) {
         if r.movimientos.iter().any(|m| lugares.toca(m)) {
-            lugares.agregar(r);
+            lugares.agregar(&r.movimientos);
             ids.extend(r.id.clone());
         }
     }
@@ -161,8 +168,8 @@ struct Dejados {
 }
 
 impl Dejados {
-    fn agregar(&mut self, r: &Registro) {
-        for m in &r.movimientos {
+    fn agregar<'a>(&mut self, movidos: impl IntoIterator<Item = &'a Movido>) {
+        for m in movidos {
             let destino = PathBuf::from(casefold(&m.destino));
             if m.carpeta {
                 self.carpetas.push(destino.clone());
@@ -219,6 +226,21 @@ impl Devolucion {
     pub fn completa(&self) -> bool {
         self.pendientes == 0 && self.errores.is_empty() && !self.incompleta
     }
+
+    fn sumar(&mut self, id: String, r: Reversion) {
+        self.ids.push(id);
+        self.restaurados += r.restaurados.len();
+        self.ya_estaban += r.ya_estaban;
+        self.cambiados += r.cambiados;
+        self.pendientes += r.pendientes.len();
+        self.incompleta |= r.incompleta;
+        self.renombrados.extend(r.renombrados);
+        self.no_encontrados.extend(r.no_encontrados);
+        self.saltados.extend(r.saltados);
+        self.fallos.extend(r.fallos);
+        self.carpetas_recreadas.extend(r.carpetas_recreadas);
+        self.carpetas_borradas.extend(r.carpetas_borradas);
+    }
 }
 
 /// Deshace varias operaciones, de la más nueva a la más vieja, y actualiza el historial.
@@ -259,7 +281,7 @@ pub fn deshacer_ids(
             continue;
         }
         let id = registro.id.clone().unwrap_or_default();
-        if let Some(e) = bloqueada(&id) {
+        if let Some(e) = bloqueada(&id, |_| true) {
             res.pendientes += registro.movimientos.len();
             res.errores.push((id, e));
             continue;
@@ -290,20 +312,57 @@ pub fn deshacer_ids(
         if let Err(e) = historial::marcar_deshecho(&mut registro, &r) {
             res.error_historial = Some(e.to_string());
         }
-        res.ids.push(id);
-        res.restaurados += r.restaurados.len();
-        res.ya_estaban += r.ya_estaban;
-        res.cambiados += r.cambiados;
-        res.pendientes += r.pendientes.len();
-        res.incompleta |= r.incompleta;
-        res.renombrados.extend(r.renombrados);
-        res.no_encontrados.extend(r.no_encontrados);
-        res.saltados.extend(r.saltados);
-        res.fallos.extend(r.fallos);
-        res.carpetas_recreadas.extend(r.carpetas_recreadas);
-        res.carpetas_borradas.extend(r.carpetas_borradas);
+        res.sumar(id, r);
     }
     res.carpetas_borradas.extend(quitar_restos(&raices));
+    automatico::respetar(&de_vuelta, &bloqueo);
+    Ok(res)
+}
+
+/// Devuelve a su lugar un solo archivo, el que la operación `id` dejó en `destino`. El resto
+/// de la operación queda como está y se puede deshacer después.
+pub fn devolver_uno(id: &str, destino: &Path, opciones: OpcionesDeshacer) -> Resultado<Devolucion> {
+    let bloqueo = Bloqueo::tomar(&historial::directorio_base()?, ESPERA_BLOQUEO)?;
+    let mut registro = historial::cargar_exacto(id)?;
+    let es = |m: &Movido| Path::new(&m.destino) == destino;
+    let Some(i) = registro
+        .movimientos
+        .iter()
+        .position(es)
+        .filter(|_| !registro.deshecha)
+    else {
+        return Err(Error::OperacionInvalida(
+            "Ese archivo ya se había devuelto.".into(),
+        ));
+    };
+    if let Some(e) = bloqueada(id, es) {
+        return Err(e);
+    }
+    // El motor deshace operaciones enteras: se le da una con este solo archivo.
+    let mut resto = mem::take(&mut registro.movimientos);
+    registro.movimientos = vec![resto.remove(i)];
+    let borradas = mem::take(&mut registro.carpetas_borradas);
+    let mut r = nucleo::deshacer_con(
+        &registro,
+        opciones,
+        &mut Seguimiento {
+            avance: &mut |_, _| {},
+            detener: &|| false,
+        },
+    )?;
+    let de_vuelta = los_que_volvieron(&registro, &r);
+    let este = mem::take(&mut r.pendientes);
+    resto.splice(i..i, este.iter().cloned());
+    r.pendientes = resto;
+    registro.carpetas_borradas = borradas;
+    let mut res = Devolucion::default();
+    if let Err(e) = historial::marcar_deshecho(&mut registro, &r) {
+        res.error_historial = Some(e.to_string());
+    }
+    r.pendientes = este;
+    res.sumar(id.to_string(), r);
+    res.carpetas_borradas
+        .extend(quitar_restos(&HashSet::from([registro.raiz])));
     automatico::respetar(&de_vuelta, &bloqueo);
     Ok(res)
 }
@@ -344,9 +403,9 @@ fn quitar_restos(raices: &HashSet<Option<String>>) -> Vec<String> {
     quitadas
 }
 
-/// Error si quedan operaciones más nuevas de las que depende.
-fn bloqueada(id: &str) -> Option<Error> {
-    let otras = dependientes(id).ok()?;
+/// Error si quedan operaciones más nuevas de las que dependen esos archivos.
+fn bloqueada(id: &str, cuales: impl Fn(&Movido) -> bool) -> Option<Error> {
+    let otras = dependientes_de(id, cuales).ok()?;
     let ultima = otras.first()?;
     Some(Error::OperacionInvalida(format!(
         "Una operación más nueva volvió a mover algunos de estos archivos. Deshacé primero la \

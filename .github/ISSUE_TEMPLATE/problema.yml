@@ -1,0 +1,31 @@
+name: Algo no anduvo
+description: Un error, algo que quedó mal ordenado o que no se entiende
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por contarlo. Esto lo puede leer cualquiera: no pongas nombres de archivos
+        ni carpetas que no quieras mostrar.
+  - type: textarea
+    id: que
+    attributes:
+      label: ¿Qué pasó?
+      description: Qué hiciste, qué esperabas y qué pasó. Una captura ayuda mucho.
+    validations:
+      required: true
+  - type: textarea
+    id: datos
+    attributes:
+      label: Datos técnicos
+      description: En Ajustes, abajo de todo, tocá «Copiar datos técnicos» y pegalos acá.
+      render: text
+  - type: dropdown
+    id: perdido
+    attributes:
+      label: ¿Quedó algún archivo sin encontrar?
+      description: Mirá antes en Historial, que tiene un buscador.
+      options:
+        - "No"
+        - "Sí"
+        - No estoy seguro

@@ -446,7 +446,8 @@ fn buscar_donde_quedo_y_olvidar() {
                 .ruta
                 .ends_with("PDF/Presupuesto baño.pdf")
     );
-    let ruta = hallados[0].archivo.ruta.clone();
+    let presupuesto = hallados[0].archivo.clone();
+    let ruta = presupuesto.ruta.clone();
     b.m().mostrar_en_carpeta(&ruta);
     assert!(b.pedido("mostrar").ends_with("Presupuesto baño.pdf"));
     // Lo que se borra del historial también desaparece de la búsqueda.
@@ -463,6 +464,49 @@ fn buscar_donde_quedo_y_olvidar() {
             .is_some_and(|h| h.is_empty())
     });
     assert!(hay(&d, "PDF/Presupuesto baño.pdf"));
+}
+
+#[test]
+fn buscar_un_archivo_y_devolver_solo_ese() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("Descargas", &["contrato.pdf", "foto.jpg", "otra.jpg"]);
+    b.arrancar();
+    b.abrir(&d);
+    b.m().ordenar(false);
+    b.quieto();
+    b.m().ir_a(Seccion::Historial);
+    let buscar = |b: &mut Banco, que: &str| {
+        b.m().buscar_en_historial(que);
+        b.hasta("encontrar", |m| m.historial().hallados.is_some());
+        b.m().historial().hallados.clone().unwrap()
+    };
+    let contrato = buscar(&mut b, "contrato").remove(0).archivo;
+    b.m().devolver(contrato, false);
+    b.quieto();
+    assert!(hay(&d, "contrato.pdf") && !hay(&d, "PDF"));
+    assert!(hay(&d, "Imágenes/foto.jpg") && hay(&d, "Imágenes/otra.jpg"));
+    let cartel = b.m().carteles().last().unwrap().clone();
+    assert_eq!(cartel.texto, "contrato.pdf volvió a Descargas");
+    // Ya no se busca lo que volvió, y el resto se puede deshacer.
+    b.hasta("buscar de nuevo", |m| {
+        m.historial()
+            .hallados
+            .as_ref()
+            .is_some_and(|h| h.is_empty())
+    });
+    // Con su lugar ocupado no pisa: ofrece devolverlo con otro nombre.
+    fs::write(d.join("foto.jpg"), "otra foto").unwrap();
+    let foto = buscar(&mut b, "foto").remove(0).archivo;
+    b.m().devolver(foto, false);
+    b.quieto();
+    assert!(hay(&d, "Imágenes/foto.jpg"));
+    let cartel = b.m().carteles().last().unwrap().clone();
+    let (texto, accion) = cartel.botones[0].clone();
+    assert_eq!(texto, "Devolver con otro nombre");
+    b.m().hacer(accion);
+    b.quieto();
+    assert_eq!(fs::read(d.join("foto.jpg")).unwrap(), b"otra foto");
+    assert!(hay(&d, "foto (1).jpg") && hay(&d, "Imágenes/otra.jpg"));
 }
 
 #[test]

@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use organizador_core::historial::Encontrado;
+
 /// Con qué tono se dice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tono {
@@ -25,6 +27,8 @@ pub enum Accion {
     Deshacer(Vec<String>),
     /// Devolver con otro nombre los que tienen su lugar ocupado.
     DevolverConOtroNombre(Vec<String>),
+    /// Lo mismo con un solo archivo.
+    DevolverUnoConOtroNombre(Encontrado),
     /// Ir al historial.
     VerHistorial,
     /// Abrir una página.

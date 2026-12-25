@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use organizador_core::categorias::{self, categoria_de, CARPETAS, OTROS};
 use organizador_core::controlador::{Aplicacion, Devolucion};
-use organizador_core::historial::{Corte, Registro};
+use organizador_core::historial::{Corte, Encontrado, Registro};
 use organizador_core::nucleo::{Fallo, Movido};
 use organizador_core::textos::{archivos_y_carpetas, plural, segun, ClaseFallo};
 
@@ -329,6 +329,14 @@ impl Vuelta {
             v.pendientes = ids.to_vec();
         }
         v
+    }
+
+    /// Si era un solo archivo y volvió, se cuenta por su nombre.
+    pub fn nombrar(&mut self, a: &Encontrado, carpeta: &str) {
+        if self.completa && self.detalles.is_empty() {
+            let nombre = ultima_parte(&a.origen.to_string_lossy()).to_string();
+            self.titulo = format!("{nombre} volvió a {carpeta}");
+        }
     }
 }
 

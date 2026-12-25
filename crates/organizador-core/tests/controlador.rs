@@ -149,3 +149,106 @@ fn se_puede_usar_desde_un_hilo_de_trabajo() {
     assert_eq!(n, 1);
     assert!(Path::new(&c.join("Imágenes/a.jpg")).exists());
 }
+
+fn devolver(id: &str, ruta: &Path) -> Result<ctl::Devolucion, Error> {
+    ctl::devolver_uno(id, ruta, OpcionesDeshacer::default())
+}
+
+#[test]
+fn devolver_un_solo_archivo_y_despues_el_resto() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in ["a.jpg", "b.jpg", "c.pdf"] {
+        mk(&c.join(n));
+    }
+    let id = aplicar(&planes(&[&c])).ids().remove(0);
+    let d = devolver(&id, &c.join("PDF/c.pdf")).unwrap();
+    assert!(d.completa());
+    assert_eq!((d.restaurados, d.ids.as_slice()), (1, &[id.clone()][..]));
+    // Su carpeta quedó vacía y la había creado el programa.
+    assert!(!c.join("PDF").exists());
+    assert_eq!(archivos(&c), ["Imágenes/a.jpg", "Imágenes/b.jpg", "c.pdf"]);
+    let fila = |i: usize| historial::resumenes().unwrap().filas[i].clone();
+    assert_eq!((fila(0).quedan, fila(0).total), (2, 3));
+    assert_eq!(fila(0).estado, historial::Estado::DeshechaEnParte);
+    // Dos veces no.
+    assert!(matches!(
+        devolver(&id, &c.join("PDF/c.pdf")),
+        Err(Error::OperacionInvalida(_))
+    ));
+    let d = deshacer(std::slice::from_ref(&id));
+    assert!(d.completa());
+    assert_eq!(d.restaurados, 2);
+    assert_eq!(archivos(&c), ["a.jpg", "b.jpg", "c.pdf"]);
+    assert_eq!(fila(0).estado, historial::Estado::Deshecha);
+}
+
+#[test]
+fn devolver_uno_por_uno_termina_de_deshacer() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("b.jpg"));
+    let id = aplicar(&planes(&[&c])).ids().remove(0);
+    for n in ["b.jpg", "a.jpg"] {
+        let d = devolver(&id, &c.join("Imágenes").join(n)).unwrap();
+        assert_eq!(d.restaurados, 1);
+    }
+    assert_eq!(archivos(&c), ["a.jpg", "b.jpg"]);
+    assert!(historial::cargar(&id).unwrap().deshecha);
+}
+
+#[test]
+fn devolver_uno_cuando_algo_cambio() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in ["a.jpg", "b.jpg", "c.jpg"] {
+        mk(&c.join(n));
+    }
+    let id = aplicar(&planes(&[&c])).ids().remove(0);
+    let en = |n: &str| c.join("Imágenes").join(n);
+    // Su lugar está ocupado: no pisa, y se puede insistir con otro nombre.
+    crear(&c.join("a.jpg"), "otra", None);
+    let d = devolver(&id, &en("a.jpg")).unwrap();
+    assert_eq!((d.restaurados, d.pendientes, d.saltados.len()), (0, 1, 1));
+    assert_eq!(historial::cargar(&id).unwrap().movimientos.len(), 3);
+    let con_otro = OpcionesDeshacer {
+        con_otro_nombre: true,
+    };
+    let d = ctl::devolver_uno(&id, &en("a.jpg"), con_otro).unwrap();
+    assert_eq!((d.restaurados, d.renombrados.len()), (1, 1));
+    assert_eq!(leer(&c.join("a.jpg")), "otra");
+    assert!(c.join("a (1).jpg").exists());
+    // Ya no está donde se guardó.
+    std::fs::remove_file(en("b.jpg")).unwrap();
+    let d = devolver(&id, &en("b.jpg")).unwrap();
+    assert_eq!((d.restaurados, d.no_encontrados.len()), (0, 1));
+    // El tercero sigue ahí, y es lo único que queda por deshacer.
+    let r = historial::cargar(&id).unwrap();
+    assert_eq!((r.movimientos.len(), r.devueltos, r.total()), (1, 1, 3));
+    assert!(en("c.jpg").exists() && !r.deshecha);
+}
+
+/// Si una operación más nueva volvió a mover otro de los archivos, eso no traba a este.
+#[test]
+fn devolver_uno_solo_mira_lo_que_paso_con_ese() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("b.jpg"));
+    let id = aplicar(&planes(&[&c])).ids().remove(0);
+    let imagenes = c.join("Imágenes");
+    let por_fecha = planificar(&imagenes, Modo::Fecha, &Opciones::default()).unwrap();
+    let mut solo_a = por_fecha.clone();
+    solo_a.movimientos.retain(|m| m.origen.ends_with("a.jpg"));
+    assert_eq!(aplicar(&[solo_a]).movidos(), 1);
+    assert!(matches!(
+        devolver(&id, &imagenes.join("a.jpg")),
+        Err(Error::OperacionInvalida(_))
+    ));
+    assert_eq!(
+        devolver(&id, &imagenes.join("b.jpg")).unwrap().restaurados,
+        1
+    );
+    assert!(c.join("b.jpg").exists());
+}

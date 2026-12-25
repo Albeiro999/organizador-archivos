@@ -1,4 +1,7 @@
-# Decisiones del port a Rust
+# Decisiones
+
+Por qué el programa se hizo así. Cada decisión queda escrita aunque después otra la
+reemplace. Las seis primeras son del port de Python a Rust (1.0.0); el resto, de la 2.0.0.
 
 ## ADR-001: Port completo, con el original como referencia
 Status: accepted (2026-12-02)
@@ -7,7 +10,7 @@ Decision: Se reescriben el núcleo, el comando de terminal y la interfaz. El Pyt
 Consequences: Los ejecutables ya no incluyen un intérprete de Python. Borrar la referencia es decisión del dueño del repositorio.
 
 ## ADR-002: Equivalencia byte a byte para el comando de terminal
-Status: accepted (2026-12-02)
+Status: superseded by ADR-007
 Context: El programa mueve archivos de otras personas; un cambio de comportamiento silencioso es un riesgo.
 Decision: El comportamiento del original se grabó con `rust-anything app record` en 32 casos (argumentos, salida, errores, código de salida y archivos resultantes). `ordenar` en Rust debe reproducirlos todos; `crates/ordenar/tests/casos.rs` lo comprueba en cada `cargo test`.
 Consequences: Los textos de ayuda y error se mantienen idénticos, incluidos los comportamientos discutibles del original (ver ADR-005). Los identificadores de operación se normalizan porque dependen de la hora.
@@ -25,7 +28,7 @@ Decision: Se rediseña con eframe/egui: vista previa en vivo, arrastrar carpetas
 Consequences: La interfaz no tiene equivalencia con la original; se prueba con tests de su modelo y con capturas.
 
 ## ADR-005: Los defectos del original se portan tal cual
-Status: accepted (2026-12-02)
+Status: superseded by ADR-007
 Context: Un port que además corrige no se distingue de una regresión.
 Decision: Se conservan, entre otros: dos archivos que difieren solo en mayúsculas (`a.pdf`, `A.PDF`) se tratan como colisión; dos carpetas que difieren solo en mayúsculas se deduplican; una opción seguida de otra carpeta (`d --aplicar e`) da error de uso.
 Consequences: Corregirlos es un cambio aparte, con su caso grabado actualizado y su motivo.
@@ -36,8 +39,50 @@ Context: Quien usó la versión en Python tiene operaciones guardadas en `~/.org
 Decision: Mismo directorio, mismas claves y mismo formato de identificador. Verificado en ambos sentidos.
 Consequences: Una operación hecha con la versión anterior se puede deshacer con la nueva.
 
-## Diferencias conocidas con el original
-- Los errores que en Python terminaban en una traza salen como `Error: ...` con código 1.
-- Ctrl-C termina el proceso sin el mensaje "Interrumpido".
-- La ayuda se imprime a 80 columnas fijas.
-- Los nombres de archivo que no son UTF-8 válido se muestran con caracteres de reemplazo.
+## ADR-007: El original en Python deja de ser la vara
+Status: accepted (2026-12-25)
+Context: Una auditoría de la 1.0.0 encontró que varios comportamientos copiados del original hacían daño: duplicaba archivos abiertos, desarmaba programas al entrar en subcarpetas, movía descargas a medias.
+Decision: Lo correcto manda sobre lo equivalente. Los casos de `crates/ordenar/tests/casos/` siguen siendo la prueba del comando, pero registran lo que hace la 2.0. Se regeneran con `TRYCMD=overwrite` y se revisa cada diferencia.
+Consequences: `ordenar` conserva las opciones y los códigos de salida de siempre, pero la misma carpeta puede quedar ordenada de otra forma que con la 1.0.0.
+
+## ADR-008: Un diario antes de mover el primer archivo
+Status: accepted (2026-12-25)
+Context: La 1.0.0 guardaba el historial al terminar. Si se cortaba a la mitad, lo movido no se podía deshacer.
+Decision: Antes de mover se escribe `<id>.encurso` con todo lo que se va a hacer, y se espera a que esté en el disco. Si no se puede escribir, no se mueve nada. Al abrir después de un corte, comparando el diario con el disco se sabe qué se hizo.
+Consequences: Ordenar necesita poder escribir en la carpeta de datos. El formato del historial suma campos opcionales: la 2.0 lee el de la 1.0 y al revés.
+
+## ADR-009: Mover es renombrar; copiar, solo entre discos
+Status: accepted (2026-12-25)
+Context: La 1.0.0 copiaba y borraba cada vez que renombrar fallaba. Con un archivo abierto en Windows, la copia quedaba y el original no se podía borrar.
+Decision: Se renombra sin permitir pisar el destino. Se copia únicamente si está en otro disco: a un nombre temporal, comprobando el tamaño, y el original se borra al final.
+Consequences: Un archivo en uso se queda donde está y se informa.
+
+## ADR-010: `unsafe` en un solo lugar
+Status: accepted (2026-12-25)
+Context: Instalarse de verdad en Windows (ícono junto al reloj, avisos, menú del Explorador, renombrar sin pisar) exige llamar al sistema.
+Decision: Todo eso vive en `organizador-sistema`. Los demás crates tienen `#![forbid(unsafe_code)]`.
+Consequences: Lo que hay que revisar con lupa está junto. En Linux y macOS ese crate ofrece lo mismo con lo que haya, o avisa que no se puede.
+
+## ADR-011: El modo automático es otro proceso del mismo programa
+Status: accepted (2026-12-25)
+Context: Tiene que ordenar con la ventana cerrada. Un servicio de Windows pide permisos de administrador; una tarea programada no puede mostrar avisos con botones ni un ícono.
+Decision: `organizador --segundo-plano` corre sin ventana, arranca con la sesión solo si hay alguna carpeta a su cuidado y termina solo cuando no queda ninguna. Se habla con la ventana por archivos en la carpeta de datos.
+Consequences: Usa el mismo motor, el mismo historial y los mismos bloqueos, así que lo que hace se deshace igual que lo demás.
+
+## ADR-012: Las copias se apartan, no se borran
+Status: accepted (2026-12-25)
+Context: Un buscador de repetidos que borra puede equivocarse una sola vez.
+Decision: Compara el contenido entero, vuelve a comprobar antes de mover y lleva las que sobran a «Copias para revisar». Borrarlas es cosa de la persona.
+Consequences: No libera espacio por sí solo, y la ventana lo dice.
+
+## ADR-013: Instalador por persona y sin firma digital
+Status: accepted (2026-12-25)
+Context: Una firma se paga todos los años. Sin ella, Windows muestra un aviso la primera vez.
+Decision: Inno Setup, sin permisos de administrador, y el aviso explicado donde se baja. Cada archivo publicado tiene su suma y una constancia de GitHub de en qué corrida se armó.
+Consequences: Si algún día hay firma, solo cambia `empaquetado/`.
+
+## ADR-014: Publicar es subir el número de versión
+Status: accepted (2026-12-25)
+Context: Publicar a mano permite subir algo sin probar.
+Decision: Cuando llega a `main` una versión que no está publicada, GitHub corre las pruebas en los tres sistemas, arma el instalador, lo prueba en un Windows limpio (instala, ordena, deshace, actualiza y desinstala) y recién entonces publica.
+Consequences: No hay forma de publicar salteándose una prueba.

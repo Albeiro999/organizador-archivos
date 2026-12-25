@@ -10,7 +10,15 @@ Hace falta [Rust](https://rustup.rs) estable.
 git clone https://github.com/Albeiro999/organizador-archivos.git
 cd organizador-archivos
 cargo test --workspace
+cargo run -p organizador-gui
 ```
+
+En Linux, la ventana necesita lo mismo que cualquier programa gráfico (en Debian y
+Ubuntu: `libxkbcommon-x11-0` y `libgtk-3-dev`).
+
+Para no tocar tus carpetas mientras probás, `ORGANIZADOR_HOME` cambia dónde se guardan
+el historial y los ajustes. Todas las piezas de la ventana, juntas y en cada estado, se
+ven con `cargo run -p organizador-gui --example galeria`.
 
 ## Antes de enviar cambios
 
@@ -47,12 +55,14 @@ pruebas.
   el test.
 - **La lógica vive en `organizador-core`.** La interfaz y el comando solo la
   llaman.
-- **Los casos grabados no se editan a mano.** `crates/ordenar/tests/casos/` es el
-  comportamiento del programa original. Si un cambio lo altera a propósito,
-  explicá por qué en `docs/DECISIONES.md`.
+- **Los casos de la terminal no se editan a mano.** Si un cambio altera a propósito lo
+  que hace `ordenar`, regeneralos con `TRYCMD=overwrite cargo test -p ordenar --test casos`
+  y revisá cada diferencia.
 - **Los tests no tocan archivos reales.** Usan carpetas temporales y un
   `ORGANIZADOR_HOME` temporal.
-- **Mensajes en español.** Sin `unsafe`.
+- **Los textos van en español**, claros para alguien que no sabe de computadoras: qué
+  pasó y qué puede hacer.
+- **`unsafe`, solo en `organizador-sistema`**, y con su `SAFETY:`.
 
 ## Agregar una extensión o categoría
 

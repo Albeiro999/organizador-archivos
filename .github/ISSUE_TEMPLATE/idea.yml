@@ -1,0 +1,11 @@
+name: Una idea
+description: Algo que te gustaría que hiciera, o un tipo de archivo que no reconoce
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: ¿Qué te gustaría?
+      description: Contá para qué lo usarías. Si es un tipo de archivo, qué programa lo abre y a qué carpeta tendría que ir.
+    validations:
+      required: true

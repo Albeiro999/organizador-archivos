@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use organizador_core::automatico::{Configuracion, Vigilada, Vigilante};
 use organizador_core::controlador::{self, Aplicacion, Devolucion};
 use organizador_core::duplicados;
-use organizador_core::historial::{self as core_historial, Indice, TipoOperacion};
+use organizador_core::historial::{self as core_historial, Encontrado, Indice, TipoOperacion};
 use organizador_core::lugares::{self, Lugar};
 use organizador_core::nucleo::{
     self, norm, Ensayo, Opciones, OpcionesDeshacer, Reacomodar, Seguimiento,
@@ -1033,11 +1033,35 @@ impl Modelo {
                     },
                 )
             },
-            move |m, r| m.termino_de_deshacer(pedidas, r),
+            move |m, r| m.termino_de_deshacer(pedidas, None, r),
         );
     }
 
-    fn termino_de_deshacer(&mut self, ids: Vec<String>, r: Option<Resultado<Devolucion>>) {
+    /// Devuelve a su lugar un archivo que se encontró buscando. El resto de lo que se ordenó
+    /// con él queda como está.
+    pub fn devolver(&mut self, a: Encontrado, con_otro_nombre: bool) {
+        if self.operacion.is_some() || self.preparando_deshacer {
+            return;
+        }
+        self.operacion = Some(Operacion::nueva(Que::Deshacer, 1, self.ahora));
+        for p in &mut self.pestanas {
+            p.dejar_de_analizar();
+        }
+        let (id, ruta) = (a.id.clone(), a.ruta.clone());
+        self.lanzar(
+            "devolver",
+            move || controlador::devolver_uno(&id, &ruta, OpcionesDeshacer { con_otro_nombre }),
+            move |m, r| m.termino_de_deshacer(vec![a.id.clone()], Some(a), r),
+        );
+    }
+
+    /// `solo`: el archivo que se devolvió, si no fue la operación entera.
+    fn termino_de_deshacer(
+        &mut self,
+        ids: Vec<String>,
+        solo: Option<Encontrado>,
+        r: Option<Resultado<Devolucion>>,
+    ) {
         self.operacion = None;
         let d = match r {
             Some(Ok(d)) => d,
@@ -1051,12 +1075,18 @@ impl Modelo {
                 return;
             }
         };
-        let v = Vuelta::nueva(&d, &ids);
+        let mut v = Vuelta::nueva(&d, &ids);
+        if let Some(a) = &solo {
+            v.nombrar(a, &self.nombre(a.origen.parent().unwrap_or(&a.origen)));
+        }
         let mut botones = Vec::new();
         if v.ocupados > 0 {
             botones.push((
                 "Devolver con otro nombre".to_string(),
-                Accion::DevolverConOtroNombre(v.pendientes.clone()),
+                match solo {
+                    Some(a) => Accion::DevolverUnoConOtroNombre(a),
+                    None => Accion::DevolverConOtroNombre(v.pendientes.clone()),
+                },
             ));
         }
         let tono = if v.completa { Tono::Bien } else { Tono::Aviso };
@@ -1567,6 +1597,7 @@ impl Modelo {
             Accion::Abrir(r) => self.abrir_afuera(&r),
             Accion::Deshacer(ids) => self.pedir_deshacer(ids),
             Accion::DevolverConOtroNombre(ids) => self.deshacer_con_otro_nombre(ids),
+            Accion::DevolverUnoConOtroNombre(a) => self.devolver(a, true),
             Accion::VerHistorial => self.ir_a(Seccion::Historial),
             Accion::Enlace(url) => self.abrir_enlace(&url),
             Accion::CrearRegla => self.crear_regla(),
