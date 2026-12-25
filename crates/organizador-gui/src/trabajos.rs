@@ -74,6 +74,49 @@ impl<M: Send + 'static> Trabajos<M> {
     }
 }
 
+type Tarea = Box<dyn FnOnce() + Send>;
+
+/// Hace tareas en otro hilo, de a una y en orden.
+pub struct Fila {
+    tx: Option<Sender<Tarea>>,
+    hilo: Option<JoinHandle<()>>,
+}
+
+impl Default for Fila {
+    fn default() -> Self {
+        let (tx, rx) = channel::<Tarea>();
+        let hilo = Builder::new()
+            .name("fila".into())
+            .spawn(move || {
+                while let Ok(f) = rx.recv() {
+                    // Si una se rompe, las demás igual se hacen.
+                    let _ = catch_unwind(AssertUnwindSafe(f));
+                }
+            })
+            .ok();
+        Fila { tx: Some(tx), hilo }
+    }
+}
+
+impl Fila {
+    /// Deja una tarea para cuando terminen las anteriores.
+    pub fn agregar(&self, f: impl FnOnce() + Send + 'static) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Box::new(f));
+        }
+    }
+}
+
+impl Drop for Fila {
+    /// Espera a que se haga lo pendiente.
+    fn drop(&mut self) {
+        self.tx = None;
+        if let Some(h) = self.hilo.take() {
+            let _ = h.join();
+        }
+    }
+}
+
 /// Escribe archivos de a uno y en orden, sin hacer esperar a la ventana.
 pub struct Escritor {
     tx: Option<Sender<(PathBuf, Vec<u8>)>>,
@@ -160,6 +203,21 @@ mod tests {
         }
         drop(rx);
         t.enviar(9); // sin nadie escuchando no pasa nada
+    }
+
+    #[test]
+    fn la_fila_respeta_el_orden_y_no_se_corta() {
+        let hecho = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let f = Fila::default();
+        for n in 0..5 {
+            let h = hecho.clone();
+            f.agregar(move || {
+                assert!(n != 2, "a propósito");
+                h.lock().unwrap().push(n);
+            });
+        }
+        drop(f);
+        assert_eq!(*hecho.lock().unwrap(), [0, 1, 3, 4]);
     }
 
     #[test]

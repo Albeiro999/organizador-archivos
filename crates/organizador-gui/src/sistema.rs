@@ -1,0 +1,264 @@
+//! Lo que la ventana le pide al sistema operativo. Está detrás de un trait para poder probar
+//! la ventana sin tocar la computadora de nadie.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use organizador_core::lugares::{self, Lugar};
+pub use organizador_sistema::escritorio::inicio::Arranque;
+use organizador_sistema::escritorio::instancia::{self, Papel};
+use organizador_sistema::escritorio::{abrir, inicio, menu, red, residente, Identidad};
+
+use crate::pedidos::Pedido;
+
+/// Quién es el programa para el sistema. El instalador usa los mismos valores.
+pub const IDENTIDAD: Identidad = Identidad {
+    id: "OrganizadorDeArchivos.App",
+    nombre: "Organizador de archivos",
+    icono_png: include_bytes!("../assets/icono-256.png"),
+};
+
+/// Con qué argumento arranca el proceso que cuida las carpetas.
+pub const SEGUNDO_PLANO: &str = "--segundo-plano";
+
+/// Lo que se lee al hacer clic derecho en una carpeta.
+const TEXTO_DEL_MENU: &str = "Ordenar con Organizador";
+
+/// Todo lo que se le puede pedir.
+pub trait Sistema: Send + Sync {
+    /// Descargas, Escritorio, Documentos...
+    fn conocidos(&self) -> Vec<Lugar>;
+    /// Abre una carpeta o un archivo.
+    fn abrir(&self, ruta: &Path) -> io::Result<()>;
+    /// Abre la carpeta que contiene a `ruta` y lo deja seleccionado.
+    fn mostrar_en_carpeta(&self, ruta: &Path) -> io::Result<()>;
+    /// Abre una página en el navegador.
+    fn abrir_enlace(&self, url: &str) -> io::Result<()>;
+    /// Lee una página de internet.
+    fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String>;
+
+    /// Si acá se pueden cuidar carpetas con la ventana cerrada.
+    fn puede_ser_automatico(&self) -> bool;
+    /// Si el proceso que las cuida arranca con la sesión.
+    fn arranque(&self) -> Arranque;
+    /// Hace que arranque con la sesión, o que no.
+    fn poner_arranque(&self, si: bool) -> io::Result<()>;
+    /// Si ese proceso está andando.
+    fn hay_segundo_plano(&self) -> bool;
+    /// Lo pone a andar.
+    fn iniciar_segundo_plano(&self) -> io::Result<()>;
+    /// Le manda un mensaje. Si no está andando, no pasa nada.
+    fn avisar_segundo_plano(&self, pedido: &Pedido) -> io::Result<()>;
+
+    /// Si se puede agregar una opción al menú del clic derecho.
+    fn menu_disponible(&self) -> bool;
+    /// Si está puesta.
+    fn menu_activo(&self) -> bool;
+    /// La pone o la saca.
+    fn poner_menu(&self, si: bool) -> io::Result<()>;
+}
+
+/// El sistema de verdad.
+pub struct Escritorio {
+    datos: PathBuf,
+    exe: PathBuf,
+}
+
+impl Escritorio {
+    /// `datos`: la carpeta de datos del programa.
+    pub fn nuevo(datos: PathBuf) -> Self {
+        Escritorio {
+            datos,
+            exe: organizador_sistema::escritorio::este_programa().unwrap_or_default(),
+        }
+    }
+}
+
+impl Sistema for Escritorio {
+    fn conocidos(&self) -> Vec<Lugar> {
+        lugares::conocidos()
+    }
+
+    fn abrir(&self, ruta: &Path) -> io::Result<()> {
+        abrir::abrir(ruta)
+    }
+
+    fn mostrar_en_carpeta(&self, ruta: &Path) -> io::Result<()> {
+        abrir::mostrar_en_carpeta(ruta)
+    }
+
+    fn abrir_enlace(&self, url: &str) -> io::Result<()> {
+        abrir::abrir_enlace(url)
+    }
+
+    fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String> {
+        red::leer(servidor, ruta, 512 * 1024, Duration::from_secs(20))
+    }
+
+    fn puede_ser_automatico(&self) -> bool {
+        residente::disponible() && inicio::disponible()
+    }
+
+    fn arranque(&self) -> Arranque {
+        inicio::estado(&self.exe)
+    }
+
+    fn poner_arranque(&self, si: bool) -> io::Result<()> {
+        if si {
+            inicio::activar(&self.exe, SEGUNDO_PLANO)
+        } else {
+            inicio::desactivar()
+        }
+    }
+
+    fn hay_segundo_plano(&self) -> bool {
+        instancia::hay(&self.datos, Papel::SegundoPlano)
+    }
+
+    fn iniciar_segundo_plano(&self) -> io::Result<()> {
+        std::process::Command::new(&self.exe)
+            .arg(SEGUNDO_PLANO)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+
+    fn avisar_segundo_plano(&self, pedido: &Pedido) -> io::Result<()> {
+        if self.hay_segundo_plano() {
+            instancia::enviar(&self.datos, Papel::SegundoPlano, &pedido.a_texto())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn menu_disponible(&self) -> bool {
+        menu::disponible()
+    }
+
+    fn menu_activo(&self) -> bool {
+        menu::activo(&self.exe)
+    }
+
+    fn poner_menu(&self, si: bool) -> io::Result<()> {
+        if si {
+            menu::activar(&self.exe, TEXTO_DEL_MENU)
+        } else {
+            menu::desactivar()
+        }
+    }
+}
+
+/// Un sistema de mentira que anota lo que le piden.
+#[cfg(any(test, feature = "demo"))]
+pub mod prueba {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// Ver [`prueba`](self).
+    #[derive(Default)]
+    pub struct DeMentira {
+        /// Carpetas conocidas.
+        pub conocidos: Vec<Lugar>,
+        /// Lo que se le pidió, en orden.
+        pub pedidos: Mutex<Vec<String>>,
+        /// Lo que contesta internet.
+        pub internet: Mutex<Option<String>>,
+        /// Arranque, segundo plano y menú.
+        pub encendidos: Mutex<(bool, bool, bool)>,
+    }
+
+    impl DeMentira {
+        fn anotar(&self, t: String) {
+            if let Ok(mut p) = self.pedidos.lock() {
+                p.push(t);
+            }
+        }
+
+        /// Lo que se le pidió desde la última vez que se preguntó.
+        pub fn tomar(&self) -> Vec<String> {
+            self.pedidos
+                .lock()
+                .map(|mut p| std::mem::take(&mut *p))
+                .unwrap_or_default()
+        }
+
+        fn estado(&self) -> (bool, bool, bool) {
+            self.encendidos.lock().map(|e| *e).unwrap_or_default()
+        }
+    }
+
+    impl Sistema for DeMentira {
+        fn conocidos(&self) -> Vec<Lugar> {
+            self.conocidos.clone()
+        }
+        fn abrir(&self, ruta: &Path) -> io::Result<()> {
+            self.anotar(format!("abrir {}", ruta.display()));
+            Ok(())
+        }
+        fn mostrar_en_carpeta(&self, ruta: &Path) -> io::Result<()> {
+            self.anotar(format!("mostrar {}", ruta.display()));
+            Ok(())
+        }
+        fn abrir_enlace(&self, url: &str) -> io::Result<()> {
+            self.anotar(format!("enlace {url}"));
+            Ok(())
+        }
+        fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String> {
+            self.anotar(format!("leer {servidor}{ruta}"));
+            self.internet
+                .lock()
+                .ok()
+                .and_then(|i| i.clone())
+                .ok_or_else(|| io::ErrorKind::NotConnected.into())
+        }
+        fn puede_ser_automatico(&self) -> bool {
+            true
+        }
+        fn arranque(&self) -> Arranque {
+            if self.estado().0 {
+                Arranque::Activo
+            } else {
+                Arranque::Inactivo
+            }
+        }
+        fn poner_arranque(&self, si: bool) -> io::Result<()> {
+            self.anotar(format!("arranque {si}"));
+            if let Ok(mut e) = self.encendidos.lock() {
+                e.0 = si;
+            }
+            Ok(())
+        }
+        fn hay_segundo_plano(&self) -> bool {
+            self.estado().1
+        }
+        fn iniciar_segundo_plano(&self) -> io::Result<()> {
+            self.anotar("iniciar".into());
+            if let Ok(mut e) = self.encendidos.lock() {
+                e.1 = true;
+            }
+            Ok(())
+        }
+        fn avisar_segundo_plano(&self, pedido: &Pedido) -> io::Result<()> {
+            if self.estado().1 {
+                self.anotar(format!("avisar {pedido:?}"));
+            }
+            Ok(())
+        }
+        fn menu_disponible(&self) -> bool {
+            true
+        }
+        fn menu_activo(&self) -> bool {
+            self.estado().2
+        }
+        fn poner_menu(&self, si: bool) -> io::Result<()> {
+            self.anotar(format!("menú {si}"));
+            if let Ok(mut e) = self.encendidos.lock() {
+                e.2 = si;
+            }
+            Ok(())
+        }
+    }
+}

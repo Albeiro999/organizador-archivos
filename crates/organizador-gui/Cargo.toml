@@ -10,6 +10,10 @@ repository.workspace = true
 name = "organizador"
 path = "src/main.rs"
 
+[features]
+# Datos de mentira para sacar capturas y probar la ventana sin tocar la computadora.
+demo = []
+
 [dependencies]
 chrono.workspace = true
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }

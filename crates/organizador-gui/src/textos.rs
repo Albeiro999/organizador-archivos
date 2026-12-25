@@ -1,0 +1,1091 @@
+//! Las frases de la ventana. Están juntas para poder revisar que se lean bien con uno, con
+//! varios y con ninguno.
+
+use std::time::{Duration, Instant};
+
+use chrono::NaiveDateTime;
+use organizador_core::automatico::{Cada, Cuidado, Espera, Situacion, Vigilada};
+use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
+use organizador_core::protegidos::Motivo;
+use organizador_core::reglas::{Accion, Regla};
+use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
+
+use crate::formato::{leer_momento, momento, momento_corto, tamano};
+use crate::modelo::copias::{Copias, Etapa, Resultado};
+use crate::modelo::hecho::Hecho;
+use crate::modelo::operacion::{Operacion, Que};
+use crate::modelo::pestana::{Estado, Pestana, Sugerencia, Ver};
+use crate::modelo::{Cuanto, Dialogo, Pregunta};
+use crate::vista::Quietos;
+
+/// Lo que se promete antes de mover nada.
+pub const TRANQUILO: &str = "No se borra nada. Podés deshacerlo cuando quieras.";
+/// Lo mismo, cuando se van a quitar carpetas que quedan vacías.
+pub const TRANQUILO_CON_VACIAS: &str =
+    "No se borra ningún archivo. Podés deshacerlo cuando quieras.";
+/// Después de ordenar.
+pub const SE_PUEDE_DESHACER: &str = "Podés deshacerlo cuando quieras desde Historial.";
+
+fn archivos(n: usize) -> String {
+    plural(n, "archivo", "archivos")
+}
+
+/// Un título y lo que va debajo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Titulo {
+    /// En grande.
+    pub titulo: String,
+    /// Debajo, en una o dos frases. Puede estar vacío.
+    pub bajada: String,
+}
+
+fn titulo(titulo: impl Into<String>, bajada: impl Into<String>) -> Titulo {
+    Titulo {
+        titulo: titulo.into(),
+        bajada: bajada.into(),
+    }
+}
+
+// ----------------------------------------------------------------- ordenar
+
+/// `1.210 archivos sueltos`, `1 carpeta suelta`, `5 carpetas y 1.210 archivos sueltos`.
+fn sueltos(archivos_: usize, carpetas: usize) -> String {
+    let a = archivos(archivos_);
+    let c = plural(carpetas, "carpeta", "carpetas");
+    match (archivos_, carpetas) {
+        (n, 0) => format!("{a} {}", segun(n, "suelto", "sueltos")),
+        (0, n) => format!("{c} {}", segun(n, "suelta", "sueltas")),
+        _ => format!("{c} y {a} sueltos"),
+    }
+}
+
+/// Lo que encabeza la pantalla de una carpeta.
+pub fn carpeta(p: &Pestana) -> Titulo {
+    let nombre = &p.nombre;
+    if let Some(h) = &p.hecho {
+        return hecho(h, nombre);
+    }
+    let v =
+        match (&p.estado, p.vista()) {
+            (Estado::Rechazada(motivo), _) => {
+                return titulo(format!("{nombre} no se puede ordenar"), motivo.clone())
+            }
+            (Estado::NoDisponible, _) => return titulo(
+                format!("No se puede abrir {nombre}"),
+                "Puede que la hayan borrado o que tenga otro nombre. Si está en un pendrive, un \
+                 disco externo o la red, conectalo y volvé a intentar.",
+            ),
+            (_, Some(v)) => v,
+            (_, None) => {
+                let n = p.vistos();
+                let bajada = if n == 0 {
+                    String::new()
+                } else {
+                    format!("{} hasta ahora.", archivos(n))
+                };
+                return titulo(format!("Mirando {nombre}"), bajada);
+            }
+        };
+    let (de_archivos, de_carpetas) = (v.len() - v.carpetas, v.carpetas);
+    if v.is_empty() {
+        let n = v.plan.carpetas_sueltas;
+        return match n {
+            0 if v.quietos.is_empty() => titulo(
+                format!("{nombre} está en orden"),
+                "No hay archivos sueltos.",
+            ),
+            0 => titulo(
+                format!("{nombre} está en orden"),
+                "Lo único suelto es lo que conviene dejar donde está.",
+            ),
+            n => titulo(
+                "Los archivos sueltos ya están en su lugar",
+                format!(
+                    "{} {} sin tocar.",
+                    segun(n, "Queda", "Quedan"),
+                    segun(n, "1 carpeta tuya", &format!("{} carpetas tuyas", miles(n)))
+                ),
+            ),
+        };
+    }
+    let cuantos = if v.plan.recursivo {
+        format!(
+            "{} para guardar",
+            archivos_y_carpetas(de_archivos, de_carpetas)
+        )
+    } else {
+        sueltos(de_archivos, de_carpetas)
+    };
+    if p.ver == Ver::Ahora {
+        return titulo(cuantos, format!("Así está {nombre} ahora."));
+    }
+    let c = p.cuenta();
+    let guardados = match (c.archivos, c.carpetas) {
+        (0, 0) => return titulo(cuantos, "No hay nada elegido para ordenar."),
+        (1, 0) => "Quedaría guardado",
+        (0, 1) => "Quedaría guardada",
+        (0, _) => "Quedarían guardadas",
+        _ => "Quedarían guardados",
+    };
+    let mut bajada = match c.destinos {
+        1 => {
+            let unico = c.por_grupo.iter().position(|n| *n > 0).unwrap_or(0);
+            format!(
+                "{guardados} en la carpeta {}, dentro de {nombre}.",
+                v.grupos[unico].nombre
+            )
+        }
+        n => format!("{guardados} en {} carpetas dentro de {nombre}.", miles(n)),
+    };
+    if c.se_vacian > 0 {
+        bajada.push_str(&format!(
+            " {} vacía{s} y se quita{n}.",
+            segun(
+                c.se_vacian,
+                "1 carpeta queda",
+                &format!("{} carpetas quedan", miles(c.se_vacian))
+            ),
+            s = segun(c.se_vacian, "", "s"),
+            n = segun(c.se_vacian, "", "n"),
+        ));
+    }
+    titulo(cuantos, bajada)
+}
+
+/// Lo que dice el botón principal.
+pub fn boton_ordenar(p: &Pestana) -> String {
+    let c = p.cuenta();
+    match c.total() {
+        0 => "Ordenar".into(),
+        _ => format!("Ordenar {}", archivos_y_carpetas(c.archivos, c.carpetas)),
+    }
+}
+
+/// La frase que tranquiliza, al lado del botón.
+pub fn pie(p: &Pestana) -> &'static str {
+    if p.hecho.as_ref().is_some_and(|h| !h.ids.is_empty()) {
+        SE_PUEDE_DESHACER
+    } else if p.cuenta().se_vacian > 0 {
+        TRANQUILO_CON_VACIAS
+    } else {
+        TRANQUILO
+    }
+}
+
+/// Lo que se cuenta después de ordenar.
+pub fn hecho(h: &Hecho, nombre: &str) -> Titulo {
+    if let (0, Some(e)) = (h.total(), &h.error) {
+        return titulo(format!("No se pudo ordenar {nombre}"), e.clone());
+    }
+    let mut frases = Vec::new();
+    match h.destinos.as_slice() {
+        [] => {}
+        [d] => frases.push(format!(
+            "{} en la carpeta {}, dentro de {nombre}.",
+            segun(h.total(), "Quedó", "Quedaron"),
+            d.nombre
+        )),
+        v => frases.push(format!(
+            "Quedaron en {} carpetas dentro de {nombre}.",
+            miles(v.len())
+        )),
+    }
+    if let Some((c, faltan)) = h.corte.filter(|(_, n)| *n > 0) {
+        frases.push(match c {
+            Corte::Detenida => format!("{} como {}.", quedo(faltan), estaba(faltan)),
+            _ => format!(
+                "{} sin mover: se desconectó el disco o dejó de responder.",
+                quedo(faltan)
+            ),
+        });
+    }
+    if h.quitadas > 0 {
+        frases.push(format!(
+            "Se {} {} que {} {}.",
+            segun(h.quitadas, "quitó", "quitaron"),
+            plural(h.quitadas, "carpeta", "carpetas"),
+            segun(h.quitadas, "quedó", "quedaron"),
+            segun(h.quitadas, "vacía", "vacías")
+        ));
+    }
+    if let Some(e) = &h.error_historial {
+        frases.push(format!(
+            "Se ordenó, pero no se pudo terminar de guardar el historial ({e})."
+        ));
+    }
+    titulo(h.titulo(), frases.join(" "))
+}
+
+fn quedo(n: usize) -> String {
+    format!("{} {}", segun(n, "Quedó", "Quedaron"), archivos(n))
+}
+
+fn estaba(n: usize) -> &'static str {
+    segun(n, "estaba", "estaban")
+}
+
+/// Antes de ordenar algo que puede dejar de funcionar: título y explicación.
+pub fn advertencia(m: Motivo) -> Titulo {
+    match m {
+        Motivo::Proyecto => titulo(
+            "Esta carpeta parece un proyecto",
+            "Sus archivos dependen de estar juntos. Si los separás, puede dejar de abrir.",
+        ),
+        _ => titulo(
+            "Esta carpeta parece un programa",
+            "Si se separan sus archivos, el programa deja de abrir.",
+        ),
+    }
+}
+
+/// `9 accesos directos, 2 descargas sin terminar y 1 archivo temporal.`
+pub fn quietos(q: &[Quietos]) -> String {
+    let partes: Vec<String> = q.iter().map(|q| q.motivo.contar(q.rutas.len())).collect();
+    format!("{}.", enumerar(&partes))
+}
+
+/// Pregunta después de elegir una carpeta a mano.
+pub fn sugerencia(s: &Sugerencia) -> Titulo {
+    titulo(
+        format!("¿Mandar siempre los {} a {}?", s.extension, s.carpeta),
+        match s.otros {
+            0 => "Vale también para los que lleguen después.".to_string(),
+            1 => "Hay 1 más en esta carpeta.".to_string(),
+            n => format!("Hay {} más en esta carpeta.", miles(n)),
+        },
+    )
+}
+
+/// Lo que quedó en «Otros» y ahora tiene un lugar mejor.
+pub fn mejorables(n: usize) -> String {
+    format!(
+        "{} de Otros ahora {} una carpeta mejor.",
+        archivos(n),
+        segun(n, "tiene", "tienen")
+    )
+}
+
+/// Una carpeta de la pantalla inicial.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tarjeta {
+    /// En grande. Vacío si no hay nada que contar.
+    pub numero: String,
+    /// Debajo del número.
+    pub texto: String,
+    /// Tamaño, debajo del nombre.
+    pub detalle: String,
+}
+
+/// Lo que se cuenta de una carpeta conocida.
+pub fn tarjeta(c: &Cuanto) -> Tarjeta {
+    let t = |numero: String, texto: &str, detalle: String| Tarjeta {
+        numero,
+        texto: texto.into(),
+        detalle,
+    };
+    match c {
+        Cuanto::Contando => t(String::new(), "Mirando…", String::new()),
+        Cuanto::NoSePuede(_) => t(String::new(), "No se puede ordenar", String::new()),
+        Cuanto::Lista(v) if v.is_empty() => t(String::new(), "En orden", String::new()),
+        Cuanto::Lista(v) => {
+            let n = v.len() - v.carpetas;
+            if n == 0 {
+                let texto = segun(v.carpetas, "carpeta suelta", "carpetas sueltas");
+                return t(miles(v.carpetas), texto, String::new());
+            }
+            t(
+                miles(n),
+                segun(n, "archivo suelto", "archivos sueltos"),
+                tamano(v.tamano),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- en curso
+
+/// Lo que se está haciendo: `Guardando 312 de 1.210` y cuánto falta.
+pub fn operacion(o: &Operacion, ahora: Instant) -> Titulo {
+    let que = match o.que {
+        Que::Ordenar => "Guardando",
+        Que::Deshacer => "Devolviendo",
+        Que::Apartar => "Apartando",
+    };
+    let bajada = if o.deteniendo() {
+        "Deteniendo. Termina con el archivo que está moviendo.".to_string()
+    } else {
+        o.falta(ahora).map(falta).unwrap_or_default()
+    };
+    titulo(
+        format!("{que} {} de {}", miles(o.hechos()), archivos(o.total())),
+        bajada,
+    )
+}
+
+fn falta(d: Duration) -> String {
+    match (d.as_secs() + 30) / 60 {
+        0 => "Falta menos de 1 minuto.".into(),
+        1 => "Falta cerca de 1 minuto.".into(),
+        n => format!("Faltan unos {n} minutos."),
+    }
+}
+
+// ---------------------------------------------------------------- diálogos
+
+/// Lo que dice una ventana que pregunta.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TextoDeDialogo {
+    /// La pregunta.
+    pub titulo: String,
+    /// Lo que hay que saber para contestar.
+    pub parrafos: Vec<String>,
+    /// Botón principal.
+    pub si: String,
+    /// Otra forma de seguir.
+    pub otra: Option<String>,
+    /// Botón para no hacer nada. Es el que tiene el foco.
+    pub no: String,
+}
+
+/// Los textos de un diálogo. `o`: lo que se está haciendo, si hay algo.
+pub fn dialogo(d: &Dialogo, o: Option<&Operacion>) -> TextoDeDialogo {
+    match d {
+        Dialogo::Deshacer(p) => volver_atras(p),
+        Dialogo::Cerrar => TextoDeDialogo {
+            titulo: "Todavía se están moviendo archivos".into(),
+            parrafos: vec![format!(
+                "{}Lo que ya se movió queda en su lugar nuevo y se puede deshacer.",
+                o.map(|o| format!("Van {} de {}. ", miles(o.hechos()), miles(o.total())))
+                    .unwrap_or_default()
+            )],
+            si: "Cerrar al terminar".into(),
+            otra: Some("Detener y cerrar".into()),
+            no: "Seguir acá".into(),
+        },
+        Dialogo::Olvidar(_) => TextoDeDialogo {
+            titulo: "¿Quitar esto del historial?".into(),
+            parrafos: vec![
+                "Los archivos se quedan donde están, pero ya no se va a poder deshacer.".into(),
+            ],
+            si: "Quitar".into(),
+            otra: None,
+            no: "Dejarlo".into(),
+        },
+        Dialogo::OlvidarTodo => TextoDeDialogo {
+            titulo: "¿Vaciar el historial?".into(),
+            parrafos: vec![
+                "Los archivos se quedan donde están, pero ya no se va a poder deshacer nada de \
+                 lo que se ordenó hasta ahora."
+                    .into(),
+            ],
+            si: "Vaciar".into(),
+            otra: None,
+            no: "Dejarlo".into(),
+        },
+    }
+}
+
+fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
+    let e = &p.ensayo;
+    let mut parrafos = Vec::new();
+    if p.otras > 0 {
+        parrafos.push(format!(
+            "También se {} después, porque movi{} algunos de los mismos archivos.",
+            segun(
+                p.otras,
+                "deshace 1 cosa que se hizo",
+                &format!("deshacen {} cosas que se hicieron", miles(p.otras))
+            ),
+            segun(p.otras, "ó", "eron")
+        ));
+    } else if e.vuelven > 0 {
+        parrafos.push(format!(
+            "{} {} a su lugar.",
+            segun(e.vuelven, "Vuelve", "Vuelven"),
+            archivos(e.vuelven)
+        ));
+    }
+    if e.cambiados > 0 {
+        parrafos.push(format!(
+            "{} desde que se {}. {} como {} ahora.",
+            segun(
+                e.cambiados,
+                "1 cambió",
+                &format!("{} cambiaron", miles(e.cambiados))
+            ),
+            segun(e.cambiados, "ordenó", "ordenaron"),
+            segun(e.cambiados, "Vuelve", "Vuelven"),
+            segun(e.cambiados, "está", "están")
+        ));
+    }
+    if e.no_estan > 0 {
+        parrafos.push(format!(
+            "{} ya no {} donde se {}: {} a mano. {} no {}.",
+            miles(e.no_estan),
+            segun(e.no_estan, "está", "están"),
+            segun(e.no_estan, "guardó", "guardaron"),
+            segun(
+                e.no_estan,
+                "se movió o se borró",
+                "se movieron o se borraron"
+            ),
+            segun(e.no_estan, "Ese", "Esos"),
+            segun(e.no_estan, "vuelve", "vuelven")
+        ));
+    }
+    if e.ocupados > 0 {
+        parrafos.push(format!(
+            "{} no {} volver con su nombre: en su lugar ya hay {}.",
+            miles(e.ocupados),
+            segun(e.ocupados, "puede", "pueden"),
+            segun(e.ocupados, "otro archivo", "otros archivos")
+        ));
+    }
+    TextoDeDialogo {
+        titulo: format!("¿Deshacer lo que se ordenó en {}?", enumerar(&p.carpetas)),
+        parrafos,
+        si: "Deshacer".into(),
+        otra: (e.ocupados > 0).then(|| {
+            format!(
+                "Deshacer y devolver {} con otro nombre",
+                segun(e.ocupados, "ese", "esos")
+            )
+        }),
+        no: "Dejar como está".into(),
+    }
+}
+
+// --------------------------------------------------------------- historial
+
+/// Una fila del historial.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fila {
+    /// `Hoy, 10:42`.
+    pub cuando: String,
+    /// `1.210 archivos de Descargas`.
+    pub que: String,
+    /// Algo más que conviene saber.
+    pub nota: String,
+    /// Si todavía queda algo por deshacer.
+    pub se_puede_deshacer: bool,
+}
+
+/// Los textos de una operación. `nombre`: cómo se llama su carpeta.
+pub fn fila(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Fila {
+    let cuantos = archivos_y_carpetas(r.total - r.carpetas.min(r.total), r.carpetas);
+    let que = match r.tipo {
+        TipoOperacion::Copias => format!(
+            "{} de {nombre}",
+            plural(r.total, "copia apartada", "copias apartadas")
+        ),
+        _ if r.total == 0 => format!("Nada de {nombre}"),
+        _ => format!("{cuantos} de {nombre}"),
+    };
+    let faltaron = |n: usize| {
+        format!(
+            "{} sin mover",
+            segun(n, "1 quedó", &format!("{} quedaron", miles(n)))
+        )
+    };
+    let nota = match r.estado {
+        EstadoDeOperacion::Deshecha => "Deshecho".to_string(),
+        EstadoDeOperacion::DeshechaEnParte => {
+            format!(
+                "Deshecho en parte: {} {}",
+                segun(r.quedan, "falta", "faltan"),
+                miles(r.quedan)
+            )
+        }
+        _ => match (r.corte, r.fallos, r.tipo) {
+            (Some(Corte::Detenida), ..) => "Detenido antes de terminar".into(),
+            (Some(_), ..) => "Se cortó antes de terminar".into(),
+            (None, n, _) if n > 0 => faltaron(n),
+            (None, _, TipoOperacion::Automatico) => "Automático".into(),
+            _ => String::new(),
+        },
+    };
+    Fila {
+        cuando: leer_momento(&r.fecha)
+            .map(|f| momento_corto(f, ahora))
+            .unwrap_or_default(),
+        que,
+        nota,
+        se_puede_deshacer: r.quedan > 0,
+    }
+}
+
+// --------------------------------------------------------------- automático
+
+/// Cómo se llama cada forma de cuidar una carpeta.
+pub fn cuidado(c: Cuidado) -> &'static str {
+    match c {
+        Cuidado::Avisar => "Avisarme",
+        Cuidado::Ordenar => "Ordenar sola",
+    }
+}
+
+/// Cuánto se espera antes de guardar un archivo.
+pub fn espera(e: Espera) -> &'static str {
+    match e {
+        Espera::AlMomento => "Al momento",
+        Espera::UnDia => "Después de 1 día",
+        Espera::TresDias => "Después de 3 días",
+        Espera::UnaSemana => "Después de 1 semana",
+    }
+}
+
+/// Cada cuánto se avisa.
+pub fn cada(c: Cada) -> &'static str {
+    match c {
+        Cada::Dia => "Una vez por día",
+        Cada::Semana => "Una vez por semana",
+    }
+}
+
+/// Cómo está una carpeta que se cuida sola.
+pub fn situacion(v: &Vigilada, s: Option<&Situacion>, ahora: NaiveDateTime) -> String {
+    let Some(s) = s.filter(|_| v.activa) else {
+        return String::new();
+    };
+    if !s.disponible {
+        return "Ahora no se puede abrir. Sigue sola cuando vuelva a estar.".into();
+    }
+    if let Some(n) = s.en_espera {
+        return format!(
+            "{} {} juntos. No se movió nada: decime si los ordeno.",
+            segun(n, "Apareció", "Aparecieron"),
+            archivos(n)
+        );
+    }
+    let sueltos = |s: &Situacion| {
+        format!(
+            "Hay {} {}.",
+            archivos(s.sueltos),
+            segun(s.sueltos, "suelto", "sueltos")
+        )
+    };
+    if v.cuidado == Cuidado::Avisar {
+        return match s.sueltos {
+            0 => "No hay archivos sueltos.".into(),
+            _ => sueltos(s),
+        };
+    }
+    let mut frases = Vec::new();
+    if s.guardados_en_la_semana > 0 {
+        frases.push(format!(
+            "Guardó {} esta semana.",
+            archivos(s.guardados_en_la_semana)
+        ));
+    }
+    if let Some(u) = s.ultima_vez.as_deref().and_then(leer_momento) {
+        frases.push(format!("La última vez, {}.", momento(u, ahora)));
+    }
+    if frases.is_empty() {
+        frases.push("Todavía no guardó nada.".into());
+    }
+    if s.sueltos > 0 {
+        frases.push(sueltos(s));
+    }
+    frases.join(" ")
+}
+
+// ------------------------------------------------------------------ copias
+
+/// Lo que encabeza la pantalla de copias.
+pub fn copias(c: &Copias) -> Titulo {
+    match &c.etapa {
+        Etapa::Elegir => titulo(
+            "¿Hay archivos repetidos?",
+            "Busca los que son idénticos por dentro, aunque tengan otro nombre. No se borra \
+             ninguno.",
+        ),
+        Etapa::Buscando { .. } => {
+            let a = c.avance().unwrap_or_default();
+            let bajada = match a.total {
+                0 => format!("{} hasta ahora.", archivos(a.vistos)),
+                t => format!("{} de {} comparados.", tamano(a.leidos), tamano(t)),
+            };
+            titulo("Buscando copias", bajada)
+        }
+        Etapa::Lista(r) if r.hallazgos.grupos.is_empty() => titulo(
+            "No hay archivos repetidos",
+            format!("Se {}.", comparados(r.hallazgos.revisados)),
+        ),
+        Etapa::Lista(r) => {
+            let n: usize = r.hallazgos.grupos.iter().map(|g| g.copias.len() - 1).sum();
+            titulo(
+                format!("Hay {} de más", plural(n, "copia", "copias")),
+                "Son idénticas por dentro, aunque tengan otro nombre. Elegí cuál se queda en su \
+                 lugar.",
+            )
+        }
+        Etapa::Hecho(h) if h.total() == 0 => titulo(
+            "No se pudo apartar nada",
+            h.error.clone().unwrap_or_default(),
+        ),
+        Etapa::Hecho(h) => titulo(
+            format!(
+                "{} en su propia carpeta",
+                plural(h.total(), "copia", "copias")
+            ),
+            "Están en «Copias para revisar». Miralas y, si no las necesitás, borralas vos.",
+        ),
+        Etapa::Problema(e) => titulo("No se pudo buscar", e.clone()),
+    }
+}
+
+fn comparados(n: usize) -> String {
+    format!("{} {}", segun(n, "comparó", "compararon"), archivos(n))
+}
+
+/// Lo que no se pudo comparar, si hay algo.
+pub fn copias_sin_mirar(r: &Resultado) -> Option<String> {
+    let h = &r.hallazgos;
+    let mut v = Vec::new();
+    if h.en_la_nube > 0 {
+        v.push(format!(
+            "{} {} solo en la nube: no se {} para no gastar tu conexión.",
+            archivos(h.en_la_nube),
+            segun(h.en_la_nube, "está", "están"),
+            segun(h.en_la_nube, "bajó", "bajaron")
+        ));
+    }
+    let n = h.sin_leer.len();
+    if n > 0 {
+        v.push(format!(
+            "{} no se {} leer.",
+            archivos(n),
+            segun(n, "pudo", "pudieron")
+        ));
+    }
+    (!v.is_empty()).then(|| v.join(" "))
+}
+
+/// Lo que dice el botón de apartar.
+pub fn boton_apartar(r: &Resultado) -> String {
+    match r.cuenta() {
+        (0, _) => "Apartar copias".into(),
+        (n, bytes) => format!(
+            "Apartar {}, {}",
+            plural(n, "copia", "copias"),
+            tamano(bytes)
+        ),
+    }
+}
+
+// ------------------------------------------------------------------ reglas
+
+/// Una regla, en dos partes: a cuáles se aplica y qué se hace.
+pub fn regla(r: &Regla) -> (String, String) {
+    // «Los .xml van», pero «Si el nombre dice… va».
+    let varios = r.contiene.is_none();
+    let cuales = match (&r.extension, &r.contiene) {
+        (Some(e), None) => format!("Los {e}"),
+        (Some(e), Some(c)) => format!("Un {e} que dice «{c}»"),
+        (None, c) => format!("Si el nombre dice «{}»", c.as_deref().unwrap_or_default()),
+    };
+    let que = match (&r.accion, varios) {
+        (Accion::Carpeta(c), true) => format!("van a {}", c.replace('/', " › ")),
+        (Accion::Carpeta(c), false) => format!("va a {}", c.replace('/', " › ")),
+        (_, true) => "no se mueven".into(),
+        (_, false) => "no se mueve".into(),
+    };
+    (cuales, que)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ajustes::Preferencias;
+    use crate::modelo::hecho::{Destino, Problemas};
+    use crate::vista::Vista;
+    use organizador_core::categorias::categoria_de;
+    use organizador_core::nucleo::{Ensayo, Huella, Modo, Movimiento, Plan, Razon};
+    use organizador_core::textos::ClaseFallo;
+    use std::sync::Arc;
+
+    /// Todo lo que se arma con números tiene que leerse bien y no dejar huecos.
+    fn revisar(t: &str) {
+        assert!(!t.contains("  "), "dos espacios: {t}");
+        assert!(!t.contains(" ."), "{t}");
+        assert!(!t.contains("{") && !t.contains("}"), "{t}");
+        for mal in [
+            "1 archivos",
+            "1 carpetas",
+            "1 copias",
+            " 1 quedaron",
+            "Quedaron 1 ",
+        ] {
+            assert!(!t.contains(mal), "«{mal}» en: {t}");
+        }
+    }
+
+    fn plan(n: usize, carpetas: usize) -> Plan {
+        let mut p = Plan::nuevo("/d".into(), Modo::Tipo, false);
+        for i in 0..n + carpetas {
+            let nombre = if i < n {
+                format!("{i}.{}", ["jpg", "pdf", "mp3"][i % 3])
+            } else {
+                format!("c{i}")
+            };
+            let (carpeta, es_carpeta) = if i < n {
+                (categoria_de(&nombre), false)
+            } else {
+                ("Carpetas", true)
+            };
+            p.movimientos.push(Movimiento {
+                origen: format!("/d/{nombre}").into(),
+                destino: format!("/d/{carpeta}/{nombre}").into(),
+                categoria: carpeta.into(),
+                huella: Huella {
+                    tamano: 1024,
+                    mtime_ms: 0,
+                },
+                razon: Razon::Extension,
+                grupo: None,
+                es_carpeta,
+            });
+        }
+        p
+    }
+
+    fn pestana(p: Plan) -> Pestana {
+        let mut x = Pestana::nueva(
+            1,
+            "/d".into(),
+            "Descargas".into(),
+            Preferencias::nuevas("/d".into()),
+        );
+        x.poner_vista(Arc::new(Vista::nueva(p)), Instant::now());
+        x
+    }
+
+    fn titulos(p: &Pestana) -> (String, String) {
+        let t = carpeta(p);
+        revisar(&t.titulo);
+        revisar(&t.bajada);
+        revisar(&boton_ordenar(p));
+        (t.titulo, t.bajada)
+    }
+
+    #[test]
+    fn cuantos_hay_y_donde_quedarian() {
+        let t = |n, c| titulos(&pestana(plan(n, c)));
+        assert_eq!(
+            t(1210, 0),
+            (
+                "1.210 archivos sueltos".into(),
+                "Quedarían guardados en 3 carpetas dentro de Descargas.".into()
+            )
+        );
+        assert_eq!(
+            t(1, 0),
+            (
+                "1 archivo suelto".into(),
+                "Quedaría guardado en la carpeta Imágenes, dentro de Descargas.".into()
+            )
+        );
+        assert_eq!(
+            t(0, 1),
+            (
+                "1 carpeta suelta".into(),
+                "Quedaría guardada en la carpeta Carpetas, dentro de Descargas.".into()
+            )
+        );
+        assert_eq!(
+            t(2, 5).0,
+            "5 carpetas y 2 archivos sueltos",
+            "el adjetivo concuerda con el último"
+        );
+        let p = pestana(plan(3, 1));
+        assert_eq!(boton_ordenar(&p), "Ordenar 3 archivos y 1 carpeta");
+        assert_eq!(pie(&p), TRANQUILO);
+    }
+
+    #[test]
+    fn lo_que_cambia_segun_lo_elegido() {
+        let mut p = pestana(plan(3, 0));
+        p.ver = Ver::Ahora;
+        assert_eq!(titulos(&p).1, "Así está Descargas ahora.");
+        p.ver = Ver::Ordenada;
+        for g in 0..3 {
+            p.incluir_grupo(g, false);
+        }
+        assert_eq!(titulos(&p).1, "No hay nada elegido para ordenar.");
+        assert_eq!(boton_ordenar(&p), "Ordenar");
+
+        let mut con = plan(4, 0);
+        con.recursivo = true;
+        con.limpiar = true;
+        con.se_vacian = vec!["/d/a".into()];
+        let p = pestana(con.clone());
+        assert_eq!(
+            titulos(&p),
+            (
+                "4 archivos para guardar".into(),
+                "Quedarían guardados en 3 carpetas dentro de Descargas. 1 carpeta queda vacía y \
+                 se quita."
+                    .into()
+            )
+        );
+        assert_eq!(pie(&p), TRANQUILO_CON_VACIAS);
+        con.se_vacian.push("/d/b".into());
+        assert!(titulos(&pestana(con))
+            .1
+            .ends_with("2 carpetas quedan vacías y se quitan."));
+    }
+
+    #[test]
+    fn cuando_no_hay_nada_o_no_se_puede() {
+        let mut vacio = plan(0, 0);
+        assert_eq!(
+            titulos(&pestana(vacio.clone())),
+            (
+                "Descargas está en orden".into(),
+                "No hay archivos sueltos.".into()
+            )
+        );
+        vacio.carpetas_sueltas = 1;
+        assert_eq!(
+            titulos(&pestana(vacio.clone())).1,
+            "Queda 1 carpeta tuya sin tocar."
+        );
+        vacio.carpetas_sueltas = 5;
+        assert_eq!(
+            titulos(&pestana(vacio)),
+            (
+                "Los archivos sueltos ya están en su lugar".into(),
+                "Quedan 5 carpetas tuyas sin tocar.".into()
+            )
+        );
+        let mut p = pestana(plan(1, 0));
+        p.poner_problema(Estado::Rechazada("Es del sistema.".into()), Instant::now());
+        assert_eq!(titulos(&p).0, "Descargas no se puede ordenar");
+        p.poner_problema(Estado::NoDisponible, Instant::now());
+        assert_eq!(titulos(&p).0, "No se puede abrir Descargas");
+    }
+
+    #[test]
+    fn lo_que_paso() {
+        let destino = |n: &str| Destino {
+            nombre: n.into(),
+            categoria: None,
+            mezcla: vec![("PDF", 1)],
+        };
+        let mut h = Hecho {
+            ids: vec!["x".into()],
+            archivos: 1210,
+            destinos: vec![destino("PDF"), destino("Imágenes")],
+            quitadas: 1,
+            ..Hecho::default()
+        };
+        let t = hecho(&h, "Descargas");
+        assert_eq!(t.titulo, "Listo, 1.210 archivos en su lugar");
+        assert_eq!(
+            t.bajada,
+            "Quedaron en 2 carpetas dentro de Descargas. Se quitó 1 carpeta que quedó vacía."
+        );
+        h.quitadas = 3;
+        h.corte = Some((Corte::Detenida, 1));
+        assert_eq!(
+            hecho(&h, "Descargas").bajada,
+            "Quedaron en 2 carpetas dentro de Descargas. Quedó 1 archivo como estaba. Se \
+             quitaron 3 carpetas que quedaron vacías."
+        );
+        h.corte = Some((Corte::Interrumpida, 7));
+        assert!(hecho(&h, "Descargas")
+            .bajada
+            .contains("Quedaron 7 archivos sin mover"));
+        let mal = Hecho {
+            error: Some("Está ocupado.".into()),
+            ..Hecho::default()
+        };
+        assert_eq!(hecho(&mal, "Fotos").titulo, "No se pudo ordenar Fotos");
+        let nada = Hecho {
+            problemas: vec![Problemas {
+                clase: ClaseFallo::Abierto,
+                archivos: vec![("a".into(), String::new())],
+            }],
+            ..Hecho::default()
+        };
+        assert_eq!(hecho(&nada, "Fotos").titulo, "No se movió nada");
+        assert_eq!(hecho(&nada, "Fotos").bajada, "");
+    }
+
+    #[test]
+    fn antes_de_volver_atras() {
+        let pregunta = |otras, e: Ensayo| Pregunta {
+            carpetas: vec!["Descargas".into(), "Imágenes".into()],
+            otras,
+            ensayo: e,
+            ..Pregunta::default()
+        };
+        let mut todos = String::new();
+        for n in [1, 2, 1210] {
+            let e = Ensayo {
+                disponible: true,
+                vuelven: n,
+                ya_estaban: 0,
+                no_estan: n,
+                ocupados: n,
+                cambiados: n,
+            };
+            let d = dialogo(&Dialogo::Deshacer(pregunta(0, e)), None);
+            assert_eq!(
+                d.titulo,
+                "¿Deshacer lo que se ordenó en Descargas e Imágenes?"
+            );
+            todos.push_str(&d.parrafos.join("\n"));
+            todos.push('\n');
+            todos.push_str(d.otra.as_deref().unwrap());
+            todos.push('\n');
+            let otras = dialogo(&Dialogo::Deshacer(pregunta(n, Ensayo::default())), None);
+            todos.push_str(&otras.parrafos.join("\n"));
+            todos.push('\n');
+        }
+        for l in todos.lines() {
+            revisar(l);
+        }
+        assert_eq!(
+            todos.lines().take(6).collect::<Vec<_>>(),
+            [
+                "Vuelve 1 archivo a su lugar.",
+                "1 cambió desde que se ordenó. Vuelve como está ahora.",
+                "1 ya no está donde se guardó: se movió o se borró a mano. Ese no vuelve.",
+                "1 no puede volver con su nombre: en su lugar ya hay otro archivo.",
+                "Deshacer y devolver ese con otro nombre",
+                "También se deshace 1 cosa que se hizo después, porque movió algunos de los \
+                 mismos archivos.",
+            ]
+        );
+        assert!(todos.contains("Esos no vuelven."));
+        assert!(
+            todos.contains("También se deshacen 2 cosas que se hicieron después, porque movieron")
+        );
+        for d in [
+            Dialogo::Cerrar,
+            Dialogo::Olvidar("x".into()),
+            Dialogo::OlvidarTodo,
+        ] {
+            let t = dialogo(&d, None);
+            assert!(!t.titulo.is_empty() && !t.parrafos.is_empty());
+            t.parrafos.iter().for_each(|p| revisar(p));
+        }
+    }
+
+    #[test]
+    fn el_historial_en_palabras() {
+        let ahora = leer_momento("2026-12-25T12:00:00").unwrap();
+        let mut r = Resumen {
+            id: "x".into(),
+            fecha: "2026-12-25T10:42:00".into(),
+            raiz: "/d".into(),
+            tipo: TipoOperacion::Orden,
+            estado: EstadoDeOperacion::Aplicada,
+            total: 1212,
+            carpetas: 2,
+            quedan: 1212,
+            no_encontrados: 0,
+            fallos: 0,
+            corte: None,
+            lote: None,
+            categorias: Vec::new(),
+        };
+        let f = fila(&r, "Descargas", ahora);
+        assert_eq!(f.cuando, "Hoy, 10:42");
+        assert_eq!(f.que, "1.210 archivos y 2 carpetas de Descargas");
+        assert!(f.nota.is_empty() && f.se_puede_deshacer);
+        r.fallos = 1;
+        assert_eq!(fila(&r, "x", ahora).nota, "1 quedó sin mover");
+        r.fallos = 3;
+        assert_eq!(fila(&r, "x", ahora).nota, "3 quedaron sin mover");
+        r.corte = Some(Corte::Detenida);
+        assert_eq!(fila(&r, "x", ahora).nota, "Detenido antes de terminar");
+        r.estado = EstadoDeOperacion::DeshechaEnParte;
+        r.quedan = 1;
+        assert_eq!(fila(&r, "x", ahora).nota, "Deshecho en parte: falta 1");
+        (r.estado, r.quedan) = (EstadoDeOperacion::Deshecha, 0);
+        let f = fila(&r, "x", ahora);
+        assert!(f.nota == "Deshecho" && !f.se_puede_deshacer);
+        (r.tipo, r.total, r.carpetas) = (TipoOperacion::Copias, 1, 0);
+        assert_eq!(fila(&r, "Fotos", ahora).que, "1 copia apartada de Fotos");
+    }
+
+    #[test]
+    fn como_estan_las_que_se_cuidan_solas() {
+        let ahora = leer_momento("2026-12-25T12:00:00").unwrap();
+        let mut v = Vigilada {
+            ruta: "/d".into(),
+            activa: true,
+            cuidado: Cuidado::Ordenar,
+            espera: Espera::UnDia,
+            cada: Cada::Semana,
+        };
+        let mut s = Situacion {
+            ruta: "/d".into(),
+            disponible: true,
+            ..Situacion::default()
+        };
+        let t = |v: &Vigilada, s: &Situacion| {
+            let t = situacion(v, Some(s), ahora);
+            revisar(&t);
+            t
+        };
+        assert_eq!(t(&v, &s), "Todavía no guardó nada.");
+        s.guardados_en_la_semana = 14;
+        s.ultima_vez = Some("2026-12-25T09:20:00".into());
+        s.sueltos = 1;
+        assert_eq!(
+            t(&v, &s),
+            "Guardó 14 archivos esta semana. La última vez, hoy a las 9:20. Hay 1 archivo suelto."
+        );
+        v.cuidado = Cuidado::Avisar;
+        s.sueltos = 7;
+        assert_eq!(t(&v, &s), "Hay 7 archivos sueltos.");
+        s.en_espera = Some(320);
+        assert!(t(&v, &s).starts_with("Aparecieron 320 archivos juntos."));
+        s.disponible = false;
+        assert!(t(&v, &s).starts_with("Ahora no se puede abrir."));
+        v.activa = false;
+        assert_eq!(t(&v, &s), "");
+    }
+
+    #[test]
+    fn reglas_en_palabras() {
+        let r = |e: Option<&str>, c: Option<&str>, a| {
+            let (x, y) = regla(&Regla {
+                extension: e.map(Into::into),
+                contiene: c.map(Into::into),
+                accion: a,
+            });
+            format!("{x} {y}")
+        };
+        assert_eq!(
+            r(Some(".xml"), None, Accion::Carpeta("Facturas".into())),
+            "Los .xml van a Facturas"
+        );
+        assert_eq!(
+            r(None, Some("recibo"), Accion::Carpeta("Casa/Recibos".into())),
+            "Si el nombre dice «recibo» va a Casa › Recibos"
+        );
+        assert_eq!(
+            r(Some(".blend"), None, Accion::NoMover),
+            "Los .blend no se mueven"
+        );
+        assert_eq!(
+            r(Some(".pdf"), Some("factura"), Accion::NoMover),
+            "Un .pdf que dice «factura» no se mueve"
+        );
+    }
+
+    #[test]
+    fn cuanto_falta_en_palabras() {
+        for (s, t) in [
+            (10, "Falta menos de 1 minuto."),
+            (65, "Falta cerca de 1 minuto."),
+            (300, "Faltan unos 5 minutos."),
+        ] {
+            assert_eq!(falta(Duration::from_secs(s)), t);
+        }
+    }
+}

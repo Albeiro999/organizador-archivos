@@ -140,6 +140,8 @@ pub struct Ajustes {
     pub preferencias: Vec<Preferencias>,
     /// Ventana.
     pub ventana: Option<Ventana>,
+    /// Que el modo automático arranque con la sesión.
+    pub arrancar_solo: bool,
     /// Avisar si hay una versión nueva.
     pub avisar_versiones: bool,
     /// Última vez que se preguntó, en segundos desde 1970.
@@ -162,6 +164,7 @@ impl Default for Ajustes {
             actual: None,
             preferencias: Vec::new(),
             ventana: None,
+            arrancar_solo: true,
             avisar_versiones: true,
             ultima_consulta: None,
             version_nueva: None,
@@ -233,10 +236,8 @@ impl Ajustes {
             preferencias: lista(c, "preferencias"),
             ventana: campo::<Option<Ventana>>(c, "ventana")
                 .filter(|v| v.ancho.is_finite() && v.alto.is_finite()),
-            avisar_versiones: c
-                .remove("avisar_versiones")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(fabrica.avisar_versiones),
+            arrancar_solo: si_o_no(c, "arrancar_solo", fabrica.arrancar_solo),
+            avisar_versiones: si_o_no(c, "avisar_versiones", fabrica.avisar_versiones),
             ultima_consulta: campo(c, "ultima_consulta"),
             version_nueva: campo(c, "version_nueva"),
             otros: std::mem::take(c),
@@ -258,6 +259,7 @@ impl Ajustes {
         poner("actual", valor(&self.actual));
         poner("preferencias", valor(&self.preferencias));
         poner("ventana", valor(&self.ventana));
+        poner("arrancar_solo", valor(&self.arrancar_solo));
         poner("avisar_versiones", valor(&self.avisar_versiones));
         poner("ultima_consulta", valor(&self.ultima_consulta));
         poner("version_nueva", valor(&self.version_nueva));
@@ -305,6 +307,19 @@ impl Ajustes {
         }
     }
 
+    /// Con qué criterio ordena `ruta` el modo automático: el que la persona eligió para esa
+    /// carpeta, pero siempre solo con los archivos sueltos.
+    pub fn para_automatico(&self, ruta: &Path) -> (Modo, Opciones) {
+        let p = self.preferencias_de(ruta);
+        let o = Opciones {
+            recursivo: false,
+            subcarpetas: None,
+            juntar_carpetas: false,
+            ..self.opciones(&p)
+        };
+        (p.modo, o)
+    }
+
     /// Agrega una regla. Si ya había una para los mismos archivos, la reemplaza.
     pub fn agregar_regla(&mut self, regla: Regla) {
         if let Accion::Carpeta(c) = &regla.accion {
@@ -343,6 +358,12 @@ fn campo<T: DeserializeOwned + Default>(c: &mut Map<String, Value>, clave: &str)
     c.remove(clave)
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default()
+}
+
+fn si_o_no(c: &mut Map<String, Value>, clave: &str, si_falta: bool) -> bool {
+    c.remove(clave)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(si_falta)
 }
 
 /// Saca una lista y se queda con los elementos que se entienden.
