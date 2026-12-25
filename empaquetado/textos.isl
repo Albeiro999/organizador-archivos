@@ -58,6 +58,7 @@ NuevoTexto=Ordena tus carpetas en unos segundos. Antes de mover algo te muestra 
 ActualizarTitulo=Actualizar Organizador
 ActualizarTexto=Tenés la versión %1 y vas a pasar a la %2.%n%nTu historial y tus ajustes quedan como están.
 ActualizarBoton=&Actualizar
+ActualizarFinal=Ya está actualizado
 RepetirTitulo=Volver a instalar Organizador
 RepetirTexto=Ya tenés la versión %1. Podés instalarla de nuevo si algo dejó de andar.%n%nTu historial y tus ajustes quedan como están.
 AtrasarTitulo=Volver a una versión anterior

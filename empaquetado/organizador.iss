@@ -307,8 +307,11 @@ procedure CurPageChanged(Pagina: Integer);
 begin
   if Pagina = wpWelcome then
     WizardForm.NextButton.Caption := Boton
-  else if Pagina = wpFinished then
+  else if Pagina = wpFinished then begin
     PonerImagenFinal;
+    if Boton = CustomMessage('ActualizarBoton') then
+      WizardForm.FinishedHeadingLabel.Caption := CustomMessage('ActualizarFinal');
+  end;
 end;
 
 { En la primera pantalla todavía no pasó nada: se sale sin preguntar. }

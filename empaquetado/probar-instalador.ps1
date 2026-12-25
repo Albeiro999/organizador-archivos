@@ -83,9 +83,8 @@ public static class Ventanas {
         PostMessageW(v, 0x0201, (IntPtr)1, p);
         PostMessageW(v, 0x0202, IntPtr.Zero, p);
     }
-    // En un cartel de Windows los botones se llaman según el idioma, pero el número es fijo.
-    public static void Contestar(IntPtr cartel, int cual) { PostMessageW(cartel, 0x0111, (IntPtr)cual, IntPtr.Zero); }
-    public static int PorDefecto(IntPtr cartel) { return (int)((long)SendMessageW(cartel, 0x0400, IntPtr.Zero, IntPtr.Zero) & 0xFFFF); }
+    // Si es el botón que se toca con Enter.
+    public static bool PorDefecto(IntPtr boton) { return ((long)SendMessageW(boton, 0x0087, IntPtr.Zero, IntPtr.Zero) & 0x10) != 0; }
     public static Marco Donde(IntPtr v) { Marco m; DwmGetWindowAttribute(v, 9, out m, 16); return m; }
 }
 '@
@@ -192,22 +191,33 @@ function Recorrer([string]$Cual, [string]$Foto, [string]$Boton, [int[]]$Casillas
   Comprobar "el instalador ($Foto) termina bien" ($p.ExitCode -eq 0)
 }
 
-# Desinstala a mano. Lo que pregunta son carteles de Windows: 6 es Sí y 7 es No.
-function Quitar([string]$Foto, [int]$Historial) {
+# Espera un cartel del desinstalador que tenga ese botón, le saca una captura y devuelve el botón.
+# Según el tema lo dibuja Inno Setup, en español, o Windows, en su idioma.
+function Cartel([string]$Que, [string]$Foto, [string[]]$Boton) {
+  $b = Esperar $Que {
+    foreach ($v in [Ventanas]::Con("Desinstalar $Nombre", $null)) {
+      foreach ($t in $Boton) {
+        $h = [Ventanas]::Boton($v, $t)
+        if ($h -ne [IntPtr]::Zero -and $h -notin $script:Tocados) { $script:Donde = $v; return $h }
+      }
+    }
+  }
+  Start-Sleep 1
+  Capturar $Foto $script:Donde
+  $script:Tocados += $b
+  $b
+}
+
+# Desinstala a mano.
+function Quitar([string]$Foto, [switch]$BorrarHistorial) {
+  $script:Tocados = @()
   Start-Process "$Programa\unins000.exe"
-  $cartel = { [Ventanas]::Con("Desinstalar $Nombre", '#32770') | Select-Object -First 1 }
-  $c = Esperar 'la pregunta de desinstalar' $cartel
-  Start-Sleep 1; Capturar "$Foto-1-pregunta" $c
-  [Ventanas]::Contestar($c, 6)
-  Esperar 'que se cierre la pregunta' { $c -notin [Ventanas]::Con("Desinstalar $Nombre", '#32770') } | Out-Null
-  $c = Esperar 'la pregunta del historial' $cartel
-  Start-Sleep 1; Capturar "$Foto-2-historial" $c
-  Comprobar 'el historial no se borra si se contesta sin leer' ([Ventanas]::PorDefecto($c) -eq 7)
-  [Ventanas]::Contestar($c, $Historial)
-  Esperar 'que se cierre la pregunta' { $c -notin [Ventanas]::Con("Desinstalar $Nombre", '#32770') } | Out-Null
-  $c = Esperar 'el aviso del final' $cartel
-  Start-Sleep 1; Capturar "$Foto-3-final" $c
-  [Ventanas]::Contestar($c, 1)
+  [Ventanas]::Tocar((Cartel 'la pregunta de desinstalar' "$Foto-1-pregunta" 'Sí', 'Yes'))
+  $no = Cartel 'la pregunta del historial' "$Foto-2-historial" 'No'
+  Comprobar 'el historial no se borra si se contesta sin leer' ([Ventanas]::PorDefecto($no))
+  if ($BorrarHistorial) { [Ventanas]::Tocar((Cartel 'la pregunta del historial' "$Foto-2-historial" 'Sí', 'Yes')) }
+  else { [Ventanas]::Tocar($no) }
+  [Ventanas]::Tocar((Cartel 'el aviso del final' "$Foto-3-final" 'Aceptar', 'OK'))
   Esperar 'que termine el desinstalador' { -not (Get-Process | Where-Object ProcessName -Match '^(_unins|unins000|_iu)') } | Out-Null
 }
 
@@ -344,12 +354,12 @@ try {
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
   ComprobarInstalado $version
   ComprobarMenu
-  Quitar 'oscuro-quitar' 7
+  Quitar 'oscuro-quitar'
   ComprobarQuitado
   Comprobar 'el historial sigue' (@(Get-ChildItem "$Datos\historial" -File).Count -eq $historial)
   Oscuro $false
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
-  Quitar 'claro-quitar' 6
+  Quitar 'claro-quitar' -BorrarHistorial
   ComprobarQuitado
   Comprobar 'el historial se borra si se pide' (-not (Test-Path $Datos))
   Comprobar 'los archivos de la persona siguen en su lugar' ((Get-ChildItem $Descargas -File).Count -eq 6)
