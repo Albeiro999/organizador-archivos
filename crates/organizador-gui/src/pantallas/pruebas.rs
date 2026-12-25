@@ -3,14 +3,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{vec2, Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Theme};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 
-use organizador_core::automatico::Cuidado;
+use organizador_core::automatico::{Configuracion, Cuidado, Espera, Vigilante};
 use organizador_core::controlador;
 use organizador_core::historial::TipoOperacion;
 use organizador_core::nucleo::{planificar, Modo, Opciones};
@@ -886,16 +886,32 @@ fn con_muchos_sueltos_se_pueden_ordenar_ahora() {
 /// Las otras cosas que puede decir la pantalla: nada se encima ni se corta.
 #[test]
 fn el_automatico_cuando_algo_no_anda() {
-    for (letra, ancho) in [(Letra::Normal, 1180.0), (Letra::MasGrande, 720.0)] {
+    // La segunda es la ventana más chica con la letra más grande.
+    for ancho in [1180.0, 720.0 / Letra::MasGrande.escala()] {
         let (b, d) = casa_llena();
         let juego = b.carpeta("Juego", &["juego.exe", "motor.dll", "leeme.txt"]);
+        let muchas: Vec<String> = (0..205).map(|i| format!("{i}.jpg")).collect();
+        let muchas: Vec<&str> = muchas.iter().map(String::as_str).collect();
+        let fotos = b.carpeta("Fotos", &muchas);
         let datos = d.with_file_name("datos");
         let mut x = Mesa::nueva(b, ancho, 2400.0);
-        x.m().cambiar_ajustes(|a| a.letra = letra);
         x.m().mantener_ordenada(&juego);
         x.m().ir_a(Seccion::Automatico);
         x.esperar("Juego no se está cuidando");
         x.todo_en_su_lugar("una que no se puede");
+        x.m()
+            .cambiar_automatico(&fotos, |v| v.espera = Espera::AlMomento);
+        x.esperar("Son muchos: en unos minutos te voy a preguntar antes de moverlos");
+        x.todo_en_su_lugar("por preguntar");
+        // La parte que las cuida ya las vio hace un minuto, y ahora le toca preguntar.
+        let mut v = Vigilante::abrir().unwrap();
+        for hace in [60, 0] {
+            let hora = SystemTime::now() - Duration::from_secs(hace);
+            v.revisar(&Configuracion::cargar(), hora, &|_| Default::default());
+        }
+        x.m().actualizar();
+        x.esperar("Hay 205 archivos para guardar en Fotos");
+        x.todo_en_su_lugar("la pregunta");
         x.m().pausar(Some(chrono::Utc::now().timestamp() + 3600));
         x.esperar("Mientras esté en pausa se quedan ahí");
         assert!(!x.dice("Se guardan") && !x.dice("El primero se guarda"));

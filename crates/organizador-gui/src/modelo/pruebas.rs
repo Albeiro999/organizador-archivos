@@ -1023,6 +1023,7 @@ fn una_lista_de_carpetas_danada_se_cuenta() {
         b.m().leer_automatico();
         b.quieto();
         assert!(b.m().automatico.danada.is_some() && !ruta.exists());
+        assert_eq!(avisos(&mut b), 0, "acá lo dice la pantalla");
         b.apagar();
     }
     b.arrancar();
