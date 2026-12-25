@@ -38,5 +38,5 @@ eframe = { version = "0.38", default-features = false, features = ["glow", "acce
 egui_kittest = "0.38"
 tempfile.workspace = true
 
-[target.'cfg(windows)'.build-dependencies]
-winresource = "0.1"
+[build-dependencies]
+winresource.workspace = true

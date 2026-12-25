@@ -1,0 +1,5 @@
+# Los .exe llevan adentro el runtime de C: si no, en un Windows recién instalado piden
+# VCRUNTIME140.dll y no abren. Si se define la variable RUSTFLAGS, Cargo ignora esta línea y no
+# avisa; por eso el empaquetado revisa de qué bibliotecas depende cada .exe.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
