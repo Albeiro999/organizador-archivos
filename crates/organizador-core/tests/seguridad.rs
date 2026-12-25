@@ -404,6 +404,44 @@ fn dos_a_la_vez_no_se_pisan() {
     otro.join().unwrap();
 }
 
+/// El antivirus o una copia de seguridad pueden tener tomado un registro por un instante.
+#[cfg(windows)]
+#[test]
+fn si_alguien_tiene_tomado_el_registro_se_insiste() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    let reg = aplicar(&tipo(&c), true).unwrap();
+    let id = reg.id.clone().unwrap();
+    let ruta = env
+        .home_org
+        .path()
+        .join("historial")
+        .join(format!("{id}.json"));
+    // Primero nadie más puede leerlo; después, se puede leer pero no reemplazar.
+    for compartir in [0, 1] {
+        let tomado = fs::File::options()
+            .read(true)
+            .share_mode(compartir)
+            .open(&ruta)
+            .unwrap();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                drop(tomado);
+            });
+            if compartir == 0 {
+                assert_eq!(historial::listar().unwrap().len(), 1);
+            } else {
+                let d = deshacer_todo(&reg);
+                assert_eq!((d.restaurados, d.error_historial), (1, None));
+            }
+        });
+    }
+    assert!(historial::cargar_exacto(&id).unwrap().deshecha);
+}
+
 /// La que tuvo que esperar a otra figura como posterior: deshacer va de la última a la primera.
 #[test]
 fn la_que_espero_figura_despues() {

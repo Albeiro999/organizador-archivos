@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     directorio_base, directorio_historial, escribir, leer, nuevo_id, ruta_de, Corte, Registro,
 };
-use crate::disco::{sincronizar_carpeta, Bloqueo};
+use crate::disco::{con_paciencia, sincronizar_carpeta, Bloqueo};
 use crate::error::{Error, Resultado};
 use crate::nucleo::{quitar_provisorios, quitar_vacias, raiz_disponible, Huella, Movido};
 use crate::textos::strerror;
@@ -223,7 +223,9 @@ pub(crate) fn recuperar_con(_bloqueo: &Bloqueo) -> Resultado<Recuperacion> {
         let _ = fs::remove_file(ruta);
     }
     for ruta in con_final(&directorio, EXTENSION) {
-        let Ok(texto) = fs::read(&ruta) else { continue };
+        let Ok(texto) = con_paciencia(|| fs::read(&ruta)) else {
+            continue;
+        };
         let Some((cabecera, lineas)) = interpretar(&texto) else {
             // La cabecera no llegó a escribirse entera, así que no se movió nada.
             let _ = fs::remove_file(&ruta);

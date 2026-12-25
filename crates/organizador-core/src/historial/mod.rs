@@ -24,7 +24,7 @@ pub use consultas::{resumenes, Encontrado, Estado, Indice, Resumen, Resumenes};
 pub use diario::{recuperar, Interrumpida, Recuperacion};
 pub(crate) use diario::{recuperar_con, Diario};
 
-use crate::disco::{escribir_seguro, Bloqueo};
+use crate::disco::{con_paciencia, escribir_seguro, Bloqueo};
 use crate::error::{Error, Resultado};
 use crate::nucleo::{Fallo, Movido, Reversion, ESPERA_BLOQUEO};
 
@@ -184,7 +184,8 @@ pub fn a_json(registro: &Registro) -> Resultado<Vec<u8>> {
 }
 
 pub(crate) fn escribir(directorio: &Path, id: &str, registro: &Registro) -> Resultado<()> {
-    escribir_seguro(&ruta_de(directorio, id), &a_json(registro)?)?;
+    let texto = a_json(registro)?;
+    con_paciencia(|| escribir_seguro(&ruta_de(directorio, id), &texto))?;
     Ok(())
 }
 
@@ -198,7 +199,10 @@ pub fn actualizar(registro: &Registro) -> Resultado<()> {
 }
 
 fn leer(ruta: &Path) -> Option<Registro> {
-    let reg: Registro = serde_json::from_slice(&fs::read(ruta).ok()?).ok()?;
+    // Si se salteara porque alguien lo tiene tomado un instante, no se sabría que otra
+    // operación depende de esa.
+    let texto = con_paciencia(|| fs::read(ruta)).ok()?;
+    let reg: Registro = serde_json::from_slice(&texto).ok()?;
     reg.id.as_deref().is_some_and(id_valido).then_some(reg)
 }
 

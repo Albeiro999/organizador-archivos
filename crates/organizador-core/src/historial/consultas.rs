@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::{archivos, directorio_historial, id_valido, listar, Corte, TipoOperacion};
 use crate::categorias::{categoria_de, CARPETAS};
+use crate::disco::con_paciencia;
 use crate::error::Resultado;
 use crate::reglas::sin_tildes;
 
@@ -170,7 +171,7 @@ pub(crate) fn nombre_en(ruta: &str) -> &str {
 pub fn resumenes() -> Resultado<Resumenes> {
     let mut res = Resumenes::default();
     for ruta in archivos(&directorio_historial()?) {
-        let leido = fs::read(&ruta).ok();
+        let leido = con_paciencia(|| fs::read(&ruta)).ok();
         let fila = leido
             .as_deref()
             .and_then(|b| serde_json::from_slice::<Ligero>(b).ok())
