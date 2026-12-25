@@ -203,11 +203,21 @@ fn deshacer_parcial_permite_reintentar() {
     mkc(&c.join("a.jpg"), "ocupante");
     let r = t.ordenar(&["deshacer"]);
     assert!(r.out.contains("ocupada"));
-    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("Queda por devolver: 1 archivo"));
+    assert_eq!(r.codigo, 2);
     fs::rename(c.join("a.jpg"), c.join("movido.txt")).unwrap();
-    t.ordenar(&["deshacer"]);
+    assert_eq!(t.ordenar(&["deshacer"]).codigo, 0);
     assert_eq!(fs::read_to_string(c.join("a.jpg")).unwrap(), "orig");
     assert!(!c.join("Imágenes").exists());
+}
+
+/// Si no, `ordenar "$X" --aplicar` con `X` sin valor ordenaría la carpeta actual.
+#[test]
+fn una_carpeta_sin_nombre_no_es_la_actual() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["", "--aplicar"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r.err.contains("vacío"), "{}", r.err);
 }
 
 #[test]

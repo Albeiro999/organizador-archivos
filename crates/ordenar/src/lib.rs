@@ -286,6 +286,16 @@ fn mostrar_registro(es: &mut Es, registro: &Registro, raiz: &Path) {
             let _ = writeln!(es.stdout, "    {}: {}", f.origen, f.error);
         }
     }
+    if registro.corte.is_some() {
+        let hechos = movidos + registro.fallos.len();
+        let faltan = registro.planificados.saturating_sub(hechos);
+        let _ = writeln!(
+            es.stdout,
+            "  Se cortó antes de terminar: no se {} a mover {}.",
+            segun(faltan, "llegó", "llegaron"),
+            archivos_y_carpetas(faltan, 0)
+        );
+    }
     if let Some(id) = registro.id.as_deref().filter(|i| !i.is_empty()) {
         let _ = writeln!(
             es.stdout,
@@ -320,6 +330,11 @@ fn cmd_ordenar(args: &[String], es: &mut Es) -> i32 {
             es,
             "ordenar: error: indicá al menos una CARPETA (usá --help para ver la ayuda).",
         );
+        return 1;
+    }
+    // Una variable sin valor en un guion: ordenar la carpeta actual sería una sorpresa.
+    if p.posicionales.iter().any(|c| c.trim().is_empty()) {
+        err(es, "ordenar: error: el nombre de una CARPETA está vacío.");
         return 1;
     }
     let modo = match p.valores.get("por").and_then(|v| v.last()) {
@@ -371,10 +386,15 @@ fn cmd_ordenar(args: &[String], es: &mut Es) -> i32 {
             continue;
         }
         if aplicar {
-            let registro = match nucleo::aplicar(&plan, true) {
-                Ok(r) => r,
-                Err(e) => return error_inesperado(es, &e),
-            };
+            let mut a = controlador::aplicar_planes(
+                std::slice::from_ref(&plan),
+                TipoOperacion::Orden,
+                None,
+            );
+            if let Some((_, e)) = a.errores.first() {
+                return error_inesperado(es, e);
+            }
+            let registro = a.registros.pop().unwrap_or_default();
             mostrar_registro(es, &registro, &plan.raiz);
             mostrar_avisos(es, &plan);
             let _ = es.stdout.flush();
@@ -487,7 +507,7 @@ fn cmd_deshacer(args: &[String], es: &mut Es) -> i32 {
             &format!("Aviso: los archivos volvieron, pero no se pudo actualizar el historial: {e}"),
         );
     }
-    if r.fallos.is_empty() {
+    if r.fallos.is_empty() && r.pendientes == 0 {
         0
     } else {
         2
