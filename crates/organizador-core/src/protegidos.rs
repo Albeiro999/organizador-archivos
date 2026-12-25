@@ -10,7 +10,7 @@ use organizador_sistema::archivos::Atributos;
 use serde::{Deserialize, Serialize};
 
 use crate::categorias::categoria_de;
-use crate::textos::miles;
+use crate::textos::{miles, segun};
 use crate::unicode::casefold;
 
 /// Por qué algo se queda en su lugar.
@@ -37,8 +37,11 @@ pub enum Motivo {
     Personal,
     /// La persona pidió no mover los que se llaman así.
     Excluido,
-    /// Una regla de la persona dice que no se mueve.
+    /// Una regla de la persona dice que no se mueve, o que va a la carpeta en la que está.
     Regla,
+    /// La carpeta que se ordena ya es la de los archivos de ese tipo, y se llama así: una foto
+    /// en Imágenes.
+    YaEsta(&'static str),
     /// Es este mismo programa.
     EstePrograma,
     /// En la carpeta de destino ya hay otro con ese nombre y a este no se le puede cambiar.
@@ -84,6 +87,9 @@ impl Motivo {
             Motivo::Personal => ("carpeta personal", "carpetas personales"),
             Motivo::Excluido => ("que pediste no mover", "que pediste no mover"),
             Motivo::Regla => ("por una regla tuya", "por reglas tuyas"),
+            Motivo::YaEsta(en) => {
+                return format!("{} que ya {} en {en}", miles(n), segun(n, "está", "están"));
+            }
             Motivo::EstePrograma => ("de este programa", "de este programa"),
             Motivo::NombreOcupado => ("con el nombre ocupado", "con el nombre ocupado"),
             Motivo::NombreRaro => ("con un nombre ilegible", "con nombres ilegibles"),
@@ -109,8 +115,9 @@ impl Motivo {
             Motivo::PaginaGuardada => "La página necesita la carpeta que tiene al lado.",
             Motivo::DatosDePrograma => "Otro programa espera encontrarlos ahí.",
             Motivo::Personal => "El sistema y tus programas esperan encontrarla ahí.",
-            Motivo::Excluido => "Coinciden con lo que escribiste en «No mover».",
-            Motivo::Regla => "Lo decidiste con «Siempre así».",
+            Motivo::Excluido => "Pediste que no se muevan nunca.",
+            Motivo::Regla => "Lo decidiste en «Tus reglas», en Ajustes.",
+            Motivo::YaEsta(_) => "Esta carpeta ya es la de ese tipo de archivos.",
             Motivo::EstePrograma => "Es el programa que estás usando.",
             Motivo::NombreOcupado => {
                 "En la carpeta de destino ya hay otros con ese nombre, y estos se nombran entre \

@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Lo que el sistema informa de un archivo sin abrirlo.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -79,9 +80,26 @@ pub fn identidad(archivo: &fs::File) -> io::Result<Option<Identidad>> {
     Ok((i.numero != 0 && i.numero != u64::MAX).then_some(i))
 }
 
+/// Cuándo cambió por última vez algo de un archivo, aunque haya sido solo el nombre. No la
+/// escriben los programas sino el disco, así que en lo recién descomprimido es la de verdad
+/// aunque las otras dos digan 1980. No lo abre para leerlo: si está en la nube, no lo baja.
+///
+/// Da error si el disco no la guarda (FAT y exFAT).
+pub fn ultimo_cambio(ruta: &Path) -> io::Result<SystemTime> {
+    let (segundos, resto) = interno::ultimo_cambio(ruta)?;
+    let desde_1970 = Duration::new(segundos.unsigned_abs(), 0);
+    let t = if segundos < 0 {
+        UNIX_EPOCH.checked_sub(desde_1970)
+    } else {
+        UNIX_EPOCH.checked_add(desde_1970)
+    };
+    t.and_then(|t| t.checked_add(resto))
+        .ok_or_else(|| io::ErrorKind::Unsupported.into())
+}
+
 #[cfg(unix)]
 mod interno {
-    use super::{fs, io, Identidad, Path, PathBuf};
+    use super::{fs, io, Duration, Identidad, Path, PathBuf};
     use rustix::fs::{renameat_with, RenameFlags, CWD};
     use rustix::io::Errno;
     use std::os::unix::fs::MetadataExt;
@@ -125,16 +143,27 @@ mod interno {
             numero: m.ino(),
         })
     }
+
+    /// Segundos desde 1970, y lo que pasó después de ese segundo.
+    pub fn ultimo_cambio(ruta: &Path) -> io::Result<(i64, Duration)> {
+        let m = fs::symlink_metadata(ruta)?;
+        let resto = u64::try_from(m.ctime_nsec()).unwrap_or(0);
+        Ok((m.ctime(), Duration::from_nanos(resto)))
+    }
 }
 
 #[cfg(windows)]
 mod interno {
-    use super::{fs, io, Identidad, Path, PathBuf};
+    use super::{fs, io, Duration, Identidad, Path, PathBuf};
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use std::path::{Component, Prefix};
     use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, MoveFileExW, BY_HANDLE_FILE_INFORMATION,
+        FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, MoveFileExW,
+        BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE,
     };
 
     fn ancha(ruta: &Path) -> Vec<u16> {
@@ -203,6 +232,41 @@ mod interno {
             disco: info.dwVolumeSerialNumber.into(),
             numero: u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
         })
+    }
+
+    /// Segundos desde 1970, y lo que pasó después de ese segundo.
+    pub fn ultimo_cambio(ruta: &Path) -> io::Result<(i64, Duration)> {
+        /// Windows cuenta de a 100 nanosegundos desde 1601.
+        const POR_SEGUNDO: i64 = 10_000_000;
+        const DE_1601_A_1970: i64 = 11_644_473_600;
+        // Solo se le preguntan los atributos, sin cerrarle el paso a quien lo tenga abierto.
+        let archivo = fs::File::options()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(ruta)?;
+        let mut info = FILE_BASIC_INFO::default();
+        // SAFETY: el archivo está abierto durante la llamada, e `info` es una estructura de
+        // números del tamaño que se dice, que la función completa.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                archivo.as_raw_handle(),
+                FileBasicInfo,
+                (&raw mut info).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if info.ChangeTime <= 0 {
+            return Err(io::ErrorKind::Unsupported.into()); // el disco no la guarda
+        }
+        let resto = 100 * (info.ChangeTime % POR_SEGUNDO) as u64;
+        Ok((
+            info.ChangeTime / POR_SEGUNDO - DE_1601_A_1970,
+            Duration::from_nanos(resto),
+        ))
     }
 }
 
@@ -285,6 +349,34 @@ mod tests {
         fs::rename(p("b.txt"), p("c.txt")).unwrap();
         fs::write(p("c.txt"), "distinto").unwrap();
         assert_eq!(id("c.txt"), antes);
+    }
+
+    /// Lo que sale de un `.zip` sin fechas dice 1980 en todas partes menos acá.
+    #[test]
+    fn el_ultimo_cambio_no_lo_elige_quien_crea_el_archivo() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path().join("ñandú.pdf");
+        let antes = SystemTime::now();
+        fs::write(&r, "x").unwrap();
+        let viejo = UNIX_EPOCH + Duration::from_secs(315_532_800);
+        let f = fs::File::options().write(true).open(&r).unwrap();
+        #[cfg(windows)]
+        let fechas = {
+            use std::os::windows::fs::FileTimesExt;
+            fs::FileTimes::new().set_modified(viejo).set_created(viejo)
+        };
+        #[cfg(not(windows))]
+        let fechas = fs::FileTimes::new().set_modified(viejo);
+        f.set_times(fechas).unwrap();
+        assert_eq!(fs::metadata(&r).unwrap().modified().unwrap(), viejo);
+        // Abierto por otro programa también se sabe, y no hay que esperarlo.
+        let cambio = ultimo_cambio(&r).unwrap();
+        let margen = Duration::from_secs(5);
+        assert!(cambio + margen >= antes && cambio <= SystemTime::now() + margen);
+        drop(f);
+        assert!(ultimo_cambio(t.path()).is_ok(), "las carpetas también");
+        let e = ultimo_cambio(&t.path().join("no está")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
     }
 
     #[cfg(windows)]

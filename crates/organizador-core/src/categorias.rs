@@ -273,6 +273,30 @@ pub fn simple(nombre: &str) -> &'static str {
     por_nombre(nombre).map_or(OTROS, |c| c.simple)
 }
 
+/// Las categorías cuyos archivos ya están en su lugar en una carpeta que se llama así, y con
+/// qué nombre se la reconoció. En `Imágenes` están las imágenes. Con menos carpetas, los PDF van
+/// a `Documentos`: ahí ya están, pero también en una que se llame `PDF`.
+pub fn que_van_en(
+    se_llama: impl Fn(&str) -> bool,
+    simples: bool,
+) -> HashMap<&'static str, &'static str> {
+    let de = |c: &'static Categoria| {
+        // «Programas» es el nombre corto de «Programas e instaladores» y de nadie más.
+        let corto = || {
+            let primera = CATEGORIAS.iter().find(|x| x.simple == c.simple);
+            simples || (primera == Some(c) && por_nombre(c.simple).is_none())
+        };
+        if se_llama(c.nombre) {
+            Some((c.nombre, c.nombre))
+        } else if se_llama(c.simple) && corto() {
+            Some((c.nombre, c.simple))
+        } else {
+            None
+        }
+    };
+    CATEGORIAS.iter().filter_map(de).collect()
+}
+
 /// Busca una categoría por el nombre de su carpeta, sin distinguir mayúsculas.
 pub fn por_nombre(nombre: &str) -> Option<&'static Categoria> {
     CATEGORIAS.iter().find(|c| c.nombre == nombre).or_else(|| {
@@ -328,6 +352,30 @@ mod tests {
         assert_eq!(simple("Juegos"), "Programas");
         assert_eq!(por_nombre("música").map(|c| c.nombre), Some("Música"));
         assert!(por_nombre("Facturas").is_none());
+    }
+
+    #[test]
+    fn lo_que_ya_esta_en_su_carpeta() {
+        let en = |carpeta: &str, simples| {
+            let mut v: Vec<_> = que_van_en(|n| n == carpeta, simples).into_iter().collect();
+            v.sort();
+            v
+        };
+        for simples in [false, true] {
+            assert_eq!(en("PDF", simples), [("PDF", "PDF")]);
+            assert_eq!(en("Videos", simples), [("Videos", "Videos")]);
+            assert!(en("Descargas", simples).is_empty() && en("", simples).is_empty());
+        }
+        // Un PDF tiene su carpeta adentro de Documentos, salvo que se prefieran pocas.
+        assert_eq!(en("Documentos", false), [("Documentos", "Documentos")]);
+        assert_eq!(en("Documentos", true).len(), 8);
+        assert!(en("Documentos", true).contains(&("PDF", "Documentos")));
+        assert_eq!(
+            en("Programas", false),
+            [("Programas e instaladores", "Programas")]
+        );
+        assert_eq!(en("Programas", true).len(), 2);
+        assert_eq!(en("Otros", false), [(OTROS, OTROS)]);
     }
 
     #[test]

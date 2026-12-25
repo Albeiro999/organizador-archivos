@@ -361,6 +361,7 @@ mod tests {
                     mtime_ms: 0,
                 },
                 razon: Razon::Extension,
+                fecha: None,
                 grupo: None,
                 es_carpeta: carpeta == &CARPETAS,
             });

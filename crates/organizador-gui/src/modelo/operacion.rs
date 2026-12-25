@@ -129,6 +129,7 @@ mod tests {
                 categoria: "Imágenes".into(),
                 huella: Huella::default(),
                 razon: Razon::Extension,
+                fecha: None,
                 grupo: None,
                 es_carpeta: false,
             });

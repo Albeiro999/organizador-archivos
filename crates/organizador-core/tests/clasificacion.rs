@@ -9,6 +9,8 @@ use std::path::Path;
 
 use chrono::{Datelike, Local};
 use common::*;
+#[cfg(windows)]
+use organizador_core::nucleo::MESES;
 use organizador_core::nucleo::{
     aplicar, deshacer, planificar, Modo, Opciones, Plan, Razon, Reacomodar,
 };
@@ -265,44 +267,50 @@ fn con_una_fecha_imposible_vale_cuando_llego() {
         "x",
         Some(ts(hoy.year() + 5, 3, 1)),
     );
-    // No todos los sistemas la guardan: Wine contesta la de modificación, y macOS atrasa la de
-    // creación si se le pone una de modificación anterior.
-    let anio = |n: &str| {
-        let creado = fs::metadata(c.join(n)).unwrap().created().ok();
-        match creado.map(|t| chrono::DateTime::<Local>::from(t).year()) {
-            Some(a) if a == hoy.year() => a.to_string(),
-            _ => "Sin fecha".to_string(),
-        }
-    };
     let p = plan(&c, Modo::TipoFecha, &Opciones::default());
     assert!(p.avisos.is_empty());
+    // Si el sistema no guarda la de creación, o la atrasa como macOS, queda la del último cambio.
     let d = destinos(&p);
     for n in ["del zip.pdf", "del futuro.pdf"] {
-        assert_eq!(d[n], format!("PDF/{}/{n}", anio(n)));
+        assert_eq!(d[n], format!("PDF/{}/{n}", hoy.year()));
     }
 }
 
-/// En Windows se le puede cambiar también la fecha de creación.
+/// Lo que descomprime el Explorador de Windows de un `.zip` sin fechas queda con la de creación
+/// también en 1980, y a veces en 1601. La del último cambio la pone el disco: es la de verdad.
 #[cfg(windows)]
 #[test]
-fn si_no_hay_ninguna_fecha_van_aparte() {
+fn si_la_de_creacion_tampoco_sirve_vale_la_del_ultimo_cambio() {
     use std::os::windows::fs::FileTimesExt;
     let env = Entorno::nuevo();
     let c = env.carpeta();
-    let r = crear(&c.join("viejo.pdf"), "x", None);
-    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(ts(1980, 1, 1) as u64);
-    let f = fs::File::options().write(true).open(&r).unwrap();
-    f.set_times(fs::FileTimes::new().set_modified(t).set_created(t))
-        .unwrap();
-    drop(f);
+    let hoy = Local::now();
+    let mes = format!(
+        "{}/{:02}-{}",
+        hoy.year(),
+        hoy.month(),
+        MESES[hoy.month0() as usize]
+    );
+    for (n, desde_1970) in [("viejo.pdf", ts(1980, 1, 1)), ("nada.pdf", -11_644_473_600)] {
+        let r = crear(&c.join(n), "x", None);
+        let lapso = std::time::Duration::from_secs(desde_1970.unsigned_abs());
+        let t = if desde_1970 < 0 {
+            std::time::UNIX_EPOCH - lapso
+        } else {
+            std::time::UNIX_EPOCH + lapso
+        };
+        let f = fs::File::options().write(true).open(&r).unwrap();
+        f.set_times(fs::FileTimes::new().set_modified(t).set_created(t))
+            .unwrap();
+    }
     let p = plan(&c, Modo::Fecha, &rec());
-    assert_eq!(destinos(&p)["viejo.pdf"], "Sin fecha/viejo.pdf");
+    let d = destinos(&p);
+    assert_eq!(d["viejo.pdf"], format!("{mes}/viejo.pdf"));
+    assert_eq!(d["nada.pdf"], format!("{mes}/nada.pdf"));
     let reg = aplicar(&p, true).unwrap();
     assert!(plan(&c, Modo::Fecha, &rec()).is_empty());
     assert!(deshacer(&reg).unwrap().fallos.is_empty());
-    assert_eq!(archivos(&c), ["viejo.pdf"]);
-    let p = plan(&c, Modo::TipoFecha, &rec());
-    assert_eq!(destinos(&p)["viejo.pdf"], "PDF/Sin fecha/viejo.pdf");
+    assert_eq!(archivos(&c), ["nada.pdf", "viejo.pdf"]);
 }
 
 #[test]
