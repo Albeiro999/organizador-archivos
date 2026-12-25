@@ -90,7 +90,12 @@ mod interno {
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     pub fn abrir(ruta: &Path) -> io::Result<()> {
-        ejecutar(corta(ruta)?.as_os_str())
+        let mut que = corta(ruta)?;
+        if ruta_extendida(ruta).is_dir() {
+            // Sin la barra final, al lado de «Fotos.exe» la carpeta «Fotos» abre el programa.
+            que.push("");
+        }
+        ejecutar(que.as_os_str())
     }
 
     pub fn mostrar_en_carpeta(ruta: &Path) -> io::Result<()> {
@@ -141,7 +146,8 @@ mod interno {
     /// con sus nombres cortos (`DOCUME~1`), si el disco los guarda.
     fn corta(ruta: &Path) -> io::Result<PathBuf> {
         let comun = sin_prefijo(ruta);
-        let entra = |p: &Path| p.as_os_str().encode_wide().count() < MAX_PATH as usize;
+        // Con lugar para el cero y para una barra al final.
+        let entra = |p: &Path| p.as_os_str().encode_wide().count() + 2 <= MAX_PATH as usize;
         if entra(&comun) {
             return Ok(comun);
         }
@@ -280,6 +286,74 @@ mod tests {
         for f in [abrir, mostrar_en_carpeta] {
             let e = f(&t.path().join("no está")).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::NotFound, "{e}");
+        }
+    }
+
+    /// El programa falso es el mismo archivo que se abre: deja una marca al lado.
+    #[cfg(windows)]
+    mod con_programa_falso {
+        use super::*;
+        use crate::archivos::ruta_extendida;
+        use crate::escritorio::win::es_wine;
+        use std::path::PathBuf;
+        use std::time::Instant;
+
+        /// Crea el programa en `carpeta` y devuelve su ruta y la de la marca.
+        fn programa(carpeta: &Path, nombre: &str) -> (PathBuf, PathBuf) {
+            std::fs::create_dir_all(ruta_extendida(carpeta)).unwrap();
+            let ruta = carpeta.join(nombre);
+            std::fs::write(
+                ruta_extendida(&ruta),
+                "@echo off\r\necho si > \"%~dp0marca.txt\"\r\n",
+            )
+            .unwrap();
+            (ruta, carpeta.join("marca.txt"))
+        }
+
+        fn se_abrio(marca: &Path) -> bool {
+            let marca = ruta_extendida(marca);
+            let limite = Instant::now() + Duration::from_secs(20);
+            while !marca.exists() {
+                if Instant::now() > limite {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            true
+        }
+
+        #[test]
+        fn abre_nombres_raros() {
+            let t = tempfile::tempdir().unwrap();
+            for nombre in [
+                "con espacios, y comas.bat",
+                "a & b.bat",
+                "50% (1).bat",
+                "-o.bat",
+            ] {
+                let (ruta, marca) = programa(&t.path().join(nombre).join("c, d & e"), nombre);
+                abrir(&ruta).unwrap();
+                let abierto = se_abrio(&marca);
+                // El `cmd` de Wine se confunde con los `%` del nombre.
+                assert!(abierto || nombre.contains('%') && es_wine(), "{nombre}");
+            }
+            // Con el prefijo que devuelve `canonicalize`.
+            let (ruta, marca) = programa(&t.path().join("otra"), "a.bat");
+            abrir(&ruta.canonicalize().unwrap()).unwrap();
+            assert!(se_abrio(&marca));
+        }
+
+        /// Solo se puede si el disco guarda nombres cortos; si no, tiene que decirlo.
+        #[test]
+        fn las_rutas_larguisimas_abren_o_avisan() {
+            let t = tempfile::tempdir().unwrap();
+            let larga = t.path().join("x".repeat(120)).join("y".repeat(120));
+            let (ruta, marca) = programa(&larga, "a.bat");
+            assert!(ruta.as_os_str().len() > 260);
+            match abrir(&ruta) {
+                Ok(()) => assert!(se_abrio(&marca)),
+                Err(e) => assert_eq!(e.raw_os_error(), Some(206), "{e}"),
+            }
         }
     }
 }

@@ -31,6 +31,8 @@ use crate::escritorio::Identidad;
 const WM_ORDENES: u32 = WM_APP;
 /// Hay que cerrar, aunque el menú esté abierto.
 const WM_SALIR: u32 = WM_APP + 1;
+/// Puede faltar el ícono, o haber cambiado de tamaño.
+const WM_REVISAR: u32 = WM_APP + 2;
 
 /// Cuánto se demora el cierre de la sesión para terminar lo que se esté haciendo. A los cinco
 /// segundos Windows corta por su cuenta.
@@ -276,17 +278,24 @@ unsafe extern "system" fn procedimiento(
             0
         }
         WM_ORDENES => 0,
-        WM_TIMER | WM_DPICHANGED | WM_DISPLAYCHANGE => {
+        WM_TIMER | WM_REVISAR => {
             con_notas(&|n| n.revisar.set(true));
             0
         }
+        WM_DPICHANGED | WM_DISPLAYCHANGE => revisar_despues(ventana),
         m if m != 0 && BARRA_NUEVA.try_with(|b| *b == m).unwrap_or(false) => {
-            con_notas(&|n| n.revisar.set(true));
-            0
+            revisar_despues(ventana)
         }
         // SAFETY: son los mismos parámetros que mandó Windows.
         _ => unsafe { DefWindowProcW(ventana, mensaje, w, l) },
     }
+}
+
+/// Estos avisos llegan sin que [`atender`] se despierte: hay que dejarle un mensaje.
+fn revisar_despues(ventana: HWND) -> LRESULT {
+    // SAFETY: no pasa memoria.
+    unsafe { PostMessageW(ventana, WM_REVISAR, 0, 0) };
+    0
 }
 
 /// Atiende los mensajes hasta que haya que salir. Entre uno y otro, el hilo duerme.
@@ -447,8 +456,12 @@ fn dibujo(identidad: &Identidad, lado: u32) -> Option<Icon> {
     if let Ok(icono) = Icon::from_resource(1, Some((lado, lado))) {
         return Some(icono);
     }
-    // Windows lo pide alineado a 4 bytes.
     let png = identidad.icono_png;
+    // Le importa el comienzo, no el largo que se le dice: con menos leería de más.
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || png.len() < 40 {
+        return None;
+    }
+    // Windows lo pide alineado a 4 bytes.
     let mut datos = vec![0u32; png.len().div_ceil(4)];
     for (i, b) in png.iter().enumerate() {
         datos[i / 4] |= u32::from(*b) << (8 * (i % 4));

@@ -79,6 +79,7 @@ mod interno {
     use super::{io, no_confiable, raro, respuesta, sin_conexion, tarde, Duration, AGENTE};
     use std::ffi::c_void;
     use std::ptr;
+    use std::time::Instant;
     use windows_sys::Win32::Networking::WinHttp::*;
 
     pub fn leer(
@@ -140,6 +141,7 @@ mod interno {
         comprobar(unsafe { WinHttpReceiveResponse(pedido.0, ptr::null_mut()) })?;
         respuesta(pedido.codigo()?)?;
 
+        let limite = Instant::now() + espera;
         let mut datos = Vec::new();
         // Con menos de 8 KB por vez una lectura puede fallar.
         let mut tramo = [0u8; 16 * 1024];
@@ -160,6 +162,10 @@ mod interno {
             datos.extend_from_slice(&tramo[..leidos as usize]);
             if datos.len() > maximo {
                 return Err(raro("la respuesta es demasiado larga"));
+            }
+            // Nadie espera ya: que un servidor que contesta de a poco no retenga este hilo.
+            if Instant::now() > limite {
+                return Err(tarde());
             }
         }
     }

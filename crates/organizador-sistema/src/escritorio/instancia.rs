@@ -395,7 +395,9 @@ mod interno {
                     };
                     match r.wrapping_sub(WAIT_OBJECT_0) {
                         1 => {}
-                        2 => cambios.iter().for_each(Cambios::seguir),
+                        // Si borraron la carpeta quedaría avisando sin parar.
+                        2 if !cambios.as_ref().is_some_and(Cambios::seguir) => esperas.truncate(2),
+                        2 => {}
                         _ => return,
                     }
                 }
@@ -420,9 +422,10 @@ mod interno {
             (h != INVALID_HANDLE_VALUE).then_some(Cambios(h))
         }
 
-        fn seguir(&self) {
+        /// `false` si ya no va a avisar más.
+        fn seguir(&self) -> bool {
             // SAFETY: lo abrió `en` y se cierra recién al soltarlo.
-            unsafe { FindNextChangeNotification(self.0) };
+            unsafe { FindNextChangeNotification(self.0) != 0 }
         }
     }
 
@@ -660,5 +663,26 @@ mod tests {
         let yo = tomar(t.path(), Papel::SegundoPlano).unwrap();
         assert!(interno::hay_mutex(Papel::SegundoPlano));
         drop(yo);
+    }
+
+    /// Si se pierde la carpeta del buzón, el próximo mensaje la vuelve a crear y llega igual.
+    #[test]
+    fn sobrevive_a_que_borren_el_buzon() {
+        // Wine no deja borrar una carpeta que alguien está mirando.
+        #[cfg(windows)]
+        if crate::escritorio::win::es_wine() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let yo = tomar(t.path(), Papel::Ventana).unwrap().unwrap();
+        let (tx, rx) = mpsc::channel();
+        yo.al_llegar(move || tx.send(()).unwrap());
+        std::thread::sleep(Duration::from_millis(100));
+        fs::remove_dir_all(t.path().join("buzon")).unwrap();
+        assert!(yo.recibir().is_empty());
+        std::thread::sleep(Duration::from_millis(100));
+        enviar(t.path(), Papel::Ventana, "hola").unwrap();
+        rx.recv_timeout(ESPERA).expect("tiene que avisar");
+        assert_eq!(yo.recibir(), ["hola"]);
     }
 }

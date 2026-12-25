@@ -593,6 +593,8 @@ pub fn correr(datos: PathBuf) -> i32 {
         }
         siguiente
     });
+    // Se libera al terminar el proceso: recién ahí el instalador puede reemplazar el programa.
+    std::mem::forget(instancia);
     match r {
         Ok(()) => 0,
         Err(e) => {

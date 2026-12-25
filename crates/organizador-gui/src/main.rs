@@ -65,7 +65,12 @@ fn main() -> ExitCode {
                 }
             };
             presentarse(&datos);
-            ventana(datos, pedido, instancia.map(Arc::new))
+            let instancia = instancia.map(Arc::new);
+            let r = ventana(datos, pedido, instancia.clone());
+            // El lugar se libera solo cuando el proceso termina del todo: para el instalador
+            // es la señal de que ya puede reemplazar el programa.
+            std::mem::forget(instancia);
+            r
         }
         Orden::Version => ExitCode::SUCCESS,
     }
