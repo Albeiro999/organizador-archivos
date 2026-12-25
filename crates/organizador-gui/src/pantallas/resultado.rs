@@ -161,21 +161,20 @@ fn bloques(
         }
     };
     if let Some(h) = h {
-        for (tono, texto, boton) in de_las_otras(m, h) {
+        for DeOtras { tono, texto, boton } in de_las_otras(m, h) {
             aire(ui, 10.0);
             let mut aviso = Aviso::nuevo(tono, texto.titulo);
             if !texto.bajada.is_empty() {
                 aviso = aviso.detalle(texto.bajada);
             }
             aviso.mostrar(ui, |ui| {
-                let libre = m.operacion().is_none();
-                if let Some((dice, que)) = boton {
-                    if ui.add_enabled(libre, Boton::nuevo(dice).chico()).clicked() {
-                        luego.hacer(move |m| match que {
-                            DeOtras::Deshacer(ids) => m.pedir_deshacer(ids),
-                            DeOtras::Ver(i) => m.mostrar(Some(i)),
-                        });
-                    }
+                let Some((dice, que)) = boton else { return };
+                let boton = Boton::nuevo(dice).chico();
+                if ui.add_enabled(m.operacion().is_none(), boton).clicked() {
+                    luego.hacer(move |m| match que {
+                        AlTocar::Deshacer(ids) => m.pedir_deshacer(ids),
+                        AlTocar::Ver(i) => m.mostrar(Some(i)),
+                    });
                 }
             });
         }
@@ -276,16 +275,26 @@ fn bloques(
     }
 }
 
-/// Lo que hace el botón de un aviso sobre las otras carpetas.
-enum DeOtras {
+/// Un aviso sobre las otras carpetas que se ordenaron a la vez.
+struct DeOtras {
+    tono: Tono,
+    texto: textos::Titulo,
+    boton: Option<(String, AlTocar)>,
+}
+
+/// Lo que hace su botón.
+enum AlTocar {
     Deshacer(Vec<String>),
     Ver(usize),
 }
 
-/// Lo que pasó en las demás carpetas que se ordenaron a la vez: en cuáles algo salió mal, y cuánto
-/// fue en total.
-fn de_las_otras(m: &Modelo, h: &Hecho) -> Vec<(Tono, textos::Titulo, Option<(String, DeOtras)>)> {
-    let titulo = |titulo, bajada| textos::Titulo { titulo, bajada };
+/// En cuáles algo salió mal, y cuánto fue en total.
+fn de_las_otras(m: &Modelo, h: &Hecho) -> Vec<DeOtras> {
+    let aviso = |tono, titulo, bajada, boton| DeOtras {
+        tono,
+        texto: textos::Titulo { titulo, bajada },
+        boton,
+    };
     let mut avisos = Vec::new();
     for o in &h.otras {
         // Lo que se ve al ir: puede haber cambiado desde entonces.
@@ -294,24 +303,28 @@ fn de_las_otras(m: &Modelo, h: &Hecho) -> Vec<(Tono, textos::Titulo, Option<(Str
             .filter(|(_, p)| p.id == o.pestana)
             .find_map(|(i, p)| Some((i, p.hecho.as_ref()?)));
         let Some((i, suyo)) = suya else { continue };
-        if let Some(texto) = textos::problema_en_otra(suyo, &o.nombre) {
-            let ver = (format!("Ver {}", o.nombre), DeOtras::Ver(i));
-            avisos.push((Tono::Mal, titulo(texto, String::new()), Some(ver)));
+        if let Some(titulo) = textos::problema_en_otra(suyo, &o.nombre) {
+            let ver = (format!("Ver {}", o.nombre), AlTocar::Ver(i));
+            avisos.push(aviso(Tono::Mal, titulo, String::new(), Some(ver)));
         }
     }
     let sin_llegar = textos::sin_llegar(&h.otras).unwrap_or_default();
-    if let Some(texto) = textos::otras_ordenadas(Some(h), &h.otras) {
+    if let Some(titulo) = textos::otras_ordenadas(Some(h), &h.otras) {
         let con_algo = h.otras.iter().filter(|o| !o.ids.is_empty());
-        let boton = match con_algo.count() + usize::from(!h.ids.is_empty()) {
+        let dice = match con_algo.count() + usize::from(!h.ids.is_empty()) {
             1 => "Deshacer".to_string(),
             n => format!("Deshacer las {} carpetas", miles(n)),
         };
         let ids = h.otras.iter().flat_map(|o| &o.ids).chain(&h.ids);
-        let deshacer = DeOtras::Deshacer(ids.cloned().collect());
-        let texto = titulo(texto, sin_llegar);
-        avisos.push((Tono::Bien, texto, Some((boton, deshacer))));
+        let deshacer = AlTocar::Deshacer(ids.cloned().collect());
+        avisos.push(aviso(
+            Tono::Bien,
+            titulo,
+            sin_llegar,
+            Some((dice, deshacer)),
+        ));
     } else if !sin_llegar.is_empty() {
-        avisos.push((Tono::Nota, titulo(sin_llegar, String::new()), None));
+        avisos.push(aviso(Tono::Nota, sin_llegar, String::new(), None));
     }
     avisos
 }
