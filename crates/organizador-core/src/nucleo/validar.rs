@@ -266,6 +266,8 @@ pub fn validar_carpeta(carpeta: &Path) -> Resultado<PathBuf> {
     let no_es_carpeta = || Error::CarpetaInvalida(format!("'{texto}' no es una carpeta."));
     let resuelta = match fs::canonicalize(&ruta) {
         Ok(p) => sin_prefijo_verbatim(p),
+        // Hay discos virtuales que no saben decir su ruta real.
+        Err(_) if ruta.is_dir() => std::path::absolute(&ruta)?,
         Err(_) => return Err(no_es_carpeta()),
     };
     if !resuelta.is_dir() {

@@ -122,9 +122,10 @@ fn movido(m: &Movimiento, destino: &Path) -> Movido {
     Movido {
         origen: a_texto(&m.origen),
         destino: a_texto(destino),
-        tamano: Some(m.huella.tamano),
-        mtime_ms: Some(m.huella.mtime_ms),
+        tamano: (!m.es_carpeta).then_some(m.huella.tamano),
+        mtime_ms: (!m.es_carpeta).then_some(m.huella.mtime_ms),
         categoria: Some(m.categoria.clone()),
+        carpeta: m.es_carpeta,
     }
 }
 
@@ -248,10 +249,15 @@ impl<'a> Obra<'a, '_, '_> {
     fn mover_uno(&mut self, i: usize) -> io::Result<Movido> {
         let m = &self.plan.movimientos[i];
         let meta = fs::symlink_metadata(&m.origen)?;
-        if !meta.is_file() {
+        let sigue = if m.es_carpeta {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        };
+        if !sigue {
             return Err(Problema(ClaseFallo::NoEsta).into());
         }
-        if !Huella::de(&meta).coincide(&m.huella) {
+        if !m.es_carpeta && !Huella::de(&meta).coincide(&m.huella) {
             return Err(Problema(ClaseFallo::Cambio).into());
         }
         let padre = m.destino.parent().unwrap_or(Path::new(""));
@@ -276,6 +282,9 @@ impl<'a> Obra<'a, '_, '_> {
                 if let Some(d) = &mut self.diario {
                     d.desvio(i, &a_texto(&destino))?;
                 }
+            } else if m.es_carpeta && cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied {
+                // Windows no deja mover una carpeta si algo de adentro está abierto.
+                return Err(Problema(ClaseFallo::Abierto).into());
             } else if e.kind() == io::ErrorKind::NotFound && !padre.is_dir() {
                 // Borraron la carpeta de destino mientras se ordenaba.
                 self.listas.remove(padre);
@@ -331,7 +340,7 @@ impl<'a> Obra<'a, '_, '_> {
     fn carpetas_de_origen(&self) -> Vec<String> {
         let raiz = &self.plan.raiz;
         let mut candidatas: BTreeSet<String> = BTreeSet::new();
-        for m in &self.registro.movimientos {
+        for m in self.registro.movimientos.iter().filter(|m| !m.carpeta) {
             let mut padre = Path::new(&m.origen).parent();
             while let Some(p) = padre {
                 if p == raiz || !p.starts_with(raiz) || !candidatas.insert(a_texto(p)) {
@@ -382,7 +391,7 @@ pub(super) fn crear_dirs(directorio: &Path, creadas: &mut Vec<String>) -> io::Re
 /// Intenta `rmdir` (solo funciona si está vacía), de la más profunda a la más alta.
 ///
 /// Devuelve las que se eliminaron. Nunca borra archivos.
-pub(super) fn quitar_vacias<S: AsRef<str>>(rutas: &[S]) -> Vec<String> {
+pub(crate) fn quitar_vacias<S: AsRef<str>>(rutas: &[S]) -> Vec<String> {
     let unicas: BTreeSet<&str> = rutas.iter().map(AsRef::as_ref).collect();
     let mut orden: Vec<&str> = unicas.into_iter().collect();
     orden.sort_by_key(|r| std::cmp::Reverse(Path::new(r).components().count()));

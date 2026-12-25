@@ -11,7 +11,7 @@ name = "organizador"
 path = "src/main.rs"
 
 [dependencies]
-dirs = "7.0.0"
+chrono.workspace = true
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 organizador-core = { path = "../organizador-core" }
 organizador-sistema = { path = "../organizador-sistema", features = ["escritorio"] }

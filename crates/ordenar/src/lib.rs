@@ -15,7 +15,7 @@ use organizador_core::controlador;
 use organizador_core::historial::{self, Estado, Registro, TipoOperacion};
 use organizador_core::nucleo::{self, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento};
 use organizador_core::protegidos::Motivo;
-use organizador_core::textos::{enumerar, plural};
+use organizador_core::textos::{archivos_y_carpetas, enumerar, plural, segun};
 use organizador_core::Error;
 
 /// Entrada y salidas del programa.
@@ -73,6 +73,12 @@ fn parser_ordenar() -> Parser {
                 validas: &[],
             },
             Opcion {
+                nombres: &["--juntar-carpetas"],
+                accion: Accion::Bandera,
+                dest: "juntar_carpetas",
+                validas: &[],
+            },
+            Opcion {
                 nombres: &["--incluir-ocultos"],
                 accion: Accion::Bandera,
                 dest: "incluir_ocultos",
@@ -82,6 +88,12 @@ fn parser_ordenar() -> Parser {
                 nombres: &["--excluir"],
                 accion: Accion::Anexar,
                 dest: "excluir",
+                validas: &[],
+            },
+            Opcion {
+                nombres: &["--igual"],
+                accion: Accion::Bandera,
+                dest: "igual",
                 validas: &[],
             },
             Opcion {
@@ -165,6 +177,7 @@ fn mostrar_vista_previa(es: &mut Es, plan: &Plan) {
     }
     let mut grupos: Vec<(String, Vec<&nucleo::Movimiento>)> = categorias::nombres_de_categorias()
         .into_iter()
+        .chain([categorias::CARPETAS])
         .map(|c| (c.to_string(), Vec::new()))
         .collect();
     for m in plan {
@@ -177,12 +190,7 @@ fn mostrar_vista_previa(es: &mut Es, plan: &Plan) {
         if movs.is_empty() {
             continue;
         }
-        let _ = writeln!(
-            es.stdout,
-            "  {} ({})",
-            cat,
-            plural(movs.len(), "archivo", "archivos")
-        );
+        let _ = writeln!(es.stdout, "  {} ({})", cat, contar(movs.iter().copied()));
         for m in movs {
             let _ = writeln!(
                 es.stdout,
@@ -193,12 +201,50 @@ fn mostrar_vista_previa(es: &mut Es, plan: &Plan) {
         }
     }
     if !plan.is_empty() {
+        let _ = writeln!(es.stdout, "  Total: {} para mover.", contar(plan.iter()));
+    }
+    if !plan.se_vacian.is_empty() {
+        let nombres: Vec<String> = plan
+            .se_vacian
+            .iter()
+            .map(|c| relativo(c, &plan.raiz))
+            .collect();
         let _ = writeln!(
             es.stdout,
-            "  Total: {} para mover.",
-            plural(plan.len(), "archivo", "archivos")
+            "  {}: {}.",
+            segun(
+                nombres.len(),
+                "Queda vacía y se quita",
+                "Quedan vacías y se quitan"
+            ),
+            enumerar(&nombres)
         );
     }
+    if let Some(m) = plan.parece {
+        let _ = writeln!(es.stdout, "  Atención: {}", advertencia(m));
+    }
+}
+
+/// `12 archivos y 3 carpetas`.
+fn contar<'a>(movimientos: impl Iterator<Item = &'a nucleo::Movimiento>) -> String {
+    let (mut archivos, mut carpetas) = (0, 0);
+    for m in movimientos {
+        *(if m.es_carpeta {
+            &mut carpetas
+        } else {
+            &mut archivos
+        }) += 1;
+    }
+    archivos_y_carpetas(archivos, carpetas)
+}
+
+fn advertencia(m: Motivo) -> String {
+    let que = if m == Motivo::Proyecto {
+        "un proyecto"
+    } else {
+        "un programa"
+    };
+    format!("esta carpeta parece {que}. Si se separan sus archivos, puede dejar de funcionar.")
 }
 
 fn mostrar_avisos(es: &mut Es, plan: &Plan) {
@@ -220,27 +266,21 @@ fn mostrar_avisos(es: &mut Es, plan: &Plan) {
 
 fn mostrar_registro(es: &mut Es, registro: &Registro, raiz: &Path) {
     let _ = writeln!(es.stdout, "Carpeta: {}", raiz.display());
+    let movidos = registro.movimientos.len();
+    let carpetas = registro.movimientos.iter().filter(|m| m.carpeta).count();
     let _ = writeln!(
         es.stdout,
-        "  Se movieron {}.",
-        plural(registro.movimientos.len(), "archivo", "archivos")
+        "  {} {}.",
+        segun(movidos, "Se movió", "Se movieron"),
+        archivos_y_carpetas(movidos - carpetas, carpetas)
     );
-    if !registro.carpetas_borradas.is_empty() {
-        let _ = writeln!(
-            es.stdout,
-            "  Se borraron {}.",
-            plural(
-                registro.carpetas_borradas.len(),
-                "carpeta vacía",
-                "carpetas vacías"
-            )
-        );
-    }
+    mostrar_quitadas(es, registro.carpetas_borradas.len());
     if !registro.fallos.is_empty() {
         let _ = writeln!(
             es.stdout,
-            "  No se pudieron mover {}:",
-            plural(registro.fallos.len(), "archivo", "archivos")
+            "  No se {} mover {}:",
+            segun(registro.fallos.len(), "pudo", "pudieron"),
+            registro.fallos.len()
         );
         for f in &registro.fallos {
             let _ = writeln!(es.stdout, "    {}: {}", f.origen, f.error);
@@ -250,6 +290,17 @@ fn mostrar_registro(es: &mut Es, registro: &Registro, raiz: &Path) {
         let _ = writeln!(
             es.stdout,
             "  ID de la operación: {id}  (para revertir: ordenar deshacer {id})"
+        );
+    }
+}
+
+fn mostrar_quitadas(es: &mut Es, n: usize) {
+    if n > 0 {
+        let _ = writeln!(
+            es.stdout,
+            "  {} {}.",
+            segun(n, "Se quitó", "Se quitaron"),
+            plural(n, "carpeta vacía", "carpetas vacías")
         );
     }
 }
@@ -278,6 +329,7 @@ fn cmd_ordenar(args: &[String], es: &mut Es) -> i32 {
     let aplicar = p.banderas.contains("aplicar");
     let opciones = Opciones {
         recursivo: p.banderas.contains("recursivo"),
+        juntar_carpetas: p.banderas.contains("juntar_carpetas"),
         incluir_ocultos: p.banderas.contains("incluir_ocultos"),
         excluir: p.valores.get("excluir").cloned().unwrap_or_default(),
         ..Opciones::default()
@@ -300,6 +352,21 @@ fn cmd_ordenar(args: &[String], es: &mut Es) -> i32 {
             continue;
         }
         vistas.push(clave);
+        if let Some(m) = plan
+            .parece
+            .filter(|_| aplicar && !plan.is_empty() && !p.banderas.contains("igual"))
+        {
+            err(
+                es,
+                &format!(
+                    "Error: no se ordenó '{}': {} Si es lo que querés, agregá --igual.",
+                    plan.raiz.display(),
+                    advertencia(m)
+                ),
+            );
+            codigo = 1;
+            continue;
+        }
         if aplicar {
             let registro = match nucleo::aplicar(&plan, true) {
                 Ok(r) => r,
@@ -350,6 +417,7 @@ fn cmd_deshacer(args: &[String], es: &mut Es) -> i32 {
         }
         Err(e) => return error_inesperado(es, &e),
     };
+    let carpetas = registro.movimientos.iter().any(|m| m.carpeta);
     let id = registro.id.unwrap_or_default();
     if registro.deshecha {
         err(es, &format!("Error: la operación {id} ya fue deshecha."));
@@ -369,29 +437,30 @@ fn cmd_deshacer(args: &[String], es: &mut Es) -> i32 {
     if let Some((_, e)) = r.errores.first() {
         return error_inesperado(es, e);
     }
+    let volvieron = r.restaurados + r.ya_estaban;
     let _ = writeln!(
         es.stdout,
-        "Operación {id}: se restauraron {}.",
-        plural(r.restaurados + r.ya_estaban, "archivo", "archivos")
+        "Operación {id}: {} {}.",
+        segun(volvieron, "volvió", "volvieron"),
+        if carpetas {
+            plural(volvieron, "elemento", "elementos")
+        } else {
+            plural(volvieron, "archivo", "archivos")
+        }
     );
     if !r.carpetas_recreadas.is_empty() {
         let _ = writeln!(
             es.stdout,
-            "  Se recrearon {}.",
+            "  {} {}.",
+            segun(
+                r.carpetas_recreadas.len(),
+                "Se volvió a crear",
+                "Se volvieron a crear"
+            ),
             plural(r.carpetas_recreadas.len(), "carpeta", "carpetas")
         );
     }
-    if !r.carpetas_borradas.is_empty() {
-        let _ = writeln!(
-            es.stdout,
-            "  Se borraron {}.",
-            plural(
-                r.carpetas_borradas.len(),
-                "carpeta vacía",
-                "carpetas vacías"
-            )
-        );
-    }
+    mostrar_quitadas(es, r.carpetas_borradas.len());
     for s in &r.saltados {
         let _ = writeln!(
             es.stdout,
@@ -406,7 +475,7 @@ fn cmd_deshacer(args: &[String], es: &mut Es) -> i32 {
         let _ = writeln!(
             es.stdout,
             "  Queda por devolver: {}. Podés repetir el mismo comando para reintentar.",
-            plural(r.pendientes, "archivo", "archivos")
+            archivos_y_carpetas(r.pendientes, 0)
         );
     }
     if let Some(e) = &r.error_historial {
@@ -465,7 +534,7 @@ fn cmd_historial(args: &[String], es: &mut Es) -> i32 {
             f.id,
             f.fecha,
             estado,
-            plural(f.total, "archivo", "archivos"),
+            archivos_y_carpetas(f.total - f.carpetas, f.carpetas),
             f.raiz,
             match f.tipo {
                 TipoOperacion::Orden => "",
@@ -573,12 +642,18 @@ fn modo_interactivo(es: &mut Es) -> i32 {
                     Err(e) => return error_inesperado(es, &e),
                 };
             if !plan.is_empty() {
-                let Some(resp) = input(es, "\n¿Mover estos archivos? (s/n): ") else {
+                let pregunta = if plan.parece.is_some() {
+                    "\n¿Ordenarla igual? (s/n): "
+                } else {
+                    "\n¿Mover estos archivos? (s/n): "
+                };
+                let Some(resp) = input(es, pregunta) else {
                     let _ = writeln!(es.stdout);
                     break;
                 };
                 if matches!(resp.trim().to_lowercase().as_str(), "s" | "si" | "sí") {
-                    codigo = main_con(&[carpeta.clone(), "--aplicar".to_string()], false, es);
+                    let args = [carpeta.clone(), "--aplicar".into(), "--igual".into()];
+                    codigo = main_con(&args, false, es);
                     let _ = writeln!(
                         es.stdout,
                         "Si te arrepentís, escribí 'deshacer' como carpeta."

@@ -1,0 +1,564 @@
+//! Lo que el programa recuerda de una vez a la otra (`ajustes.json`).
+//!
+//! Nunca da error al leer: lo que falta o no se entiende toma su valor de fábrica, campo por
+//! campo, y un archivo dañado se guarda aparte en vez de pisarlo.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use organizador_core::disco::escribir_seguro;
+use organizador_core::nucleo::{norm, Modo, Opciones};
+use organizador_core::reglas::{Accion, Regla};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Colores de la ventana.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Colores {
+    /// Los que use el sistema.
+    #[default]
+    Sistema,
+    /// Siempre claros.
+    Claro,
+    /// Siempre oscuros.
+    Oscuro,
+}
+
+/// Tamaño de letra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Letra {
+    /// El de fábrica.
+    #[default]
+    Normal,
+    /// 15 % más grande.
+    Grande,
+    /// 30 % más grande.
+    MasGrande,
+}
+
+impl Letra {
+    /// Por cuánto se multiplica todo.
+    pub fn escala(self) -> f32 {
+        match self {
+            Letra::Normal => 1.0,
+            Letra::Grande => 1.15,
+            Letra::MasGrande => 1.3,
+        }
+    }
+}
+
+/// Cómo se ordena una carpeta. Se recuerda aunque la persona la cierre, y es lo que usa el
+/// modo automático.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferencias {
+    /// Carpeta.
+    pub ruta: PathBuf,
+    /// Criterio.
+    pub modo: Modo,
+    /// Ordenar también lo que hay en sus subcarpetas.
+    pub recursivo: bool,
+    /// Con `recursivo`, cuáles (`None`: todas las que se pueda).
+    pub subcarpetas: Option<BTreeSet<String>>,
+    /// Llevar también las carpetas sueltas, enteras, a «Carpetas».
+    pub juntar_carpetas: bool,
+    /// Nombres o patrones (`*.iso`) que no se mueven.
+    pub no_mover: Vec<String>,
+    /// Mover también accesos directos.
+    pub accesos_directos: bool,
+    /// Mover también temporales y piezas de programas.
+    pub internos: bool,
+    /// Mover también archivos ocultos.
+    pub ocultos: bool,
+}
+
+impl Default for Preferencias {
+    fn default() -> Self {
+        Preferencias {
+            ruta: PathBuf::new(),
+            modo: Modo::Tipo,
+            recursivo: false,
+            subcarpetas: None,
+            juntar_carpetas: false,
+            no_mover: Vec::new(),
+            accesos_directos: false,
+            internos: false,
+            ocultos: false,
+        }
+    }
+}
+
+impl Preferencias {
+    /// Las de fábrica para `ruta`.
+    pub fn nuevas(ruta: PathBuf) -> Self {
+        Preferencias {
+            ruta,
+            ..Default::default()
+        }
+    }
+
+    fn de_fabrica(&self) -> bool {
+        *self == Preferencias::nuevas(self.ruta.clone())
+    }
+}
+
+/// Tamaño de la ventana al cerrarla.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ventana {
+    /// Ancho sin maximizar.
+    pub ancho: f32,
+    /// Alto sin maximizar.
+    pub alto: f32,
+    /// Si estaba maximizada.
+    #[serde(default)]
+    pub maximizada: bool,
+}
+
+/// Todo lo que se recuerda.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ajustes {
+    /// Colores.
+    pub colores: Colores,
+    /// Tamaño de letra.
+    pub letra: Letra,
+    /// Menos carpetas y más generales.
+    pub simples: bool,
+    /// Reglas de la persona.
+    pub reglas: Vec<Regla>,
+    /// Nombres de carpeta que usó alguna vez en una regla o a mano.
+    pub carpetas_propias: Vec<String>,
+    /// Carpetas abiertas, en orden.
+    pub abiertas: Vec<PathBuf>,
+    /// La que se estaba mirando.
+    pub actual: Option<PathBuf>,
+    /// Cómo se ordena cada una.
+    pub preferencias: Vec<Preferencias>,
+    /// Ventana.
+    pub ventana: Option<Ventana>,
+    /// Avisar si hay una versión nueva.
+    pub avisar_versiones: bool,
+    /// Última vez que se preguntó, en segundos desde 1970.
+    pub ultima_consulta: Option<i64>,
+    /// La última versión que se encontró, si es más nueva que esta.
+    pub version_nueva: Option<String>,
+    /// Lo que escribió una versión más nueva y esta no conoce: se conserva.
+    otros: Map<String, Value>,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Ajustes {
+            colores: Colores::Sistema,
+            letra: Letra::Normal,
+            simples: false,
+            reglas: Vec::new(),
+            carpetas_propias: Vec::new(),
+            abiertas: Vec::new(),
+            actual: None,
+            preferencias: Vec::new(),
+            ventana: None,
+            avisar_versiones: true,
+            ultima_consulta: None,
+            version_nueva: None,
+            otros: Map::new(),
+        }
+    }
+}
+
+/// Lo que se leyó, con lo que haya que contarle a la persona.
+#[derive(Debug, Default)]
+pub struct Lectura {
+    /// Los ajustes.
+    pub ajustes: Ajustes,
+    /// El archivo estaba dañado: quedó guardado con este nombre.
+    pub danado: Option<PathBuf>,
+    /// No había ajustes: es la primera vez que se abre esta versión.
+    pub primera_vez: bool,
+}
+
+impl Ajustes {
+    /// Dónde se guardan, dentro de la carpeta de datos.
+    pub fn ruta(datos: &Path) -> PathBuf {
+        datos.join("ajustes.json")
+    }
+
+    /// Lee los ajustes. La primera vez toma lo que se pueda de la 1.0.
+    pub fn leer(datos: &Path) -> Lectura {
+        let ruta = Self::ruta(datos);
+        let bytes = match fs::read(&ruta) {
+            Ok(b) => b,
+            Err(e) => {
+                return Lectura {
+                    ajustes: de_la_primera_version(datos).unwrap_or_default(),
+                    danado: None,
+                    primera_vez: e.kind() == io::ErrorKind::NotFound,
+                }
+            }
+        };
+        match serde_json::from_slice(&bytes) {
+            Ok(Value::Object(campos)) => Lectura {
+                ajustes: Self::de_campos(campos),
+                ..Default::default()
+            },
+            _ => {
+                let aparte = datos.join("ajustes.danado.json");
+                let guardado = fs::rename(&ruta, &aparte).is_ok();
+                Lectura {
+                    danado: Some(if guardado { aparte } else { ruta }),
+                    ..Default::default()
+                }
+            }
+        }
+    }
+
+    fn de_campos(mut c: Map<String, Value>) -> Ajustes {
+        let fabrica = Ajustes::default();
+        let c = &mut c;
+        Ajustes {
+            colores: campo(c, "colores"),
+            letra: campo(c, "letra"),
+            simples: campo(c, "simples"),
+            reglas: lista(c, "reglas")
+                .into_iter()
+                .filter(|r: &Regla| r.problema().is_none())
+                .collect(),
+            carpetas_propias: lista(c, "carpetas_propias"),
+            abiertas: lista(c, "abiertas"),
+            actual: campo(c, "actual"),
+            preferencias: lista(c, "preferencias"),
+            ventana: campo::<Option<Ventana>>(c, "ventana")
+                .filter(|v| v.ancho.is_finite() && v.alto.is_finite()),
+            avisar_versiones: c
+                .remove("avisar_versiones")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(fabrica.avisar_versiones),
+            ultima_consulta: campo(c, "ultima_consulta"),
+            version_nueva: campo(c, "version_nueva"),
+            otros: std::mem::take(c),
+        }
+    }
+
+    /// El contenido de `ajustes.json`.
+    pub fn a_json(&self) -> Vec<u8> {
+        let mut c = self.otros.clone();
+        let mut poner = |clave: &str, v: Value| {
+            c.insert(clave.to_string(), v);
+        };
+        poner("colores", valor(&self.colores));
+        poner("letra", valor(&self.letra));
+        poner("simples", valor(&self.simples));
+        poner("reglas", valor(&self.reglas));
+        poner("carpetas_propias", valor(&self.carpetas_propias));
+        poner("abiertas", valor(&self.abiertas));
+        poner("actual", valor(&self.actual));
+        poner("preferencias", valor(&self.preferencias));
+        poner("ventana", valor(&self.ventana));
+        poner("avisar_versiones", valor(&self.avisar_versiones));
+        poner("ultima_consulta", valor(&self.ultima_consulta));
+        poner("version_nueva", valor(&self.version_nueva));
+        serde_json::to_vec_pretty(&Value::Object(c)).unwrap_or_default()
+    }
+
+    /// Guarda los ajustes.
+    pub fn guardar(&self, datos: &Path) -> io::Result<()> {
+        escribir_seguro(&Self::ruta(datos), &self.a_json())
+    }
+
+    /// Cómo se ordena `ruta`.
+    pub fn preferencias_de(&self, ruta: &Path) -> Preferencias {
+        let clave = norm(ruta);
+        self.preferencias
+            .iter()
+            .find(|p| norm(&p.ruta) == clave)
+            .cloned()
+            .unwrap_or_else(|| Preferencias::nuevas(ruta.to_path_buf()))
+    }
+
+    /// Recuerda cómo se ordena una carpeta.
+    pub fn poner_preferencias(&mut self, p: Preferencias) {
+        let clave = norm(&p.ruta);
+        self.preferencias.retain(|x| norm(&x.ruta) != clave);
+        if !p.de_fabrica() {
+            self.preferencias.push(p);
+        }
+    }
+
+    /// Todo lo que el motor necesita para ordenar una carpeta con estas preferencias.
+    pub fn opciones(&self, p: &Preferencias) -> Opciones {
+        Opciones {
+            recursivo: p.recursivo,
+            subcarpetas: p.subcarpetas.clone(),
+            juntar_carpetas: p.juntar_carpetas,
+            incluir_ocultos: p.ocultos,
+            excluir: p.no_mover.clone(),
+            accesos_directos: p.accesos_directos,
+            internos: p.internos,
+            simples: self.simples,
+            reglas: self.reglas.clone(),
+            carpetas_propias: self.carpetas_propias.clone(),
+            ..Opciones::default()
+        }
+    }
+
+    /// Agrega una regla. Si ya había una para los mismos archivos, la reemplaza.
+    pub fn agregar_regla(&mut self, regla: Regla) {
+        if let Accion::Carpeta(c) = &regla.accion {
+            self.recordar_carpeta(c);
+        }
+        self.reglas.retain(|r| !r.mismos_archivos(&regla));
+        self.reglas.push(regla);
+    }
+
+    /// Recuerda una carpeta que eligió la persona: lo que se guarde ahí ya está ordenado,
+    /// aunque después la regla se borre.
+    pub fn recordar_carpeta(&mut self, carpeta: &str) {
+        let primera = carpeta
+            .split(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let conocida = organizador_core::categorias::por_nombre(&primera).is_some()
+            || self
+                .carpetas_propias
+                .iter()
+                .any(|c| c.to_lowercase() == primera.to_lowercase());
+        if !primera.is_empty() && !conocida {
+            self.carpetas_propias.push(primera);
+        }
+    }
+}
+
+fn valor<T: Serialize>(v: &T) -> Value {
+    serde_json::to_value(v).unwrap_or(Value::Null)
+}
+
+/// Saca `clave` y la interpreta; si falta o no se entiende, el valor de fábrica.
+fn campo<T: DeserializeOwned + Default>(c: &mut Map<String, Value>, clave: &str) -> T {
+    c.remove(clave)
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+/// Saca una lista y se queda con los elementos que se entienden.
+fn lista<T: DeserializeOwned>(c: &mut Map<String, Value>, clave: &str) -> Vec<T> {
+    match c.remove(clave) {
+        Some(Value::Array(v)) => v
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Lo que sirve de `config.json`, el archivo de la 1.0 (que se deja como está).
+fn de_la_primera_version(datos: &Path) -> Option<Ajustes> {
+    let bytes = fs::read(datos.join("config.json")).ok()?;
+    let Ok(Value::Object(mut c)) = serde_json::from_slice(&bytes) else {
+        return None;
+    };
+    let carpetas: Vec<PathBuf> = lista(&mut c, "carpetas");
+    let modo = campo::<String>(&mut c, "modo").parse().unwrap_or_default();
+    let recursivo = campo(&mut c, "recursivo");
+    let ocultos = campo(&mut c, "incluir_ocultos");
+    let no_mover = patrones_viejos(&campo::<String>(&mut c, "excluir"));
+    let mut a = Ajustes {
+        colores: match campo::<String>(&mut c, "tema").as_str() {
+            "claro" => Colores::Claro,
+            "oscuro" => Colores::Oscuro,
+            _ => Colores::Sistema,
+        },
+        actual: carpetas.first().cloned(),
+        abiertas: carpetas.clone(),
+        ..Default::default()
+    };
+    // La 1.0 tenía las mismas opciones para todas las carpetas.
+    for ruta in carpetas {
+        a.poner_preferencias(Preferencias {
+            ruta,
+            modo,
+            recursivo,
+            no_mover: no_mover.clone(),
+            ocultos,
+            ..Default::default()
+        });
+    }
+    Some(a)
+}
+
+/// Separa lo que la persona escribe en «No mover»: por comas, punto y coma o renglones. Los
+/// espacios son parte del nombre.
+pub fn separar_nombres(texto: &str) -> Vec<String> {
+    texto
+        .split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// La 1.0 también separaba por espacios: `*.tmp *.log` eran dos patrones.
+fn patrones_viejos(texto: &str) -> Vec<String> {
+    separar_nombres(texto)
+        .into_iter()
+        .flat_map(|p| {
+            let palabras: Vec<&str> = p.split_whitespace().collect();
+            if palabras.len() > 1 && palabras.iter().all(|x| x.starts_with("*.")) {
+                palabras.into_iter().map(str::to_string).collect()
+            } else {
+                vec![p]
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn regla(ext: &str, carpeta: &str) -> Regla {
+        Regla {
+            extension: Some(ext.into()),
+            contiene: None,
+            accion: Accion::Carpeta(carpeta.into()),
+        }
+    }
+
+    #[test]
+    fn ida_y_vuelta() {
+        let t = tempfile::tempdir().unwrap();
+        let l = Ajustes::leer(t.path());
+        assert!(l.primera_vez && l.ajustes == Ajustes::default());
+        let mut a = Ajustes {
+            colores: Colores::Oscuro,
+            letra: Letra::MasGrande,
+            simples: true,
+            abiertas: vec!["/a".into(), "/b".into()],
+            actual: Some("/b".into()),
+            ventana: Some(Ventana {
+                ancho: 900.0,
+                alto: 600.0,
+                maximizada: true,
+            }),
+            avisar_versiones: false,
+            ultima_consulta: Some(7),
+            version_nueva: Some("2.1.0".into()),
+            ..Default::default()
+        };
+        a.agregar_regla(regla(".xml", "Facturas"));
+        a.poner_preferencias(Preferencias {
+            ruta: "/a".into(),
+            modo: Modo::Fecha,
+            no_mover: vec!["*.iso".into()],
+            subcarpetas: Some(["Trabajo".to_string()].into()),
+            ..Default::default()
+        });
+        a.guardar(t.path()).unwrap();
+        let l = Ajustes::leer(t.path());
+        assert!(!l.primera_vez && l.danado.is_none());
+        assert_eq!(l.ajustes, a);
+    }
+
+    #[test]
+    fn lo_que_no_se_entiende_no_arrastra_al_resto() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(
+            Ajustes::ruta(t.path()),
+            r#"{"colores":"violeta","letra":"grande","simples":"sí","abiertas":["/a",3,"/b"],
+               "reglas":[{"extension":".xml","accion":{"carpeta":"Facturas"}},{"accion":"volar"},
+                         {"extension":".a","accion":{"carpeta":"../afuera"}}],
+               "ventana":{"ancho":"x"},"algo_del_futuro":{"x":[1,2]}}"#,
+        )
+        .unwrap();
+        let a = Ajustes::leer(t.path()).ajustes;
+        assert_eq!(a.colores, Colores::Sistema);
+        assert_eq!(a.letra, Letra::Grande);
+        assert!(!a.simples && a.avisar_versiones && a.ventana.is_none());
+        assert_eq!(a.abiertas, [PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(a.reglas, [regla(".xml", "Facturas")]);
+        // Lo que escribió una versión más nueva sigue ahí al guardar.
+        a.guardar(t.path()).unwrap();
+        let v: Value = serde_json::from_slice(&fs::read(Ajustes::ruta(t.path())).unwrap()).unwrap();
+        assert_eq!(v["algo_del_futuro"]["x"][1], 2);
+    }
+
+    #[test]
+    fn un_archivo_danado_se_guarda_aparte() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(Ajustes::ruta(t.path()), "{\"colores\": \"osc").unwrap();
+        let l = Ajustes::leer(t.path());
+        let aparte = l.danado.expect("avisa");
+        assert_eq!(l.ajustes, Ajustes::default());
+        assert_eq!(fs::read_to_string(aparte).unwrap(), "{\"colores\": \"osc");
+        assert!(!Ajustes::ruta(t.path()).exists());
+    }
+
+    #[test]
+    fn toma_lo_de_la_primera_version() {
+        let t = tempfile::tempdir().unwrap();
+        let viejo = r#"{"carpetas":["/d","/e"],"modo":"tipo-fecha","recursivo":true,
+            "incluir_ocultos":false,"excluir":"*.tmp *.log, mi nota.txt","tema":"oscuro"}"#;
+        fs::write(t.path().join("config.json"), viejo).unwrap();
+        let l = Ajustes::leer(t.path());
+        assert!(l.primera_vez);
+        let a = l.ajustes;
+        assert_eq!(a.colores, Colores::Oscuro);
+        assert_eq!(a.actual, Some("/d".into()));
+        let p = a.preferencias_de(Path::new("/e"));
+        assert_eq!((p.modo, p.recursivo), (Modo::TipoFecha, true));
+        assert_eq!(p.no_mover, ["*.tmp", "*.log", "mi nota.txt"]);
+        assert_eq!(
+            fs::read_to_string(t.path().join("config.json")).unwrap(),
+            viejo
+        );
+        // Con ajustes propios, el archivo viejo ya no cuenta.
+        Ajustes::default().guardar(t.path()).unwrap();
+        assert_eq!(Ajustes::leer(t.path()).ajustes, Ajustes::default());
+    }
+
+    #[test]
+    fn reglas_y_carpetas_propias() {
+        let mut a = Ajustes::default();
+        a.agregar_regla(regla(".xml", "Facturas/2026"));
+        a.agregar_regla(regla(".XML", "Trabajo"));
+        a.agregar_regla(regla(".csv", "Documentos"));
+        assert_eq!(
+            a.reglas,
+            [regla(".XML", "Trabajo"), regla(".csv", "Documentos")]
+        );
+        // «Facturas» se sigue recordando: lo que quedó ahí no se vuelve a repartir.
+        assert_eq!(a.carpetas_propias, ["Facturas", "Trabajo"]);
+        a.recordar_carpeta("facturas");
+        assert_eq!(a.carpetas_propias.len(), 2);
+    }
+
+    #[test]
+    fn preferencias_por_carpeta() {
+        let mut a = Ajustes::default();
+        let p = Preferencias {
+            ruta: "/d".into(),
+            recursivo: true,
+            ..Default::default()
+        };
+        a.poner_preferencias(p.clone());
+        assert_eq!(a.preferencias_de(Path::new("/d")), p);
+        assert!(!a.preferencias_de(Path::new("/otra")).recursivo);
+        // Volver a lo de fábrica no deja basura guardada.
+        a.poner_preferencias(Preferencias::nuevas("/d".into()));
+        assert!(a.preferencias.is_empty());
+    }
+
+    #[test]
+    fn nombres_que_no_se_mueven() {
+        assert!(separar_nombres(" , ;\n").is_empty());
+        assert_eq!(
+            separar_nombres("*.iso, mi nota.txt;\nfoto [1].jpg "),
+            ["*.iso", "mi nota.txt", "foto [1].jpg"]
+        );
+    }
+}

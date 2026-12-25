@@ -28,17 +28,18 @@ pub fn raiz_disponible(raiz: &Path) -> bool {
     fs::metadata(raiz).is_ok_and(|m| m.is_dir())
 }
 
-/// Si un archivo está, no está, o no se puede saber.
+/// Si lo que se movió está, no está, o no se puede saber.
 enum Presencia {
-    Archivo(Huella),
+    Esta(Huella),
     OtraCosa,
     NoEsta,
     NoSeSabe(io::Error),
 }
 
-fn presencia(p: &Path, raiz: Option<&Path>) -> Presencia {
+fn presencia(p: &str, es_carpeta: bool, raiz: Option<&Path>) -> Presencia {
     match fs::symlink_metadata(p) {
-        Ok(m) if m.is_file() => Presencia::Archivo(Huella::de(&m)),
+        Ok(m) if m.is_file() && !es_carpeta => Presencia::Esta(Huella::de(&m)),
+        Ok(m) if m.is_dir() && es_carpeta => Presencia::Esta(Huella::default()),
         Ok(_) => Presencia::OtraCosa,
         // En Windows un disco desconectado también se informa como «no existe».
         Err(_) if raiz.is_some_and(|r| !raiz_disponible(r)) => {
@@ -103,7 +104,7 @@ pub fn deshacer_con(
             res.pendientes.push(mov.clone());
             continue;
         }
-        devolver(mov, raiz, opciones, &mut res);
+        devolver(mov, raiz, &registro.carpetas_creadas, opciones, &mut res);
         (seguimiento.avance)(n + 1, total);
     }
     res.pendientes.reverse();
@@ -116,11 +117,17 @@ pub fn deshacer_con(
         .filter(|c| !quitadas_set.contains(c) && lexists(Path::new(c)))
         .cloned()
         .collect();
-    res.carpetas_borradas = quitadas;
+    res.carpetas_borradas.extend(quitadas);
     Ok(res)
 }
 
-fn devolver(mov: &Movido, raiz: Option<&Path>, opciones: OpcionesDeshacer, res: &mut Reversion) {
+fn devolver(
+    mov: &Movido,
+    raiz: Option<&Path>,
+    creadas: &[String],
+    opciones: OpcionesDeshacer,
+    res: &mut Reversion,
+) {
     let (origen, destino) = (Path::new(&mov.origen), Path::new(&mov.destino));
     let saltar = |motivo: &str| Saltado {
         origen: mov.origen.clone(),
@@ -133,11 +140,11 @@ fn devolver(mov: &Movido, raiz: Option<&Path>, opciones: OpcionesDeshacer, res: 
         error: strerror(e),
         clase: Some(clase_de(e)),
     };
-    let actual = match presencia(destino, raiz) {
-        Presencia::Archivo(h) => h,
+    let actual = match presencia(&mov.destino, mov.carpeta, raiz) {
+        Presencia::Esta(h) => h,
         Presencia::NoEsta => {
-            let de_vuelta = match presencia(origen, raiz) {
-                Presencia::Archivo(h) => mov.huella().is_none_or(|x| x.coincide(&h)),
+            let de_vuelta = match presencia(&mov.origen, mov.carpeta, raiz) {
+                Presencia::Esta(h) => mov.huella().is_none_or(|x| x.coincide(&h)),
                 _ => false,
             };
             if de_vuelta {
@@ -150,8 +157,7 @@ fn devolver(mov: &Movido, raiz: Option<&Path>, opciones: OpcionesDeshacer, res: 
             return;
         }
         Presencia::OtraCosa => {
-            res.saltados
-                .push(saltar("el destino ya no es un archivo regular"));
+            res.saltados.push(saltar("en su lugar hay otra cosa"));
             res.no_encontrados.push(mov.clone());
             return;
         }
@@ -164,6 +170,10 @@ fn devolver(mov: &Movido, raiz: Option<&Path>, opciones: OpcionesDeshacer, res: 
         }
     };
     let mut hacia = origen.to_path_buf();
+    // Un archivo llamado como la carpeta que se creó en su lugar: si ya está vacía, se quita.
+    if creadas.contains(&mov.origen) {
+        res.carpetas_borradas.extend(quitar_vacias(&[&mov.origen]));
+    }
     if lexists(origen) {
         if !opciones.con_otro_nombre {
             res.saltados.push(saltar("la ruta original está ocupada"));
@@ -231,17 +241,18 @@ pub fn ensayar_deshacer(registro: &Registro) -> Ensayo {
         return e;
     }
     for m in &registro.movimientos {
-        match presencia(Path::new(&m.destino), raiz) {
-            Presencia::Archivo(h) => {
-                if lexists(Path::new(&m.origen)) {
+        match presencia(&m.destino, m.carpeta, raiz) {
+            Presencia::Esta(h) => {
+                let la_quita_deshacer = registro.carpetas_creadas.contains(&m.origen);
+                if lexists(Path::new(&m.origen)) && !la_quita_deshacer {
                     e.ocupados += 1;
                 } else {
                     e.vuelven += 1;
                     e.cambiados += usize::from(m.huella().is_some_and(|x| !x.coincide(&h)));
                 }
             }
-            _ => match presencia(Path::new(&m.origen), raiz) {
-                Presencia::Archivo(h) if m.huella().is_none_or(|x| x.coincide(&h)) => {
+            _ => match presencia(&m.origen, m.carpeta, raiz) {
+                Presencia::Esta(h) if m.huella().is_none_or(|x| x.coincide(&h)) => {
                     e.ya_estaban += 1;
                 }
                 _ => e.no_estan += 1,
