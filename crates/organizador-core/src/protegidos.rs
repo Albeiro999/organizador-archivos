@@ -43,7 +43,7 @@ pub enum Motivo {
     EstePrograma,
     /// En la carpeta de destino ya hay otro con ese nombre y a este no se le puede cambiar.
     NombreOcupado,
-    /// El nombre tiene caracteres que no se podrían anotar para deshacer.
+    /// El nombre no se podría anotar para deshacer, o Windows no lo entiende.
     NombreRaro,
     /// El destino pasaría el límite de largo de Windows.
     NombreLargo,
@@ -84,7 +84,7 @@ impl Motivo {
             Motivo::Personal => ("carpeta personal", "carpetas personales"),
             Motivo::Excluido => ("que pediste no mover", "que pediste no mover"),
             Motivo::Regla => ("por una regla tuya", "por reglas tuyas"),
-            Motivo::EstePrograma => ("es este programa", "son de este programa"),
+            Motivo::EstePrograma => ("de este programa", "de este programa"),
             Motivo::NombreOcupado => ("con el nombre ocupado", "con el nombre ocupado"),
             Motivo::NombreRaro => ("con un nombre ilegible", "con nombres ilegibles"),
             Motivo::NombreLargo => (
@@ -116,7 +116,9 @@ impl Motivo {
                 "En la carpeta de destino ya hay otros con ese nombre, y estos se nombran entre \
                  ellos: si se les cambia, dejan de funcionar."
             }
-            Motivo::NombreRaro => "No se podría deshacer: el nombre tiene caracteres inválidos.",
+            Motivo::NombreRaro => {
+                "El sistema no admite ese nombre: si se movieran, no se podrían devolver."
+            }
             Motivo::NombreLargo => "Windows no los podría abrir en la carpeta nueva.",
             Motivo::DelSistema => "Los usa el sistema para mostrar la carpeta.",
             Motivo::Oculto => "El sistema no los muestra normalmente.",
@@ -151,6 +153,21 @@ impl Vecinos {
     pub fn hay(&self, nombre: &str) -> bool {
         self.nombres.contains(nombre)
     }
+}
+
+/// Si Windows entendería otra cosa al leer ese nombre: le saca el punto o el espacio del final, y
+/// `aux.txt` es un aparato. Hay archivos así (los crea quien descomprime sin usar el Explorador), y
+/// al moverlos por su nombre se podría estar moviendo otro.
+pub(crate) fn confunde_a_windows(nombre: &str) -> bool {
+    const APARATOS: &[&str] = &["con", "prn", "aux", "nul", "conin$", "conout$"];
+    let base = nombre.split('.').next().unwrap_or(nombre).trim_end();
+    let base = base.to_ascii_lowercase();
+    let con_numero = ["com", "lpt"].iter().any(|p| {
+        base.strip_prefix(p).is_some_and(|n| {
+            n.chars().count() == 1 && n.chars().all(|c| c.is_ascii_digit() || "¹²³".contains(c))
+        })
+    });
+    nombre.ends_with(['.', ' ']) || APARATOS.contains(&base.as_str()) || con_numero
 }
 
 /// Descargas a medias de los navegadores y programas de descarga más usados.
@@ -908,6 +925,33 @@ mod tests {
             Atributos::default(),
             &Vecinos::nuevo(vecinos.iter().copied()),
         )
+    }
+
+    #[test]
+    fn nombres_que_windows_entiende_mal() {
+        for si in [
+            "informe.",
+            "foto.jpg ",
+            "aux.txt",
+            "CON",
+            "nul.tar.gz",
+            "Com1.jpg",
+            "lpt².x",
+            "con .a",
+        ] {
+            assert!(confunde_a_windows(si), "{si}");
+        }
+        for no in [
+            "informe.pdf",
+            " a.jpg",
+            "auxilio.txt",
+            "com10.txt",
+            "contrato",
+            ".con",
+            "com.txt",
+        ] {
+            assert!(!confunde_a_windows(no), "{no}");
+        }
     }
 
     #[test]

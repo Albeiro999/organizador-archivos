@@ -9,21 +9,23 @@
 //! antes de hacerlo. Es un archivo de texto con un JSON por línea:
 //!
 //! 1. la cabecera, con el registro (los movimientos planificados) y las carpetas de destino
-//!    que todavía no existían;
+//!    que todavía no existían, y cuáles de los archivos ya no estaban;
 //! 2. `{"i": 12, "destino": "…"}` si el archivo 12 tuvo que ir con otro nombre;
 //! 3. `{"vaciar": ["…"]}` con las carpetas que se van a borrar si quedaron vacías.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{directorio_base, directorio_historial, escribir, nuevo_id, ruta_de, Corte, Registro};
-use crate::disco::{sincronizar_carpeta, Bloqueo};
+use super::{
+    directorio_base, directorio_historial, escribir, leer, nuevo_id, ruta_de, Corte, Registro,
+};
+use crate::disco::{con_paciencia, sincronizar_carpeta, Bloqueo};
 use crate::error::{Error, Resultado};
-use crate::nucleo::{raiz_disponible, Movido};
+use crate::nucleo::{quitar_provisorios, quitar_vacias, raiz_disponible, Huella, Movido};
 use crate::textos::strerror;
 
 const EXTENSION: &str = "encurso";
@@ -33,6 +35,8 @@ struct CabeceraRef<'a> {
     diario: u32,
     registro: &'a Registro,
     carpetas: &'a [String],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ausentes: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +44,9 @@ struct Cabecera {
     registro: Registro,
     #[serde(default)]
     carpetas: Vec<String>,
+    /// Los que ya no estaban al empezar: si están en el destino, los llevó otro.
+    #[serde(default)]
+    ausentes: HashSet<usize>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -93,11 +100,17 @@ impl Diario {
                 Err(e) => return Err(e),
             }
         };
+        let movimientos = registro.movimientos.iter().enumerate();
+        let ausentes = movimientos
+            .filter(|(_, m)| fs::symlink_metadata(&m.origen).is_err())
+            .map(|(i, _)| i)
+            .collect();
         let escrito = (|| {
             let mut texto = serde_json::to_vec(&CabeceraRef {
                 diario: 1,
                 registro,
                 carpetas,
+                ausentes,
             })
             .map_err(io::Error::other)?;
             texto.push(b'\n');
@@ -188,7 +201,8 @@ pub struct Recuperacion {
 /// Conviene llamarla al abrir el programa. Si otra ventana está moviendo archivos en este
 /// momento, no hace nada.
 pub fn recuperar() -> Resultado<Recuperacion> {
-    if pendientes(&directorio_historial()?).is_empty() {
+    let directorio = directorio_historial()?;
+    if con_final(&directorio, EXTENSION).is_empty() && con_final(&directorio, "tmp").is_empty() {
         return Ok(Recuperacion::default());
     }
     match Bloqueo::intentar(&directorio_base()?)? {
@@ -197,37 +211,53 @@ pub fn recuperar() -> Resultado<Recuperacion> {
     }
 }
 
-fn pendientes(directorio: &Path) -> Vec<PathBuf> {
-    let mut diarios: Vec<PathBuf> = fs::read_dir(directorio)
+/// Archivos del historial con esa extensión, en orden.
+fn con_final(directorio: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(directorio)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == EXTENSION))
+        .filter(|p| p.extension().is_some_and(|x| x == extension))
         .collect();
-    diarios.sort();
-    diarios
+    v.sort();
+    v
 }
 
 /// Igual que [`recuperar`], para quien ya tomó el bloqueo de las operaciones.
 pub(crate) fn recuperar_con(_bloqueo: &Bloqueo) -> Resultado<Recuperacion> {
     let mut res = Recuperacion::default();
     let directorio = directorio_historial()?;
-    for ruta in pendientes(&directorio) {
-        let Ok(texto) = fs::read(&ruta) else { continue };
+    // Los registros a medio escribir: el historial solo se escribe con el bloqueo tomado, así
+    // que no son de nadie.
+    for ruta in con_final(&directorio, "tmp") {
+        let _ = fs::remove_file(ruta);
+    }
+    for ruta in con_final(&directorio, EXTENSION) {
+        let Ok(texto) = con_paciencia(|| fs::read(&ruta)) else {
+            continue;
+        };
         let Some((cabecera, lineas)) = interpretar(&texto) else {
             // La cabecera no llegó a escribirse entera, así que no se movió nada.
             let _ = fs::remove_file(&ruta);
             continue;
         };
+        let id = cabecera.registro.id.clone().unwrap_or_default();
+        if leer(&ruta_de(&directorio, &id)).is_some() {
+            // Llegó a escribir el registro definitivo: solo faltó borrar el diario.
+            let _ = fs::remove_file(&ruta);
+            continue;
+        }
         let raiz = cabecera.registro.raiz.clone().unwrap_or_default();
         if !raiz_disponible(Path::new(&raiz)) {
             res.sin_revisar.push(raiz);
             continue;
         }
+        let destinos = cabecera.registro.movimientos.iter().map(|m| &m.destino);
+        quitar_provisorios(destinos);
         let registro = reconstruir(cabecera, &lineas);
-        let id = registro.id.clone().unwrap_or_default();
         if registro.movimientos.is_empty() {
+            quitar_vacias(&registro.carpetas_creadas);
             let _ = fs::remove_file(&ruta);
             continue;
         }
@@ -256,6 +286,16 @@ fn interpretar(texto: &[u8]) -> Option<(Cabecera, Vec<Linea>)> {
     Some((cabecera, lineas))
 }
 
+/// Tamaño y fecha de lo que hay en `ruta`, si es de lo que se busca. De las carpetas no importa.
+fn que_hay(ruta: &str, carpeta: bool) -> Option<Huella> {
+    let m = fs::symlink_metadata(ruta).ok()?;
+    if carpeta {
+        m.is_dir().then(Huella::default)
+    } else {
+        m.is_file().then(|| Huella::de(&m))
+    }
+}
+
 /// Mira el disco para saber qué se llegó a hacer.
 fn reconstruir(cabecera: Cabecera, lineas: &[Linea]) -> Registro {
     let mut registro = cabecera.registro;
@@ -273,11 +313,20 @@ fn reconstruir(cabecera: Cabecera, lineas: &[Linea]) -> Registro {
     registro.movimientos = std::mem::take(&mut registro.movimientos)
         .into_iter()
         .enumerate()
+        .filter(|(i, _)| !cabecera.ausentes.contains(i))
         .filter_map(|(i, m)| {
             let destino = desvios.get(&i).map_or(m.destino.as_str(), |d| *d);
             // Al empezar, el destino estaba libre: si ahora hay algo ahí y el original no
-            // está, es él, aunque la persona ya lo haya editado.
-            (!existe(&m.origen) && existe(destino)).then(|| Movido {
+            // está, es él, aunque la persona ya lo haya editado. En el lugar del original puede
+            // haber otra cosa: la carpeta que hacía falta crear o algo que llegó después.
+            let llego = match (que_hay(&m.origen, m.carpeta), que_hay(destino, m.carpeta)) {
+                (None, hay) => hay.is_some(),
+                (Some(a), Some(b)) => m
+                    .huella()
+                    .is_some_and(|x| x.coincide(&b) && !x.coincide(&a)),
+                _ => false,
+            };
+            llego.then(|| Movido {
                 destino: destino.to_string(),
                 ..m.clone()
             })

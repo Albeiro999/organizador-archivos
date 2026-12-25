@@ -24,7 +24,7 @@ pub use consultas::{resumenes, Encontrado, Estado, Indice, Resumen, Resumenes};
 pub use diario::{recuperar, Interrumpida, Recuperacion};
 pub(crate) use diario::{recuperar_con, Diario};
 
-use crate::disco::{escribir_seguro, Bloqueo};
+use crate::disco::{con_paciencia, escribir_seguro, Bloqueo};
 use crate::error::{Error, Resultado};
 use crate::nucleo::{Fallo, Movido, Reversion, ESPERA_BLOQUEO};
 
@@ -184,7 +184,8 @@ pub fn a_json(registro: &Registro) -> Resultado<Vec<u8>> {
 }
 
 pub(crate) fn escribir(directorio: &Path, id: &str, registro: &Registro) -> Resultado<()> {
-    escribir_seguro(&ruta_de(directorio, id), &a_json(registro)?)?;
+    let texto = a_json(registro)?;
+    con_paciencia(|| escribir_seguro(&ruta_de(directorio, id), &texto))?;
     Ok(())
 }
 
@@ -198,7 +199,10 @@ pub fn actualizar(registro: &Registro) -> Resultado<()> {
 }
 
 fn leer(ruta: &Path) -> Option<Registro> {
-    let reg: Registro = serde_json::from_slice(&fs::read(ruta).ok()?).ok()?;
+    // Si se salteara porque alguien lo tiene tomado un instante, no se sabría que otra
+    // operación depende de esa.
+    let texto = con_paciencia(|| fs::read(ruta)).ok()?;
+    let reg: Registro = serde_json::from_slice(&texto).ok()?;
     reg.id.as_deref().is_some_and(id_valido).then_some(reg)
 }
 
@@ -306,16 +310,6 @@ pub fn marcar_deshecho(registro: &mut Registro, resultado: &Reversion) -> Result
         .no_encontrados
         .extend(resultado.no_encontrados.iter().cloned());
     actualizar(registro)
-}
-
-/// Deja de ofrecer deshacer una operación (por ejemplo, porque la carpeta ya no existe).
-/// No toca ningún archivo.
-pub fn dar_por_terminada(id: &str) -> Resultado<()> {
-    let mut r = cargar(id)?;
-    r.no_encontrados.append(&mut r.movimientos);
-    r.deshecha = true;
-    r.fecha_deshecha = Some(ahora_iso());
-    actualizar(&r)
 }
 
 /// Borra una operación del historial. Ya no se va a poder deshacer; los archivos no se tocan.

@@ -491,16 +491,3 @@ fn buscar_adonde_fue_un_archivo() {
     historial::marcar_deshecho(&mut r, &d).unwrap();
     assert!(Indice::leer().unwrap().is_empty());
 }
-
-#[test]
-fn dar_por_terminada_no_toca_archivos() {
-    let env = Entorno::nuevo();
-    let c = env.carpeta();
-    mk(&c.join("a.jpg"));
-    let r = ordenar(&c);
-    historial::dar_por_terminada(r.id.as_deref().unwrap()).unwrap();
-    assert_eq!(archivos(&c), ["Imágenes/a.jpg"]);
-    assert!(historial::ultimo().unwrap().is_none());
-    let f = &historial::resumenes().unwrap().filas[0];
-    assert_eq!((f.estado, f.total), (Estado::Deshecha, 1));
-}

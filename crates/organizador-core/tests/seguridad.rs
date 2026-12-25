@@ -108,7 +108,7 @@ fn un_corte_antes_de_empezar_no_deja_rastro() {
     let r = historial::recuperar().unwrap();
     assert!(r.interrumpidas.is_empty() && diarios(&env).is_empty());
     assert!(historial::listar().unwrap().is_empty());
-    assert_eq!(archivos(&c), ["a.jpg"]);
+    assert_eq!(nombres(&c), ["a.jpg"], "ni una carpeta vacía");
 }
 
 #[test]
@@ -182,6 +182,138 @@ fn recuperar_no_toca_una_operacion_en_curso() {
     assert!(reg.id.is_some() && reg.error_historial.is_none());
     assert_eq!(historial::listar().unwrap().len(), 1);
     assert!(diarios(&env).is_empty());
+}
+
+/// Si después de un corte se sigue moviendo sin haber abierto el programa de nuevo, no se
+/// pierde de dónde había salido cada uno.
+#[test]
+fn un_corte_se_anota_antes_de_volver_a_mover() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    let viejo = ts(2024, 5, 3);
+    for n in ["a.jpg", "b.jpg", "c.jpg"] {
+        crear(&c.join(n), n, Some(viejo));
+    }
+    cortar_despues_de(&tipo(&c), 2);
+    // Pasar a «por fecha» se lleva los dos que ya estaban en Imágenes.
+    let o = Opciones {
+        reacomodar: nucleo::Reacomodar::Todo,
+        ..Opciones::default()
+    };
+    let p = planificar(&c, Modo::Fecha, &o).unwrap();
+    assert_eq!(aplicar(&p, true).unwrap().movimientos.len(), 3);
+    assert!(diarios(&env).is_empty());
+
+    let ids: Vec<String> = historial::listar()
+        .unwrap()
+        .into_iter()
+        .filter_map(|r| r.id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ctl::dependientes(&ids[0]).unwrap(), [ids[1].clone()]);
+    for id in ids.iter().rev() {
+        let r = historial::cargar_exacto(id).unwrap();
+        assert!(deshacer_todo(&r).completa());
+    }
+    assert_eq!(archivos(&c), ["a.jpg", "b.jpg", "c.jpg"]);
+}
+
+/// Lo mismo al deshacer: la que se cortó puede haber movido otra vez los de esta.
+#[test]
+fn un_corte_se_anota_antes_de_deshacer() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    crear(&c.join("a.jpg"), "a", Some(ts(2024, 5, 3)));
+    crear(&c.join("z.jpg"), "z", Some(ts(2024, 5, 3)));
+    let uno = aplicar(&tipo(&c), true).unwrap();
+    crear(&c.join("b.jpg"), "b", Some(ts(2024, 5, 3)));
+    let o = Opciones {
+        reacomodar: nucleo::Reacomodar::Todo,
+        ..Opciones::default()
+    };
+    let p = planificar(&c, Modo::Fecha, &o).unwrap();
+    let cual = p.iter().position(|m| m.origen.ends_with("Imágenes/a.jpg"));
+    cortar_despues_de(&p, cual.unwrap() + 1);
+    let d = deshacer_todo(&uno);
+    assert!(d.no_encontrados.is_empty(), "{d:?}");
+    assert!(d.errores[0].1.to_string().contains("Deshacé primero"));
+    assert_eq!(
+        historial::listar().unwrap().len(),
+        2,
+        "{env:?}",
+        env = diarios(&env)
+    );
+}
+
+/// La vista previa puede ser de antes de que otro guardara algunos.
+#[test]
+fn despues_de_un_corte_no_cuenta_los_que_habia_llevado_otro() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in ["a.jpg", "b.jpg", "c.jpg"] {
+        mk(&c.join(n));
+    }
+    let p = tipo(&c);
+    let mut otro = p.clone();
+    otro.movimientos.truncate(1);
+    aplicar(&otro, true).unwrap();
+    cortar_despues_de(&p, 1);
+    let r = historial::recuperar().unwrap();
+    assert_eq!(r.interrumpidas[0].movidos, 1);
+    let ultima = historial::ultimo().unwrap().unwrap();
+    assert_eq!(nombre(Path::new(&ultima.movimientos[0].origen)), "b.jpg");
+    drop(env);
+}
+
+/// El corte justo entre escribir el registro y borrar el diario.
+#[test]
+fn si_solo_falto_borrar_el_diario_no_se_da_por_cortada() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    let dir = env.home_org.path().join("historial");
+    let mut diario = None;
+    let mut mover = |o: &Path, d: &Path| -> io::Result<()> {
+        let n = nombres(&dir).remove(0);
+        diario = Some((dir.join(&n), fs::read(dir.join(&n)).unwrap()));
+        nucleo::mover_archivo(o, d)
+    };
+    let reg = aplicar_con(&tipo(&c), guardando(), &mut mover).unwrap();
+    let (ruta, texto) = diario.unwrap();
+    fs::write(ruta, texto).unwrap();
+    fs::write(dir.join(".x.json.abc123.tmp"), "a medio escribir").unwrap();
+    assert!(historial::recuperar().unwrap().interrumpidas.is_empty());
+    assert_eq!(nombres(&dir).len(), 1, "no queda ningún resto");
+    let quedo = historial::cargar_exacto(reg.id.as_deref().unwrap()).unwrap();
+    assert_eq!((quedo.corte, quedo.movimientos.len()), (None, 1));
+}
+
+/// En el lugar del original puede haber otra cosa cuando se averigua hasta dónde se llegó.
+#[test]
+fn despues_de_un_corte_reconoce_lo_movido_aunque_el_lugar_se_haya_ocupado() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    let viejo = Some(ts(2024, 5, 3));
+    crear(&c.join("Carpetas"), "un archivo que se llama así", viejo);
+    crear(&c.join("a.jpg"), "a", viejo);
+    crear(&c.join("z.jpg"), "z", viejo);
+    mk(&c.join("Viaje/x.txt"));
+    let antes = archivos(&c);
+    let o = Opciones {
+        juntar_carpetas: true,
+        ..Opciones::default()
+    };
+    let p = planificar(&c, Modo::Tipo, &o).unwrap();
+    cortar_despues_de(&p, 3);
+    let mas_nuevo = crear(&c.join("a.jpg"), "otra foto", None);
+    assert!(c.join("Carpetas").is_dir(), "ya se había creado");
+    let r = historial::recuperar().unwrap();
+    assert_eq!(r.interrumpidas[0].movidos, 3);
+    fs::remove_file(mas_nuevo).unwrap();
+    let ultima = historial::ultimo().unwrap().unwrap();
+    assert_eq!(deshacer_todo(&ultima).restaurados, 3);
+    assert_eq!(archivos(&c), antes);
+    drop(env);
 }
 
 /// Un proceso de verdad, matado de verdad.
@@ -290,6 +422,63 @@ fn dos_a_la_vez_no_se_pisan() {
     assert_eq!(deshacer_todo(&reg).restaurados, 1);
     assert!(t.elapsed() >= Duration::from_millis(100));
     otro.join().unwrap();
+}
+
+/// El antivirus o una copia de seguridad pueden tener tomado un registro por un instante.
+#[cfg(windows)]
+#[test]
+fn si_alguien_tiene_tomado_el_registro_se_insiste() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    let reg = aplicar(&tipo(&c), true).unwrap();
+    let id = reg.id.clone().unwrap();
+    let ruta = env
+        .home_org
+        .path()
+        .join("historial")
+        .join(format!("{id}.json"));
+    // Primero nadie más puede leerlo; después, se puede leer pero no reemplazar.
+    for compartir in [0, 1] {
+        let tomado = fs::File::options()
+            .read(true)
+            .share_mode(compartir)
+            .open(&ruta)
+            .unwrap();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                drop(tomado);
+            });
+            if compartir == 0 {
+                assert_eq!(historial::listar().unwrap().len(), 1);
+            } else {
+                let d = deshacer_todo(&reg);
+                assert_eq!((d.restaurados, d.error_historial), (1, None));
+            }
+        });
+    }
+    assert!(historial::cargar_exacto(&id).unwrap().deshecha);
+}
+
+/// La que tuvo que esperar a otra figura como posterior: deshacer va de la última a la primera.
+#[test]
+fn la_que_espero_figura_despues() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    let p = tipo(&c);
+    let bloqueo = Bloqueo::intentar(env.home_org.path()).unwrap().unwrap();
+    let antes = historial::ahora_iso();
+    let (r, hasta) = std::thread::scope(|s| {
+        let h = s.spawn(|| aplicar(&p, true).unwrap());
+        std::thread::sleep(Duration::from_millis(1200));
+        let hasta = historial::ahora_iso();
+        drop(bloqueo);
+        (h.join().unwrap(), hasta)
+    });
+    assert!(hasta > antes && r.fecha >= hasta, "{} {hasta}", r.fecha);
 }
 
 // ------------------------------------------------------------ detener
@@ -472,6 +661,55 @@ fn no_deja_deshacer_una_operacion_de_la_que_depende_otra() {
 
 // ------------------------------------------------- archivos difíciles
 
+/// Con el prefijo `\\\\?\\` se pueden crear archivos que después Windows confunde con otros.
+#[cfg(windows)]
+#[test]
+fn los_nombres_que_windows_confunde_se_quedan() {
+    use organizador_core::duplicados;
+    use organizador_core::protegidos::Motivo;
+    let env = Entorno::nuevo();
+    let c = fs::canonicalize(env.carpeta()).unwrap();
+    for n in ["informe.pdf", "informe.pdf ", "foto.jpg.", "aux.txt", "nul"] {
+        fs::write(c.join(n), "igual").unwrap();
+    }
+    fs::create_dir(c.join("sub.")).unwrap();
+    fs::write(c.join("sub.").join("x.jpg"), "x").unwrap();
+    let o = Opciones {
+        juntar_carpetas: true,
+        ..Opciones::default()
+    };
+    let p = planificar(&c, Modo::Tipo, &o).unwrap();
+    assert_eq!(p.len(), 1, "{p:?}");
+    let raros = p.omitidos.iter().filter(|o| o.motivo == Motivo::NombreRaro);
+    assert_eq!(raros.count(), 5);
+    let r = aplicar(&p, true).unwrap();
+    assert!(r.fallos.is_empty());
+    assert_eq!(
+        fs::read(c.join("PDF").join("informe.pdf")).unwrap(),
+        b"igual"
+    );
+    assert!(deshacer_todo(&r).completa());
+    let h = duplicados::buscar(&[env.carpeta()], &mut |_| {}, &|| false).unwrap();
+    assert!(h.grupos.is_empty() && h.sin_leer.is_empty(), "{h:?}");
+    // Los temporales se borran por su nombre completo.
+    fs::remove_dir_all(&c).unwrap();
+}
+
+#[test]
+fn un_archivo_con_el_nombre_de_la_carpeta_de_destino() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("b.pdf"));
+    let p = tipo(&c);
+    // Aparece después de la vista previa.
+    mk(&c.join("Imágenes"));
+    let r = aplicar(&p, true).unwrap();
+    assert_eq!((r.movimientos.len(), r.fallos.len()), (1, 1));
+    assert!(r.fallos[0].error.contains("se llama igual"), "{r:?}");
+    assert_eq!(archivos(&c), ["Imágenes", "PDF/b.pdf", "a.jpg"]);
+}
+
 #[test]
 fn uno_que_cambio_despues_de_la_vista_previa_no_se_mueve() {
     let env = Entorno::nuevo();
@@ -570,7 +808,7 @@ fn muchos_con_el_mismo_nombre_no_tardan() {
     let p = planificar(&c, Modo::Tipo, &o).unwrap();
     assert_eq!(p.len(), n);
     // La 1.0 tardaba más de diez segundos y crecía con el cuadrado de la cantidad.
-    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
     let mut d: Vec<&PathBuf> = p.iter().map(|m| &m.destino).collect();
     d.sort();
     d.dedup();

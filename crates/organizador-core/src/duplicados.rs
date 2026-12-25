@@ -20,8 +20,8 @@ use crate::grupos::{Grupo, Miembro};
 use crate::lugares;
 use crate::nucleo::{
     a_texto, es_anio, es_mes, largo, nombres_de_destino, norm, propios, raiz_disponible,
-    sigue_igual, validar_carpeta, Huella, Lugares, Modo, Movimiento, Ocupados, Omitido, Opciones,
-    Plan, Razon, LARGO_MAXIMO,
+    sigue_igual, validar_carpeta, Huella, Modo, Movimiento, Ocupados, Omitido, Opciones, Plan,
+    Razon, LARGO_MAXIMO,
 };
 use crate::protegidos::{self, Motivo, Vecinos};
 use crate::reglas::sin_tildes;
@@ -136,9 +136,6 @@ pub fn buscar_con(
         bloque: vec![0; BLOQUE],
         hallazgos: Hallazgos::default(),
     };
-    if let Some(datos) = Lugares::de_este_equipo().datos {
-        b.propios.insert(norm(Path::new(&datos)));
-    }
     b.elegir_raices(raices)?;
     for n in 0..b.raices.len() {
         b.recorrer(n)?;
@@ -354,7 +351,7 @@ impl Busqueda<'_> {
             let (Ok(tipo), Ok(nombre)) = (e.file_type(), e.file_name().into_string()) else {
                 continue;
             };
-            if tipo.is_symlink() {
+            if tipo.is_symlink() || (cfg!(windows) && protegidos::confunde_a_windows(&nombre)) {
                 continue;
             }
             // En Windows ya vienen con el listado: no hace falta otra consulta.

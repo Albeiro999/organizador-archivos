@@ -98,7 +98,10 @@ mod interno {
     /// Crear un enlace falla si el destino existe, así que tampoco pisa nada.
     fn con_enlace(origen: &Path, destino: &Path) -> io::Result<()> {
         match fs::hard_link(origen, destino) {
-            Ok(()) => fs::remove_file(origen),
+            Ok(()) => fs::remove_file(origen).inspect_err(|_| {
+                // No se puede quitar el nombre anterior: que no quede con dos.
+                let _ = fs::remove_file(destino);
+            }),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
             Err(e) if e.kind() == io::ErrorKind::CrossesDevices => Err(e),
             Err(_) => {
