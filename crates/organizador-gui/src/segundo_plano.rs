@@ -639,20 +639,24 @@ impl Cuidador {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::casa::Casa;
+    use crate::modelo::pruebas::Banco;
     use crate::sistema::prueba::DeMentira;
     use std::fs;
 
     const HORA: u64 = 3600;
 
+    fn datos() -> PathBuf {
+        historial::directorio_base().unwrap()
+    }
+
     fn dentro_de(horas: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(1_800_000_000 + horas * HORA)
     }
 
-    fn cuidador() -> (Cuidador, Arc<DeMentira>, Casa) {
-        let t = Casa::nueva();
+    fn cuidador() -> (Cuidador, Arc<DeMentira>, Banco) {
+        let t = Banco::nuevo();
         let s = Arc::new(DeMentira::default());
-        let mut c = Cuidador::nuevo(t.datos(), s.clone());
+        let mut c = Cuidador::nuevo(datos(), s.clone());
         c.ajustes = Some(Ajustes::default());
         crate::modelo::automatico::cambiar(&mut c.config, Path::new("/casa/Descargas"), |_| {});
         (c, s, t)
@@ -806,29 +810,26 @@ mod tests {
 
     #[test]
     fn sin_poder_leer_los_ajustes_no_toca_nada() {
-        let (mut c, _s, t) = cuidador();
-        fs::create_dir_all(t.datos()).unwrap();
-        fs::write(Ajustes::ruta(&t.datos()), "{ roto").unwrap();
+        let (mut c, _s, _t) = cuidador();
+        fs::create_dir_all(datos()).unwrap();
+        fs::write(Ajustes::ruta(&datos()), "{ roto").unwrap();
         c.ajustes = None;
         let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let (_, d) = c.al(Evento::Tiempo, t0);
         assert!(!c.trabajando);
         assert_eq!(d, Siguiente::Esperar(Duration::from_secs(300)));
-        assert!(
-            Ajustes::ruta(&t.datos()).exists(),
-            "ni siquiera lo renombra"
-        );
+        assert!(Ajustes::ruta(&datos()).exists(), "ni siquiera lo renombra");
     }
 
     /// Un cuidador con una carpeta de verdad.
-    fn con(archivos: &[&str], espera: Espera) -> (Cuidador, Arc<DeMentira>, Casa, PathBuf) {
-        let t = Casa::nueva();
+    fn con(archivos: &[&str], espera: Espera) -> (Cuidador, Arc<DeMentira>, Banco, PathBuf) {
+        let t = Banco::nuevo();
         let d = t.carpeta("Descargas", archivos);
         let mut config = Configuracion::default();
         crate::modelo::automatico::cambiar(&mut config, &d, |v| v.espera = espera);
         config.guardar().unwrap();
         let s = Arc::new(DeMentira::default());
-        (Cuidador::nuevo(t.datos(), s.clone()), s, t, d)
+        (Cuidador::nuevo(datos(), s.clone()), s, t, d)
     }
 
     #[test]

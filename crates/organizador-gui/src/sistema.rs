@@ -41,7 +41,9 @@ pub trait Sistema: Send + Sync {
     fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String>;
 
     /// Hace cuánto está encendida la computadora, si se puede saber.
-    fn encendida_hace(&self) -> Option<Duration>;
+    fn encendida_hace(&self) -> Option<Duration> {
+        None
+    }
 
     /// Si acá se pueden cuidar carpetas con la ventana cerrada.
     fn puede_ser_automatico(&self) -> bool;
@@ -258,9 +260,6 @@ pub mod prueba {
                 .ok()
                 .and_then(|i| i.clone())
                 .ok_or_else(|| io::ErrorKind::NotConnected.into())
-        }
-        fn encendida_hace(&self) -> Option<Duration> {
-            None
         }
         fn puede_ser_automatico(&self) -> bool {
             true
