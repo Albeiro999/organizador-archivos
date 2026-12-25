@@ -691,6 +691,22 @@ fn las_copias_apartadas_se_mandan_a_la_papelera() {
     b.hasta("recordarla", |m| m.copias().ocupan().0 == 1);
 }
 
+/// Lo que va a la Papelera no se deshace desde el programa: al cerrar no se promete.
+#[test]
+fn al_cerrar_se_dice_donde_esta_lo_que_ya_se_hizo() {
+    let dice = |que| {
+        let o = Operacion::nueva(que, 12, Instant::now());
+        crate::textos::dialogo(&Dialogo::Cerrar, Some(&o))
+            .parrafos
+            .concat()
+    };
+    assert!(dice(Que::Apartar).ends_with("se puede deshacer."));
+    assert_eq!(
+        dice(Que::Papelera),
+        "Van 0 de 12. Las que ya se mandaron están en la Papelera."
+    );
+}
+
 #[test]
 fn avisa_si_hay_una_version_nueva() {
     let mut b = Banco::nuevo();

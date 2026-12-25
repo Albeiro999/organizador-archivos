@@ -388,9 +388,13 @@ pub fn dialogo(d: &Dialogo, o: Option<&Operacion>) -> TextoDeDialogo {
         Dialogo::Cerrar => TextoDeDialogo {
             titulo: "Todavía se están moviendo archivos".into(),
             parrafos: vec![format!(
-                "{}Lo que ya se movió queda en su lugar nuevo y se puede deshacer.",
+                "{}{}",
                 o.map(|o| format!("Van {} de {}. ", miles(o.hechos()), miles(o.total())))
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                match o.map(|o| o.que) {
+                    Some(Que::Papelera) => "Las que ya se mandaron están en la Papelera.",
+                    _ => "Lo que ya se movió queda en su lugar nuevo y se puede deshacer.",
+                }
             )],
             si: "Cerrar al terminar".into(),
             otra: Some("Detener y cerrar".into()),
