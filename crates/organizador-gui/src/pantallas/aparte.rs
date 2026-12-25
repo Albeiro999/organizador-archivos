@@ -4,24 +4,26 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use eframe::egui::{vec2, Align, Key, Layout, ScrollArea, Ui};
+use organizador_core::apartadas::Apartada;
 use organizador_core::categorias::{nombres_de_categorias, nombres_simples, CARPETAS, COPIAS};
 use organizador_core::nucleo::{EstadoSubcarpeta, Movimiento, Reacomodar};
 use organizador_core::reglas::{problema_de_carpeta, Accion, Regla};
 use organizador_core::textos::plural;
 
-use super::lugar::{chica, fuerte, linea, si_o_no};
+use super::lugar::{chica, extremos, fuerte, linea, si_o_no};
 use super::ordenar::{elegir, lista_de_quietos, Quieto};
 use super::{Luego, Pantallas};
 use crate::ajustes::{separar_nombres, Preferencias};
+use crate::formato::tamano;
 use crate::modelo::hecho::{Hecho, Problemas};
 use crate::modelo::pestana::Pestana;
 use crate::modelo::{self, Modelo};
 use crate::textos;
 use crate::ui::{
-    flechas, Boton, Campo, Casilla, Desplegable, Dialogo, ItemMenu, Letra, Nombre, OpcionCarpeta,
-    Pasos, Respuesta, Segmentos, Texto,
+    flechas, Boton, BotonIcono, Campo, Casilla, Desplegable, Dialogo, Icono, ItemMenu, Letra,
+    Nombre, OpcionCarpeta, Pasos, Respuesta, Segmentos, Texto,
 };
-use crate::vista::{nombre, Quietos};
+use crate::vista::{nombre, nombre_de, Quietos};
 
 /// Una ventana abierta encima, con lo que la persona lleva elegido en ella.
 pub(super) enum Aparte {
@@ -56,6 +58,8 @@ pub(super) enum Aparte {
         quietos: Vec<Quietos>,
         renglones: Vec<Quieto>,
     },
+    /// Las copias que ya se apartaron, para mandarlas a la Papelera.
+    Apartadas,
 }
 
 /// Lo que se va escribiendo de una regla.
@@ -113,6 +117,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego)
         Aparte::Opciones { p, no_mover, todo } => opciones(ui, m, p, no_mover, todo, luego),
         Aparte::Regla(r) => regla(ui, m, r, luego),
         Aparte::Problemas { problemas, texto } => lista_de_problemas(ui, problemas, texto, luego),
+        Aparte::Apartadas => apartadas(ui, m, luego),
         Aparte::Quietos {
             raiz,
             quietos,
@@ -607,4 +612,87 @@ fn lista_de_problemas(ui: &Ui, problemas: &[Problemas], texto: &str, luego: &Lue
         luego.copiar(ui, texto.to_string());
     }
     r.is_none()
+}
+
+// ----------------------------------------------------------------- apartadas
+
+fn apartadas(ui: &Ui, m: &Modelo, luego: &Luego) -> bool {
+    /// Un archivo: cómo se llama y cuál queda en su lugar.
+    const ALTO: f32 = 58.0;
+    let lista = &m.copias().apartadas;
+    if lista.is_empty() || m.operacion().is_some() {
+        return false;
+    }
+    let (n, bytes) = m.copias().ocupan();
+    let (texto, boton) = if m.hay_papelera() {
+        (
+            "De cada una queda otra idéntica: lo compruebo antes de mandarla. Desde la Papelera \
+             las podés recuperar, y el lugar se libera cuando la vacíes.",
+            "Mandar a la Papelera",
+        )
+    } else {
+        (
+            "De cada una quedó otra idéntica en su lugar. Si no las necesitás, borralas vos.",
+            "Abrir la carpeta",
+        )
+    };
+    let r = Dialogo::nuevo(
+        format!(
+            "{}, {}",
+            plural(n, "copia apartada", "copias apartadas"),
+            tamano(bytes)
+        ),
+        boton,
+    )
+    .texto(texto)
+    .cancelar("Dejarlas")
+    .ancho(620.0)
+    .mostrar_con(ui.ctx(), "apartadas", |ui| {
+        ui.add_space(14.0);
+        let alto = (lista.len() as f32 * ALTO).min(alto_comodo(ui, 360.0));
+        ScrollArea::vertical()
+            .id_salt("apartadas")
+            .max_height(alto)
+            .show_rows(ui, ALTO, lista.len(), |ui, rango| {
+                ui.set_max_width(ui.available_width() - 14.0);
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                for a in &lista[rango] {
+                    ui.push_id(&a.ruta, |ui| una_apartada(ui, m, a, ALTO, luego));
+                }
+            });
+    });
+    if r == Some(Respuesta::Confirmar) {
+        if m.hay_papelera() {
+            luego.hacer(|m| m.mandar_a_la_papelera());
+        } else if let Some(c) = lista[0].ruta.parent() {
+            let carpeta = c.to_path_buf();
+            luego.hacer(move |m| m.abrir_afuera(&carpeta));
+        }
+    }
+    r.is_none()
+}
+
+fn una_apartada(ui: &mut Ui, m: &Modelo, a: &Apartada, alto: f32, luego: &Luego) {
+    let nombre = nombre_de(&a.ruta);
+    let queda = format!("Queda {}", m.ruta_legible(&a.igual_a));
+    extremos(
+        ui,
+        alto - 1.0,
+        |ui| {
+            let ancho = ui.available_width();
+            ui.allocate_ui_with_layout(vec2(ancho, 40.0), Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add(Nombre::nuevo(nombre));
+                ui.add(Nombre::nuevo(&queda).letra(Letra::Chica).suave());
+            });
+        },
+        |ui| {
+            let ver = BotonIcono::nuevo(Icono::MostrarEnCarpeta, "Mostrar en su carpeta");
+            if ui.add(ver.chico().suave()).clicked() {
+                let ruta = a.ruta.clone();
+                luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
+            }
+        },
+    );
+    linea(ui);
 }

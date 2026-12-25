@@ -3,6 +3,7 @@
 //! La ventana lee el [`Modelo`] y le pide cosas; el modelo no la conoce. Lo que toca el disco
 //! pasa en otros hilos y vuelve como una función que se aplica en [`Modelo::tick`].
 
+mod apartadas;
 pub mod automatico;
 pub mod carteles;
 pub mod copias;
@@ -426,6 +427,7 @@ impl Modelo {
                 if matches!(self.copias.etapa, Etapa::Elegir) {
                     self.copias.donde = self.donde_buscar();
                 }
+                self.leer_apartadas();
             }
             Seccion::Ajustes => self.leer_menu(),
         }
@@ -462,6 +464,7 @@ impl Modelo {
                 self.leer_automatico();
                 self.leer_historial();
             }
+            Seccion::Copias => self.leer_apartadas(),
             _ => {}
         }
     }
@@ -912,6 +915,9 @@ impl Modelo {
         self.contadas = None;
         self.contar_conocidas();
         self.leer_historial();
+        if self.seccion == Seccion::Copias {
+            self.leer_apartadas();
+        }
         if self.dialogo == Some(Dialogo::Cerrar) {
             self.dialogo = None;
         }
@@ -1638,6 +1644,7 @@ impl Modelo {
             Accion::DevolverConOtroNombre(ids) => self.deshacer_con_otro_nombre(ids),
             Accion::DevolverUnoConOtroNombre(a) => self.devolver(a, true),
             Accion::VerHistorial => self.ir_a(Seccion::Historial),
+            Accion::AbrirPapelera => self.afuera(Path::new("la Papelera"), |s| s.abrir_papelera()),
             Accion::Enlace(url) => self.abrir_enlace(&url),
             Accion::CrearRegla => self.crear_regla(),
             Accion::Reiniciar => self.editar_automatico(|_| {}),

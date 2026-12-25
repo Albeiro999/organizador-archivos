@@ -33,6 +33,11 @@ pub fn abrir_enlace(url: &str) -> io::Result<()> {
     en_otro_hilo(move || interno::abrir_enlace(&url))
 }
 
+/// Abre la Papelera.
+pub fn abrir_papelera() -> io::Result<()> {
+    en_otro_hilo(interno::abrir_papelera)
+}
+
 /// La ruta completa, si hay algo ahí.
 fn existente(ruta: &Path) -> io::Result<std::path::PathBuf> {
     // Sin seguir enlaces: un acceso roto también se puede mostrar.
@@ -127,6 +132,10 @@ mod interno {
         ejecutar(url.as_ref())
     }
 
+    pub fn abrir_papelera() -> io::Result<()> {
+        ejecutar("shell:RecycleBinFolder".as_ref())
+    }
+
     fn ejecutar(que: &OsStr) -> io::Result<()> {
         let _com = Com::iniciar();
         let que = ancho(que);
@@ -202,6 +211,10 @@ mod interno {
             // No hay una forma común a todos los escritorios de dejarlo seleccionado.
             lanzar(&[ruta.parent().unwrap_or(ruta).as_os_str()])
         }
+    }
+
+    pub fn abrir_papelera() -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     pub fn abrir_enlace(url: &str) -> io::Result<()> {

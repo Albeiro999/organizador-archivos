@@ -165,6 +165,8 @@ fn si_no_se_puede_se_dice_y_se_puede_cortar() {
     let motivo = Porque::NoSePudo(ClaseFallo::Permiso);
     assert_eq!(e.enviadas, 0);
     assert!(e.quedaron.len() == 3 && e.quedaron.iter().all(|(_, p)| *p == motivo));
+    let e = enviar_con(&v[..1], &|_| Err(io::ErrorKind::Unsupported.into()));
+    assert_eq!(e.quedaron[0].1, Porque::SinPapelera);
 
     let hechas = std::cell::Cell::new(0);
     let mut s = Seguimiento {

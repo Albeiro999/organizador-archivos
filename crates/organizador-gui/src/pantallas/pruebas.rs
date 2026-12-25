@@ -626,6 +626,11 @@ fn recorrer(x: &mut Mesa, d: &Path, mut ver: impl FnMut(&mut Mesa, &str)) {
     x.m().buscar_copias();
     x.hasta("encontrarlas", |x| x.m().copias().resultado().is_some());
     ver(x, "las copias");
+    x.m().apartar_copias();
+    x.hasta("apartarlas", |x| x.m().copias().ocupan().0 > 0);
+    ver(x, "las copias apartadas");
+    x.m().copias_mut().volver();
+    ver(x, "dónde buscar, con copias apartadas");
     x.m().ir_a(Seccion::Historial);
     ver(x, "el historial");
     let id = x.m().historial().filas.as_ref().unwrap()[0].id.clone();
@@ -705,6 +710,14 @@ fn los_dialogos_entran() {
         revisar(&mut x, "las opciones");
         x.m().ordenar(false);
         x.quieta();
+        x.m().ir_a(Seccion::Copias);
+        x.m().buscar_copias();
+        x.hasta("encontrarlas", |x| x.m().copias().resultado().is_some());
+        x.m().apartar_copias();
+        x.hasta("apartarlas", |x| x.m().copias().ocupan().0 > 0);
+        x.quieta();
+        x.boton("Mandar a la Papelera").click_accesskit();
+        revisar(&mut x, "las copias apartadas");
         x.m().ir_a(Seccion::Historial);
         x.m().preguntar(Dialogo::OlvidarTodo);
         revisar(&mut x, "vaciar el historial");

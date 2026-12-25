@@ -43,7 +43,7 @@ pub(super) fn mostrar(ui: &Ui, m: &Modelo, ventana: Rect, luego: &Luego) {
 fn a_la_vista(m: &Modelo, o: &Operacion) -> bool {
     match m.seccion() {
         Seccion::Ordenar => m.pestana().is_some_and(|p| o.es_de(p.id)),
-        Seccion::Copias => o.que == Que::Apartar,
+        Seccion::Copias => matches!(o.que, Que::Apartar | Que::Papelera),
         _ => false,
     }
 }

@@ -41,6 +41,8 @@ pub enum Porque {
     Cambio,
     /// La que se había conservado ya no está o dejó de ser igual: esta podría ser la última.
     EsLaUnica,
+    /// En ese disco no hay Papelera, o no entra y la persona no quiso borrarla.
+    SinPapelera,
     /// No se pudo.
     NoSePudo(ClaseFallo),
 }
@@ -109,7 +111,11 @@ pub fn mandar(
         let no_se_pudo = |e: &io::Error| Some(Porque::NoSePudo(clase_de(e)));
         let porque = match revisar(a, s.detener) {
             Ok(Some(p)) => Some(p),
-            Ok(None) => papelera(&a.ruta).err().and_then(|e| no_se_pudo(&e)),
+            Ok(None) => match papelera(&a.ruta) {
+                Ok(()) => None,
+                Err(e) if e.kind() == io::ErrorKind::Unsupported => Some(Porque::SinPapelera),
+                Err(e) => no_se_pudo(&e),
+            },
             Err(Error::Cancelado) => break,
             Err(Error::Io(e)) => no_se_pudo(&e),
             Err(e) => return Err(e),

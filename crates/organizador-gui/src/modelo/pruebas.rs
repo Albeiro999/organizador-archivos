@@ -653,6 +653,45 @@ fn apartar_copias_y_volver_atras() {
 }
 
 #[test]
+fn las_copias_apartadas_se_mandan_a_la_papelera() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("Fotos", &["Viaje/playa.jpg", "Casa/mesa.jpg", "otra.jpg"]);
+    fs::copy(d.join("Viaje/playa.jpg"), d.join("playa (1).jpg")).unwrap();
+    fs::copy(d.join("Casa/mesa.jpg"), d.join("mesa (1).jpg")).unwrap();
+    b.arrancar();
+    b.m().ir_a(Seccion::Copias);
+    b.m().buscar_copias_tambien_en(&d);
+    b.m().buscar_copias();
+    b.hasta("encontrarlas", |m| m.copias().resultado().is_some());
+    b.m().apartar_copias();
+    b.hasta("contarlas", |m| m.copias().ocupan().0 == 2);
+    b.quieto();
+
+    // Una se quedó sin la otra: no se manda.
+    fs::remove_file(d.join("Casa/mesa.jpg")).unwrap();
+    b.m().mandar_a_la_papelera();
+    b.hasta("mandarlas", |m| m.copias().ocupan().0 == 1);
+    b.quieto();
+    let mandadas = b.sistema.tomar();
+    assert!(mandadas.len() == 1 && mandadas[0].contains("playa (1).jpg"));
+    let c = b.m().carteles().last().unwrap().clone();
+    assert_eq!(
+        (c.texto.as_str(), c.tono),
+        ("1 copia en la Papelera", Tono::Aviso)
+    );
+    assert!(c.detalles.iter().any(|d| d.contains("puede ser la única")));
+    assert_eq!(c.botones[0].1, Accion::AbrirPapelera);
+    assert!(matches!(b.m().copias().etapa, Etapa::Elegir));
+    assert_eq!(todo(&d).iter().filter(|r| r.contains("mesa")).count(), 1);
+
+    // Al volver a la pantalla se acuerda de la que quedó.
+    b.arrancar();
+    assert_eq!(b.m().copias().ocupan().0, 0);
+    b.m().ir_a(Seccion::Copias);
+    b.hasta("recordarla", |m| m.copias().ocupan().0 == 1);
+}
+
+#[test]
 fn avisa_si_hay_una_version_nueva() {
     let mut b = Banco::nuevo();
     b.arrancar();

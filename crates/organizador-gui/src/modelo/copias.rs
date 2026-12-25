@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use organizador_core::apartadas::Apartada;
 use organizador_core::duplicados::{Avance, Copia, Hallazgos};
 
 use super::hecho::Hecho;
@@ -99,7 +100,11 @@ pub struct Copias {
     pub donde: Vec<Donde>,
     /// En qué está.
     pub etapa: Etapa,
+    /// Las que ya se apartaron y siguen en «Copias para revisar».
+    pub apartadas: Arc<Vec<Apartada>>,
     pub(super) version: u64,
+    /// Qué lectura de las apartadas es la última que se pidió.
+    pub(super) lectura: u64,
 }
 
 impl Copias {
@@ -131,6 +136,12 @@ impl Copias {
             Etapa::Lista(r) => Some(r),
             _ => None,
         }
+    }
+
+    /// Cuántas siguen apartadas y cuánto ocupan.
+    pub fn ocupan(&self) -> (usize, u64) {
+        let bytes = self.apartadas.iter().map(|a| a.huella.tamano).sum();
+        (self.apartadas.len(), bytes)
     }
 
     /// Elige cuál se queda en su lugar.

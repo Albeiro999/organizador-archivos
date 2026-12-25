@@ -28,7 +28,9 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
     let lugar = marco(ui, ventana, false, true);
     let zona = margen(lugar.hoja).with_min_y(lugar.hoja.top() + 30.0);
     let c = m.copias();
-    let apartando = m.operacion().filter(|o| o.que == Que::Apartar);
+    let apartando = m
+        .operacion()
+        .filter(|o| matches!(o.que, Que::Apartar | Que::Papelera));
     let titulo = match apartando {
         Some(o) => textos::operacion(o, m.ahora()),
         None => textos::copias(c),
@@ -52,20 +54,25 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
     let cuerpo = zona.with_min_y(fin + 18.0);
     if let Some(o) = apartando {
         en(ui, cuerpo, abajo(), |ui| avance(ui, o.fraccion()));
-        return pie(
-            ui,
-            lugar.pie,
-            "Van a «Copias para revisar». No se borra nada.",
-            |ui| {
-                ui.add(BotonPrincipal::nuevo("Apartando").ocupado(true));
-                if ui
-                    .add_enabled(!o.deteniendo(), Boton::nuevo("Detener"))
-                    .clicked()
-                {
-                    luego.hacer(|m| m.detener());
-                }
-            },
-        );
+        let (frase, boton) = match o.que {
+            Que::Papelera => (
+                "De cada una queda otra idéntica en su lugar.",
+                "Mandando a la Papelera",
+            ),
+            _ => (
+                "Van a «Copias para revisar». No se borra nada.",
+                "Apartando",
+            ),
+        };
+        return pie(ui, lugar.pie, frase, |ui| {
+            ui.add(BotonPrincipal::nuevo(boton).ocupado(true));
+            if ui
+                .add_enabled(!o.deteniendo(), Boton::nuevo("Detener"))
+                .clicked()
+            {
+                luego.hacer(|m| m.detener());
+            }
+        });
     }
     match &c.etapa {
         Etapa::Elegir => donde(ui, v, m, cuerpo, lugar.pie, luego),
@@ -112,6 +119,7 @@ fn avance(ui: &mut Ui, cuanto: f32) {
 
 fn donde(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, al_pie: Rect, luego: &Luego) {
     let hay = !m.copias().elegidas().is_empty();
+    let zona = las_apartadas(ui, v, m, zona);
     en(ui, zona, abajo(), |ui| {
         ScrollArea::vertical()
             .id_salt("dónde buscar")
@@ -157,6 +165,23 @@ fn donde(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, al_pie: Rect, l
             luego.hacer(|m| m.buscar_copias());
         }
     });
+}
+
+/// Lo que ya se apartó no se olvida: sigue ocupando lugar hasta que la persona decida.
+fn las_apartadas(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect) -> Rect {
+    let Some(texto) = textos::apartadas(m.copias()) else {
+        return zona;
+    };
+    let ancho = 620.0_f32.min(zona.width());
+    let fin = en(ui, zona.with_max_x(zona.left() + ancho), abajo(), |ui| {
+        Aviso::nuevo(Tono::Nota, texto).mostrar(ui, |ui| {
+            if ui.add(Boton::nuevo("Revisarlas").chico()).clicked() {
+                v.aparte = Some(Aparte::Apartadas);
+            }
+        });
+        ui.min_rect().bottom()
+    });
+    zona.with_min_y(fin + 26.0)
 }
 
 // ----------------------------------------------------------------- resultados
@@ -402,8 +427,13 @@ fn hecho(
     };
     pie(ui, al_pie, frase, |ui| {
         if h.total() > 0 {
-            let abrir = BotonPrincipal::nuevo("Abrir las copias");
-            if ui.add(abrir).clicked() {
+            if m.hay_papelera() && !m.copias().apartadas.is_empty() {
+                let mandar = BotonPrincipal::nuevo("Mandar a la Papelera");
+                if ui.add_enabled(m.operacion().is_none(), mandar).clicked() {
+                    v.aparte = Some(Aparte::Apartadas);
+                }
+            }
+            if ui.add(Boton::nuevo("Abrir las copias")).clicked() {
                 let raices = m.copias().elegidas();
                 luego.hacer(move |m| {
                     let donde = raices.into_iter().map(|r| r.join(COPIAS));

@@ -5,7 +5,7 @@
 //! `ORGANIZADOR_HOME=/tmp/datos cargo run --example ventana -- CARPETA...`
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -20,6 +20,7 @@ use organizador_gui::sistema::{Arranque, Escritorio, Sistema};
 
 struct Vitrina {
     real: Escritorio,
+    datos: PathBuf,
     arranque: AtomicBool,
     menu: AtomicBool,
 }
@@ -42,6 +43,18 @@ impl Sistema for Vitrina {
     }
     fn leer_de_internet(&self, _: &str, _: &str) -> io::Result<String> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+    fn hay_papelera(&self) -> bool {
+        true
+    }
+    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()> {
+        let papelera = self.datos.join("papelera");
+        std::fs::create_dir_all(&papelera)?;
+        std::fs::rename(ruta, papelera.join(ruta.file_name().unwrap_or_default()))
+    }
+    fn abrir_papelera(&self) -> io::Result<()> {
+        eprintln!("abrir la Papelera");
+        Ok(())
     }
     fn puede_ser_automatico(&self) -> bool {
         true
@@ -92,6 +105,7 @@ fn main() -> eframe::Result {
     };
     let sistema = Arc::new(Vitrina {
         real: Escritorio::nuevo(datos.clone()),
+        datos: datos.clone(),
         arranque: AtomicBool::new(true),
         menu: AtomicBool::new(true),
     });

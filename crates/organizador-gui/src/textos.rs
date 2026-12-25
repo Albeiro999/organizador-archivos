@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDateTime;
+use organizador_core::apartadas::{Envio, Porque};
 use organizador_core::automatico::{Cada, Cuidado, Espera, Situacion, Vigilada};
 use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
 use organizador_core::protegidos::Motivo;
@@ -335,6 +336,7 @@ pub fn operacion(o: &Operacion, ahora: Instant) -> Titulo {
         Que::Ordenar => "Guardando",
         Que::Deshacer => "Devolviendo",
         Que::Apartar => "Apartando",
+        Que::Papelera => "Mandando a la Papelera",
     };
     let bajada = if o.deteniendo() {
         "Deteniendo. Termina con el archivo que está moviendo.".to_string()
@@ -674,7 +676,15 @@ pub fn copias(c: &Copias) -> Titulo {
                 "{} en su propia carpeta",
                 plural(h.total(), "copia", "copias")
             ),
-            "Están en «Copias para revisar». Miralas y, si no las necesitás, borralas vos.",
+            match c.ocupan() {
+                (_, 0) => "Están en «Copias para revisar».".to_string(),
+                (n, bytes) => format!(
+                    "{} en «Copias para revisar» y todavía {} {}.",
+                    segun(n, "Está", "Están"),
+                    segun(n, "ocupa", "ocupan"),
+                    tamano(bytes)
+                ),
+            },
         ),
         Etapa::Problema(e) => titulo("No se pudo buscar", e.clone()),
     }
@@ -682,6 +692,65 @@ pub fn copias(c: &Copias) -> Titulo {
 
 fn comparados(n: usize) -> String {
     format!("{} {}", segun(n, "comparó", "compararon"), archivos(n))
+}
+
+/// Las que ya se apartaron y siguen ocupando lugar.
+pub fn apartadas(c: &Copias) -> Option<String> {
+    let (n, bytes) = c.ocupan();
+    (n > 0).then(|| {
+        format!(
+            "Tenés {} que todavía {} {}.",
+            plural(n, "copia apartada", "copias apartadas"),
+            segun(n, "ocupa", "ocupan"),
+            tamano(bytes)
+        )
+    })
+}
+
+/// Cómo terminó de mandarlas a la Papelera: una frase y lo que haya que saber.
+pub fn envio(e: &Envio) -> (String, Vec<String>) {
+    let titulo = match e.enviadas {
+        0 => "No se mandó ninguna copia a la Papelera".to_string(),
+        n => format!("{} en la Papelera", plural(n, "copia", "copias")),
+    };
+    let mut detalles = Vec::new();
+    if e.enviadas > 0 {
+        detalles.push(format!("Cuando la vacíes se liberan {}.", tamano(e.bytes)));
+    }
+    let cuantas = |p: &dyn Fn(&Porque) -> bool| e.quedaron.iter().filter(|(_, x)| p(x)).count();
+    let mut contar = |n: usize, uno: &str, varias: &str| {
+        if n > 0 {
+            detalles.push(format!("{} {}", miles(n), segun(n, uno, varias)));
+        }
+    };
+    contar(
+        cuantas(&|p| *p == Porque::EsLaUnica),
+        "se quedó: no encontré la otra igual, así que puede ser la única.",
+        "se quedaron: no encontré la otra igual, así que pueden ser las únicas.",
+    );
+    contar(
+        cuantas(&|p| *p == Porque::Cambio),
+        "se quedó porque cambió después de apartarla.",
+        "se quedaron porque cambiaron después de apartarlas.",
+    );
+    contar(
+        cuantas(&|p| *p == Porque::SinPapelera),
+        "se quedó: ahí no hay Papelera, o no entra. Si no la necesitás, borrala vos.",
+        "se quedaron: ahí no hay Papelera, o no entran. Si no las necesitás, borralas vos.",
+    );
+    let mut clases: Vec<_> = e
+        .quedaron
+        .iter()
+        .filter_map(|(_, p)| match p {
+            Porque::NoSePudo(c) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    clases.sort();
+    for grupo in clases.chunk_by(|a, b| a == b) {
+        detalles.push(format!("{}.", grupo[0].contar(grupo.len())));
+    }
+    (titulo, detalles)
 }
 
 /// Lo que no se pudo comparar, si hay algo.

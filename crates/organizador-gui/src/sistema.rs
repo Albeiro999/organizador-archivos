@@ -8,7 +8,7 @@ use std::time::Duration;
 use organizador_core::lugares::{self, Lugar};
 pub use organizador_sistema::escritorio::inicio::Arranque;
 use organizador_sistema::escritorio::instancia::{self, Papel};
-use organizador_sistema::escritorio::{abrir, inicio, menu, red, residente, Identidad};
+use organizador_sistema::escritorio::{abrir, inicio, menu, papelera, red, residente, Identidad};
 use organizador_sistema::reloj;
 
 use crate::argumentos;
@@ -39,6 +39,13 @@ pub trait Sistema: Send + Sync {
     fn abrir_enlace(&self, url: &str) -> io::Result<()>;
     /// Lee una página de internet.
     fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String>;
+
+    /// Si hay una Papelera que se pueda usar.
+    fn hay_papelera(&self) -> bool;
+    /// Manda un archivo a la Papelera. Si no puede, lo deja donde está: nunca lo borra.
+    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()>;
+    /// La abre.
+    fn abrir_papelera(&self) -> io::Result<()>;
 
     /// Hace cuánto está encendida la computadora, si se puede saber.
     fn encendida_hace(&self) -> Option<Duration> {
@@ -138,6 +145,18 @@ impl Sistema for Escritorio {
         red::leer(servidor, ruta, 512 * 1024, Duration::from_secs(20))
     }
 
+    fn hay_papelera(&self) -> bool {
+        papelera::disponible()
+    }
+
+    fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()> {
+        papelera::mandar(ruta)
+    }
+
+    fn abrir_papelera(&self) -> io::Result<()> {
+        abrir::abrir_papelera()
+    }
+
     fn encendida_hace(&self) -> Option<Duration> {
         reloj::encendida_hace()
     }
@@ -215,6 +234,8 @@ pub mod prueba {
         pub internet: Mutex<Option<String>>,
         /// Arranque, segundo plano y menú.
         pub encendidos: Mutex<(bool, bool, bool)>,
+        /// No tiene Papelera.
+        pub sin_papelera: bool,
     }
 
     impl DeMentira {
@@ -260,6 +281,17 @@ pub mod prueba {
                 .ok()
                 .and_then(|i| i.clone())
                 .ok_or_else(|| io::ErrorKind::NotConnected.into())
+        }
+        fn hay_papelera(&self) -> bool {
+            !self.sin_papelera
+        }
+        fn mandar_a_la_papelera(&self, ruta: &Path) -> io::Result<()> {
+            self.anotar(format!("papelera {}", ruta.display()));
+            std::fs::remove_file(ruta)
+        }
+        fn abrir_papelera(&self) -> io::Result<()> {
+            self.anotar("abrir la papelera".into());
+            Ok(())
         }
         fn puede_ser_automatico(&self) -> bool {
             true

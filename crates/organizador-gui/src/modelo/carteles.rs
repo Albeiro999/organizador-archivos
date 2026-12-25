@@ -31,6 +31,8 @@ pub enum Accion {
     DevolverUnoConOtroNombre(Encontrado),
     /// Ir al historial.
     VerHistorial,
+    /// Abrir la Papelera.
+    AbrirPapelera,
     /// Abrir una página.
     Enlace(String),
     /// Copiar un texto.

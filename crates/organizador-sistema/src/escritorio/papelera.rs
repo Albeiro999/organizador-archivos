@@ -8,9 +8,9 @@ pub fn disponible() -> bool {
     cfg!(windows)
 }
 
-/// Manda un archivo a la Papelera. Si ahí no puede quedar (en un pendrive o en la red no hay,
-/// o el archivo no entra) falla con [`io::ErrorKind::Unsupported`] y lo deja donde está: esta
-/// función nunca borra nada.
+/// Manda un archivo a la Papelera. Donde no hay (un pendrive, la red, o si la persona la
+/// desactivó) falla con [`io::ErrorKind::Unsupported`] y lo deja en su lugar. Si es más grande
+/// que la Papelera, Windows pregunta si lo borra: con un «No», también queda en su lugar.
 pub fn mandar(ruta: &Path) -> io::Result<()> {
     interno::mandar(ruta)
 }
@@ -27,11 +27,21 @@ mod interno {
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{
         FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
-        IShellItem, SHCreateItemFromParsingName, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE,
-        FOF_NO_UI, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+        IShellItem, SHCreateItemFromParsingName, COPYENGINE_E_CANCELLED,
+        COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE,
+        FOF_NO_UI, FOF_WANTNUKEWARNING, TSF_DELETE_RECYCLE_IF_POSSIBLE,
     };
 
     use super::super::win::{comprobar, sin_prefijo, Com};
+
+    /// Sin ventanas, salvo una. Un archivo que no entra en la Papelera, sin
+    /// `FOF_WANTNUKEWARNING`, Windows lo borra para siempre y dice que salió bien.
+    const OPCIONES: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(
+        FOF_NO_UI.0 | FOF_WANTNUKEWARNING.0 | FOFX_ADDUNDORECORD.0 | FOFX_RECYCLEONDELETE.0,
+    );
+
+    /// La persona contestó que no.
+    const DIJO_QUE_NO: [i32; 2] = [COPYENGINE_E_USER_CANCELLED.0, COPYENGINE_E_CANCELLED.0];
 
     /// Lo que se fue sabiendo mientras Windows trabajaba.
     #[derive(Default)]
@@ -47,15 +57,14 @@ mod interno {
         let ruta = std::path::absolute(ruta)?;
         let novedades = Rc::new(Novedades::default());
         let hecho = pedir(&ruta, &novedades);
-        if novedades.sin_papelera.get() {
+        let resultado = novedades.resultado.get().map_or(0, |r| r.0);
+        if novedades.sin_papelera.get() || DIJO_QUE_NO.contains(&resultado) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "ahí no hay Papelera",
+                "no entra en la Papelera, o ahí no hay",
             ));
         }
-        if let Some(r) = novedades.resultado.get() {
-            comprobar(r.0)?;
-        }
+        comprobar(resultado)?;
         hecho.map_err(|e| comprobar(e.code().0).err().unwrap_or_else(|| e.into()))?;
         // Dice que terminó bien aunque no haya hecho nada: por ejemplo, si algo lo frenó.
         if ruta.symlink_metadata().is_ok() {
@@ -71,7 +80,7 @@ mod interno {
         // final de la función.
         unsafe {
             let o: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
-            o.SetOperationFlags(FOF_NO_UI | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE)?;
+            o.SetOperationFlags(OPCIONES)?;
             let que: IShellItem = SHCreateItemFromParsingName(&nombre, None)?;
             o.DeleteItem(&que, &freno)?;
             o.PerformOperations()

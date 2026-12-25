@@ -16,6 +16,8 @@ pub enum Que {
     Deshacer,
     /// Apartar copias.
     Apartar,
+    /// Mandar a la Papelera las que ya estaban apartadas.
+    Papelera,
 }
 
 /// Una operación en curso.
