@@ -100,6 +100,8 @@ pub struct Copias {
     /// En qué está.
     pub etapa: Etapa,
     pub(super) version: u64,
+    /// Después de buscar se movieron archivos: lo encontrado puede no estar donde dice.
+    pub(super) vencida: bool,
 }
 
 impl Copias {
@@ -158,6 +160,7 @@ impl Copias {
             cancelar.store(true, Ordering::Relaxed);
         }
         self.version += 1;
+        self.vencida = false;
         self.etapa = Etapa::Elegir;
     }
 

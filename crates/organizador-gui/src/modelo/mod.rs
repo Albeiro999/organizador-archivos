@@ -13,6 +13,8 @@ pub mod operacion;
 pub mod pestana;
 
 #[cfg(test)]
+pub(crate) mod mono;
+#[cfg(test)]
 pub(crate) mod pruebas;
 
 use std::path::{Path, PathBuf};
@@ -169,8 +171,16 @@ pub struct Modelo {
     ahora: Instant,
     proximo_id: u64,
     guardar_a: Option<Instant>,
+    /// Los ajustes que hay en el disco no se pudieron leer: no se escribe encima.
+    sin_leer: bool,
+    /// No se pudieron guardar los ajustes: se vuelve a probar al cerrar.
+    sin_guardar: Arc<AtomicBool>,
     contando: bool,
+    /// Cambió algo mientras se contaba: hay que contar otra vez.
+    contar_otra_vez: bool,
     contadas: Option<Instant>,
+    /// Cuándo volver a mirar todo, si lo que se ve puede haber quedado viejo.
+    mirar_a: Option<Instant>,
     revisar_automatico_a: Option<Instant>,
     preparando_deshacer: bool,
     cierre: Cierre,
@@ -218,8 +228,12 @@ impl Modelo {
             ahora: Instant::now(),
             proximo_id: 0,
             guardar_a: lectura.primera_vez.then(Instant::now),
+            sin_leer: lectura.sin_leer.is_some(),
+            sin_guardar: Arc::default(),
             contando: false,
+            contar_otra_vez: false,
             contadas: None,
+            mirar_a: None,
             revisar_automatico_a: None,
             preparando_deshacer: false,
             cierre: Cierre::No,
@@ -234,6 +248,19 @@ impl Modelo {
                     "Los anteriores quedaron guardados en {}.",
                     aparte.display()
                 )],
+                Vec::new(),
+            );
+        }
+        if let Some(e) = lectura.sin_leer {
+            m.avisar(
+                Tono::Aviso,
+                "Ahora no se pueden leer tus ajustes ni tus reglas.",
+                vec![
+                    format!("Los tiene otro programa o no hay permiso: {e}."),
+                    "Siguen guardados. Cerrá el programa y volvé a abrirlo: mientras tanto, lo \
+                     que cambies en Ajustes no se guarda."
+                        .into(),
+                ],
                 Vec::new(),
             );
         }
@@ -329,6 +356,7 @@ impl Modelo {
         self.ajustes
             .version_nueva
             .as_deref()
+            .filter(|_| self.ajustes.avisar_versiones)
             .filter(|v| novedades::es_mas_nueva(v, env!("CARGO_PKG_VERSION")))
     }
     /// Para entregarle algo desde otro hilo (por ejemplo, la carpeta que se eligió).
@@ -357,6 +385,10 @@ impl Modelo {
             self.revisar_automatico_a = None;
             self.leer_automatico();
         }
+        if self.mirar_a.is_some_and(|t| t <= ahora) {
+            self.mirar_a = None;
+            self.al_volver();
+        }
         self.carteles.retain(|c| c.hasta.is_none_or(|h| h > ahora));
 
         // Lo que espera lugar para analizarse arranca cuando termina otro.
@@ -367,6 +399,7 @@ impl Modelo {
             .chain(self.guardar_a)
             .chain(self.historial.buscar_a)
             .chain(self.revisar_automatico_a)
+            .chain(self.mirar_a)
             .chain(self.carteles.iter().filter_map(|c| c.hasta))
             .map(|h| h.saturating_duration_since(ahora));
         // Lo que muestra un avance se redibuja seguido.
@@ -420,7 +453,9 @@ impl Modelo {
             Seccion::Automatico => self.leer_automatico(),
             Seccion::Historial => self.leer_historial(),
             Seccion::Copias => {
-                if matches!(self.copias.etapa, Etapa::Elegir) {
+                if self.copias.vencida {
+                    self.buscar_copias();
+                } else if matches!(self.copias.etapa, Etapa::Elegir) {
                     self.copias.donde = self.donde_buscar();
                 }
             }
@@ -443,14 +478,25 @@ impl Modelo {
         if self.operacion.is_some() {
             return;
         }
+        // Lo que se acaba de mirar, o se está mirando, puede no tener lo último: se vuelve a
+        // mirar en un rato en vez de hacerlo dos veces seguidas.
+        let ahora = self.ahora;
+        let reciente = |t: Instant| ahora.saturating_duration_since(t) < RECIENTE;
+        let mut falta = self.contando || self.contadas.is_some_and(reciente);
+        falta &= self.seccion == Seccion::Ordenar && self.actual.is_none();
         for i in 0..self.pestanas.len() {
             let p = &self.pestanas[i];
-            let viejo = p
-                .termino
-                .is_some_and(|t| self.ahora.saturating_duration_since(t) >= RECIENTE);
-            if viejo && !p.analizando() && p.pendiente.is_none() {
+            if p.pendiente.is_some() {
+                continue;
+            }
+            if p.analizando() || p.termino.is_some_and(reciente) {
+                falta = true;
+            } else {
                 self.analizar(i);
             }
+        }
+        if falta {
+            self.mirar_a = Some(self.ahora + RECIENTE);
         }
         match self.seccion {
             Seccion::Ordenar if self.actual.is_none() => self.contar_conocidas(),
@@ -782,11 +828,11 @@ impl Modelo {
         }
         self.contando = true;
         let trabajo: Vec<_> = self
-            .conocidas
+            .lugares
             .iter()
-            .map(|c| {
-                let p = self.ajustes.preferencias_de(&c.lugar.ruta);
-                (c.lugar.ruta.clone(), p.modo, self.opciones(&p))
+            .map(|l| {
+                let p = self.ajustes.preferencias_de(&l.ruta);
+                (l.ruta.clone(), p.modo, self.opciones(&p))
             })
             .collect();
         let t = self.trabajos.clone();
@@ -804,11 +850,17 @@ impl Modelo {
                     t.enviar(Box::new(move |m| m.conto(&ruta, cuanto)));
                 }
             },
-            |m, _| {
-                m.contando = false;
-                m.contadas = Some(m.ahora);
-            },
+            |m, _| m.termino_de_contar(),
         );
+    }
+
+    fn termino_de_contar(&mut self) {
+        self.contando = false;
+        if std::mem::take(&mut self.contar_otra_vez) {
+            self.contar_conocidas();
+        } else {
+            self.contadas = Some(self.ahora);
+        }
     }
 
     fn conto(&mut self, ruta: &Path, cuanto: Option<Cuanto>) {
@@ -818,15 +870,32 @@ impl Modelo {
             (Some(i), None) => {
                 self.conocidas.remove(i);
             }
-            _ => {}
+            // Volvió a estar: por ejemplo, está en un disco externo.
+            (None, Some(cuanto)) => {
+                let orden = |r: &Path| self.lugares.iter().position(|l| l.ruta == r);
+                let Some(lugar) = orden(ruta).map(|i| self.lugares[i].clone()) else {
+                    return;
+                };
+                let despues = |c: &Conocida| orden(&c.lugar.ruta) > orden(ruta);
+                let i = self.conocidas.iter().position(despues);
+                let i = i.unwrap_or(self.conocidas.len());
+                self.conocidas.insert(i, Conocida { lugar, cuanto });
+            }
+            (None, None) => {}
         }
     }
 
     // ------------------------------------------------------------- ordenar
 
+    /// Si no se puede empezar a mover nada: ya se está moviendo algo, o la ventana se va y lo
+    /// que empiece quedaría a la mitad.
+    fn ocupado(&self) -> bool {
+        self.operacion.is_some() || self.cierre == Cierre::Ya
+    }
+
     /// Ordena la carpeta que se está mirando o todas las abiertas.
     pub fn ordenar(&mut self, todas: bool) {
-        if self.operacion.is_some() {
+        if self.ocupado() {
             return;
         }
         let mut de = Vec::new();
@@ -907,8 +976,15 @@ impl Modelo {
             p.cambio(self.ahora, Duration::ZERO);
         }
         self.contadas = None;
+        self.contar_otra_vez = self.contando;
         self.contar_conocidas();
         self.leer_historial();
+        if matches!(self.copias.etapa, Etapa::Lista(_) | Etapa::Buscando { .. }) {
+            self.copias.vencida = true;
+            if self.seccion == Seccion::Copias {
+                self.buscar_copias();
+            }
+        }
         if self.dialogo == Some(Dialogo::Cerrar) {
             self.dialogo = None;
         }
@@ -969,7 +1045,7 @@ impl Modelo {
 
     /// Vuelve atrás estas operaciones. Si hay algo que la persona no espera, antes pregunta.
     pub fn pedir_deshacer(&mut self, ids: Vec<String>) {
-        if self.operacion.is_some() || self.preparando_deshacer || ids.is_empty() {
+        if self.ocupado() || self.preparando_deshacer || ids.is_empty() {
             return;
         }
         self.preparando_deshacer = true;
@@ -1011,7 +1087,7 @@ impl Modelo {
     }
 
     fn deshacer(&mut self, ids: Vec<String>, total: usize, con_otro_nombre: bool) {
-        if self.operacion.is_some() {
+        if self.ocupado() {
             return;
         }
         let o = Operacion::nueva(Que::Deshacer, total, self.ahora);
@@ -1151,6 +1227,7 @@ impl Modelo {
         let texto = self.historial.busqueda().to_string();
         let version = self.historial.version_busqueda;
         let indice = self.historial.indice.clone();
+        let lectura = self.historial.lectura;
         self.lanzar(
             "buscar",
             move || {
@@ -1169,12 +1246,8 @@ impl Modelo {
                 (i, v, total)
             },
             move |m, r| {
-                let (indice, hallados, total) = r.unwrap_or_default();
-                m.historial.indice = Some(indice);
-                if m.historial.version_busqueda == version {
-                    m.historial.hallados = Some(hallados);
-                    m.historial.coinciden = total;
-                }
+                m.historial
+                    .encontro(lectura, version, r.unwrap_or_default())
             },
         );
     }
@@ -1267,7 +1340,7 @@ impl Modelo {
             return;
         };
         let (cuantas, _) = r.cuenta();
-        if self.operacion.is_some() || cuantas == 0 {
+        if self.ocupado() || cuantas == 0 {
             return;
         }
         let raices = self.copias.elegidas();
@@ -1313,26 +1386,30 @@ impl Modelo {
             return;
         }
         let version = self.automatico.version;
-        let (s, ajustes, t) = (
-            self.sistema.clone(),
-            self.ajustes.clone(),
-            self.trabajos.clone(),
-        );
+        let (s, t) = (self.sistema.clone(), self.trabajos.clone());
+        // En la misma fila que los cambios: si hay uno sin guardar, se lee después de él.
+        self.fila.agregar(move || {
+            let config = Configuracion::cargar();
+            let (arranque, en_marcha) = (s.arranque(), s.hay_segundo_plano());
+            t.enviar(Box::new(move |m| {
+                if m.automatico.version == version {
+                    m.automatico.config = config;
+                    m.automatico.arranque = Some(arranque);
+                    m.automatico.en_marcha = en_marcha;
+                    m.mirar_situaciones();
+                    m.retomar_automatico();
+                }
+            }));
+        });
+    }
+
+    /// Cuenta lo que hay en cada carpeta que se cuida. Puede tardar.
+    fn mirar_situaciones(&mut self) {
+        let version = self.automatico.version;
+        let (config, ajustes) = (self.automatico.config.clone(), self.ajustes.clone());
         self.lanzar(
             "automático",
             move || {
-                let config = Configuracion::cargar();
-                let (arranque, en_marcha) = (s.arranque(), s.hay_segundo_plano());
-                let c = config.clone();
-                // Contar lo que hay en cada carpeta puede tardar: lo demás se muestra ya.
-                t.enviar(Box::new(move |m| {
-                    if m.automatico.version == version {
-                        m.automatico.config = c;
-                        m.automatico.arranque = Some(arranque);
-                        m.automatico.en_marcha = en_marcha;
-                        m.retomar_automatico();
-                    }
-                }));
                 Vigilante::abrir()
                     .map(|v| v.situacion(&config, &|r| ajustes.para_automatico(r)))
                     .unwrap_or_default()
@@ -1345,16 +1422,24 @@ impl Modelo {
         );
     }
 
-    /// Al abrir la ventana, si hay carpetas para cuidar y nadie las cuida (se cerró, se
-    /// actualizó el programa), vuelve a poner en marcha al que lo hace. Lo intenta una vez.
+    /// Si hay carpetas para cuidar y nadie las cuida (se cerró, se actualizó el programa),
+    /// vuelve a poner en marcha al que lo hace. Lo intenta una vez al abrir la ventana y otra
+    /// después de cada cambio.
     fn retomar_automatico(&mut self) {
         if !std::mem::replace(&mut self.automatico.retomado, true) && self.automatico.parado() {
-            self.editar_automatico(|_| {});
+            self.aplicar_automatico(|_| {});
         }
     }
 
-    /// Cambia la configuración: primero lo que se ve y después lo guardado, en orden.
+    /// Cambia la configuración. Si el proceso que cuida justo se estaba cerrando, el aviso se
+    /// pierde: por eso, si al rato no está andando, se lo vuelve a poner en marcha una vez.
     fn editar_automatico(&mut self, f: impl Fn(&mut Configuracion) + Send + 'static) {
+        self.automatico.retomado = false;
+        self.aplicar_automatico(f);
+    }
+
+    /// Primero lo que se ve y después lo guardado, en orden.
+    fn aplicar_automatico(&mut self, f: impl Fn(&mut Configuracion) + Send + 'static) {
         f(&mut self.automatico.config);
         self.automatico.version += 1;
         self.automatico.error = None;
@@ -1452,10 +1537,16 @@ impl Modelo {
 
     fn guardar(&mut self) {
         self.guardar_a = None;
+        if self.sin_leer {
+            return;
+        }
         let (json, ruta) = (self.ajustes.a_json(), Ajustes::ruta(&self.datos));
         let (s, t) = (self.sistema.clone(), self.trabajos.clone());
-        self.fila.agregar(
-            move || match organizador_core::disco::escribir_seguro(&ruta, &json) {
+        let sin_guardar = self.sin_guardar.clone();
+        self.fila.agregar(move || {
+            let r = organizador_core::disco::escribir_seguro(&ruta, &json);
+            sin_guardar.store(r.is_err(), Ordering::Relaxed);
+            match r {
                 // Las reglas y el criterio de cada carpeta valen también para el automático.
                 Ok(()) => {
                     let _ = s.avisar_segundo_plano(&Pedido::Configuracion);
@@ -1466,8 +1557,8 @@ impl Modelo {
                         m.avisar_error("No se pudieron guardar los ajustes.", &e);
                     }));
                 }
-            },
-        );
+            }
+        });
     }
 
     fn leer_menu(&mut self) {
@@ -1576,7 +1667,7 @@ impl Modelo {
     }
 
     fn deshacer_con_otro_nombre(&mut self, ids: Vec<String>) {
-        if self.operacion.is_some() || self.preparando_deshacer {
+        if self.ocupado() || self.preparando_deshacer {
             return;
         }
         self.preparando_deshacer = true;
@@ -1679,8 +1770,18 @@ impl Modelo {
 
     /// Deja todo guardado. Se llama una vez, con la ventana ya cerrada.
     pub fn terminar(mut self) {
+        self.cierre = Cierre::Ya;
         self.copias.volver();
-        if self.guardar_a.is_some() {
+        // La ventana pudo desaparecer sin preguntar. Lo que se está moviendo termina con el
+        // archivo que tiene entre manos: irse antes lo dejaría a la mitad.
+        self.detener();
+        while self.operacion.is_some() {
+            match self.buzon.recv() {
+                Ok(f) => f(&mut self),
+                Err(_) => break,
+            }
+        }
+        if self.guardar_a.is_some() || self.sin_guardar.load(Ordering::Relaxed) {
             self.guardar();
         }
         // Al soltar la fila se espera a que termine de escribir.

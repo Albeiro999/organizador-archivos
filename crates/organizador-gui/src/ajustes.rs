@@ -3,10 +3,11 @@
 //! Nunca da error al leer: lo que falta o no se entiende toma su valor de fábrica, campo por
 //! campo, y un archivo dañado se guarda aparte en vez de pisarlo.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use organizador_core::disco::escribir_seguro;
 use organizador_core::nucleo::{norm, Modo, Opciones};
@@ -166,6 +167,8 @@ pub struct Ajustes {
     pub version_nueva: Option<String>,
     /// Lo que escribió una versión más nueva y esta no conoce: se conserva.
     otros: Map<String, Value>,
+    /// Lo mismo, para las reglas y las preferencias sueltas que esta versión no entiende.
+    sin_entender: BTreeMap<&'static str, Vec<Value>>,
 }
 
 impl Default for Ajustes {
@@ -185,6 +188,7 @@ impl Default for Ajustes {
             ultima_consulta: None,
             version_nueva: None,
             otros: Map::new(),
+            sin_entender: BTreeMap::new(),
         }
     }
 }
@@ -196,6 +200,8 @@ pub struct Lectura {
     pub ajustes: Ajustes,
     /// El archivo estaba dañado: quedó guardado con este nombre.
     pub danado: Option<PathBuf>,
+    /// Hay ajustes, pero ahora no se pueden leer: por qué. No hay que escribirles encima.
+    pub sin_leer: Option<String>,
     /// No había ajustes: es la primera vez que se abre esta versión.
     pub primera_vez: bool,
 }
@@ -209,15 +215,20 @@ impl Ajustes {
     /// Lee los ajustes. La primera vez toma lo que se pueda de la 1.0.
     pub fn leer(datos: &Path) -> Lectura {
         let ruta = Self::ruta(datos);
-        let bytes = match fs::read(&ruta) {
+        let sin_leer = |e: io::Error| Lectura {
+            sin_leer: Some(organizador_core::textos::strerror(&e)),
+            ..Default::default()
+        };
+        let bytes = match leer_con_paciencia(&ruta) {
             Ok(b) => b,
-            Err(e) => {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Lectura {
                     ajustes: de_la_primera_version(datos).unwrap_or_default(),
-                    danado: None,
-                    primera_vez: e.kind() == io::ErrorKind::NotFound,
+                    primera_vez: true,
+                    ..Default::default()
                 }
             }
+            Err(e) => return sin_leer(e),
         };
         match serde_json::from_slice(&bytes) {
             Ok(Value::Object(campos)) => Lectura {
@@ -225,11 +236,20 @@ impl Ajustes {
                 ..Default::default()
             },
             _ => {
-                let aparte = datos.join("ajustes.danado.json");
-                let guardado = fs::rename(&ruta, &aparte).is_ok();
-                Lectura {
-                    danado: Some(if guardado { aparte } else { ruta }),
-                    ..Default::default()
+                // Si ya hubo otro dañado, ese también se conserva.
+                let aparte = (1..)
+                    .map(|n| match n {
+                        1 => datos.join("ajustes.danado.json"),
+                        n => datos.join(format!("ajustes.danado-{n}.json")),
+                    })
+                    .find(|r| !r.exists())
+                    .unwrap_or_default();
+                match fs::rename(&ruta, &aparte) {
+                    Ok(()) => Lectura {
+                        danado: Some(aparte),
+                        ..Default::default()
+                    },
+                    Err(e) => sin_leer(e),
                 }
             }
         }
@@ -252,18 +272,28 @@ impl Ajustes {
     fn de_campos(mut c: Map<String, Value>) -> Ajustes {
         let fabrica = Ajustes::default();
         let c = &mut c;
+        let mut sin_entender = BTreeMap::new();
+        let mut entendidos = |clave, entiende: fn(&Value) -> bool| {
+            let (si, no): (Vec<Value>, Vec<Value>) = match c.remove(clave) {
+                Some(Value::Array(v)) => v.into_iter().partition(entiende),
+                _ => Default::default(),
+            };
+            if !no.is_empty() {
+                sin_entender.insert(clave, no);
+            }
+            Value::Array(si)
+        };
+        let reglas = entendidos("reglas", |v| regla(v).is_some());
+        let preferencias = entendidos("preferencias", |v| Preferencias::deserialize(v).is_ok());
         Ajustes {
             colores: campo(c, "colores"),
             letra: campo(c, "letra"),
             simples: campo(c, "simples"),
-            reglas: lista(c, "reglas")
-                .into_iter()
-                .filter(|r: &Regla| r.problema().is_none())
-                .collect(),
+            reglas: serde_json::from_value(reglas).unwrap_or_default(),
             carpetas_propias: lista(c, "carpetas_propias"),
             abiertas: lista(c, "abiertas"),
             actual: campo(c, "actual"),
-            preferencias: lista(c, "preferencias"),
+            preferencias: serde_json::from_value(preferencias).unwrap_or_default(),
             ventana: campo::<Option<Ventana>>(c, "ventana")
                 .filter(|v| v.ancho.is_finite() && v.alto.is_finite()),
             arrancar_solo: si_o_no(c, "arrancar_solo", fabrica.arrancar_solo),
@@ -271,6 +301,7 @@ impl Ajustes {
             ultima_consulta: campo(c, "ultima_consulta"),
             version_nueva: campo(c, "version_nueva"),
             otros: std::mem::take(c),
+            sin_entender,
         }
     }
 
@@ -293,6 +324,11 @@ impl Ajustes {
         poner("avisar_versiones", valor(&self.avisar_versiones));
         poner("ultima_consulta", valor(&self.ultima_consulta));
         poner("version_nueva", valor(&self.version_nueva));
+        for (clave, v) in &self.sin_entender {
+            if let Some(Value::Array(lista)) = c.get_mut(*clave) {
+                lista.extend(v.iter().cloned());
+            }
+        }
         serde_json::to_vec_pretty(&Value::Object(c)).unwrap_or_default()
     }
 
@@ -377,6 +413,34 @@ impl Ajustes {
             self.carpetas_propias.push(primera);
         }
     }
+}
+
+/// Lee un archivo, probando unas veces: en Windows, el antivirus o una copia de seguridad
+/// pueden tenerlo tomado por un instante.
+fn leer_con_paciencia(ruta: &Path) -> io::Result<Vec<u8>> {
+    for n in 1..5 {
+        match fs::read(ruta) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(40) * n);
+            }
+            r => return r,
+        }
+    }
+    fs::read(ruta)
+}
+
+/// La regla, si esta versión la entiende entera. Una con condiciones que no conocemos no se
+/// aplica (movería archivos de más), salvo que sea para dejarlos quietos.
+fn regla(v: &Value) -> Option<Regla> {
+    let conocidas = ["extension", "contiene", "accion"];
+    let entera = |r: &Regla| {
+        r.accion == Accion::NoMover
+            || v.as_object()
+                .is_some_and(|o| o.keys().all(|k| conocidas.contains(&k.as_str())))
+    };
+    Regla::deserialize(v)
+        .ok()
+        .filter(|r| r.problema().is_none() && entera(r))
 }
 
 fn valor<T: Serialize>(v: &T) -> Value {
@@ -522,7 +586,9 @@ mod tests {
             Ajustes::ruta(t.path()),
             r#"{"colores":"violeta","letra":"grande","simples":"sí","abiertas":["/a",3,"/b"],
                "reglas":[{"extension":".xml","accion":{"carpeta":"Facturas"}},{"accion":"volar"},
-                         {"extension":".a","accion":{"carpeta":"../afuera"}}],
+                         {"extension":".a","accion":{"carpeta":"../afuera"}},
+                         {"extension":".pdf","mas_de":30,"accion":{"carpeta":"Viejos"}},
+                         {"extension":".iso","mas_de":30,"accion":"no-mover"}],
                "ventana":{"ancho":"x"},"algo_del_futuro":{"x":[1,2]}}"#,
         )
         .unwrap();
@@ -531,11 +597,31 @@ mod tests {
         assert_eq!(a.letra, Letra::Grande);
         assert!(!a.simples && a.avisar_versiones && a.ventana.is_none());
         assert_eq!(a.abiertas, [PathBuf::from("/a"), PathBuf::from("/b")]);
-        assert_eq!(a.reglas, [regla(".xml", "Facturas")]);
-        // Lo que escribió una versión más nueva sigue ahí al guardar.
+        assert_eq!(a.reglas[0], regla(".xml", "Facturas"));
+        assert_eq!(a.reglas[1].extension.as_deref(), Some(".iso"));
+        assert_eq!(a.reglas.len(), 2);
+        // Lo que escribió una versión más nueva sigue ahí al guardar, las veces que sea.
+        a.guardar(t.path()).unwrap();
+        let mut a = Ajustes::leer(t.path()).ajustes;
+        a.agregar_regla(regla(".csv", "Cuentas"));
         a.guardar(t.path()).unwrap();
         let v: Value = serde_json::from_slice(&fs::read(Ajustes::ruta(t.path())).unwrap()).unwrap();
         assert_eq!(v["algo_del_futuro"]["x"][1], 2);
+        let reglas = v["reglas"].as_array().unwrap();
+        assert_eq!(reglas.len(), 6, "{reglas:?}");
+        assert!(reglas.iter().any(|r| r["mas_de"] == 30));
+        assert!(reglas.iter().any(|r| r["accion"] == "volar"));
+    }
+
+    /// Un ajuste que existe pero no se puede leer no es lo mismo que no tener ninguno.
+    #[test]
+    fn si_no_se_pueden_leer_no_se_empieza_de_cero() {
+        let t = tempfile::tempdir().unwrap();
+        // Una carpeta en su lugar: leerla falla en todos los sistemas.
+        fs::create_dir_all(Ajustes::ruta(t.path())).unwrap();
+        let l = Ajustes::leer(t.path());
+        assert!(l.sin_leer.is_some() && l.danado.is_none() && !l.primera_vez);
+        assert_eq!(Ajustes::consultar(t.path()), None);
     }
 
     #[test]
@@ -579,8 +665,13 @@ mod tests {
         let l = Ajustes::leer(t.path());
         let aparte = l.danado.expect("avisa");
         assert_eq!(l.ajustes, Ajustes::default());
-        assert_eq!(fs::read_to_string(aparte).unwrap(), "{\"colores\": \"osc");
+        assert_eq!(fs::read_to_string(&aparte).unwrap(), "{\"colores\": \"osc");
         assert!(!Ajustes::ruta(t.path()).exists());
+        // Si vuelve a pasar, el primero tampoco se pierde.
+        fs::write(Ajustes::ruta(t.path()), "").unwrap();
+        let otro = Ajustes::leer(t.path()).danado.unwrap();
+        assert!(otro != aparte && otro.exists());
+        assert_eq!(fs::read_to_string(&aparte).unwrap(), "{\"colores\": \"osc");
     }
 
     #[test]
