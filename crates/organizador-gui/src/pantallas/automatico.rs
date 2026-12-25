@@ -333,14 +333,23 @@ fn como(ui: &mut Ui, m: &Modelo, v: &Pantallas, nombre: &str, x: &Vigilada, lueg
         ui.add_space(12.0);
         let t = textos::en_espera(n, nombre);
         let aviso = Aviso::nuevo(Tono::Atencion, t.titulo).detalle(t.bajada);
-        aviso.mostrar(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+        let botones = |ui: &mut Ui| {
             // En pausa, o sin nadie que las cuide, decirle que sí no haría nada.
             if marcha == Marcha::Andando && ui.add(Boton::nuevo("Ordenarlos").chico()).clicked() {
                 let ruta = x.ruta.clone();
                 luego.hacer(move |m| m.permitir_automatico(&ruta));
             }
             ver(ui);
+        };
+        // En la ventana más chica y con la letra más grande no entran en un renglón.
+        let apretado = ui.available_width() < 360.0;
+        aviso.mostrar(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+            if apretado {
+                ui.vertical(botones);
+            } else {
+                botones(ui);
+            }
         });
     }
 }

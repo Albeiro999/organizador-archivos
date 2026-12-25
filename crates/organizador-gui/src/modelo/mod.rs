@@ -1625,12 +1625,15 @@ impl Modelo {
             Leida::SinLeer(e) => a.sin_leer = Some(e),
         }
         a.config = a.en_disco.clone();
-        // En su pantalla lo dice ella.
+        // Se dice una vez, y en su pantalla lo dice ella.
+        let aca = self.seccion == Seccion::Automatico;
         match (antes, crate::textos::lista_danada(a)) {
-            (None, Some(t)) if self.seccion != Seccion::Automatico => {
+            (None, Some(t)) if !aca => {
                 self.avisar(Tono::Aviso, t.titulo, vec![t.bajada], Vec::new());
             }
-            (Some(t), None) => self.carteles.retain(|c| c.texto != t.titulo),
+            (Some(t), sigue) if aca || sigue.is_none() => {
+                self.carteles.retain(|c| c.texto != t.titulo);
+            }
             _ => {}
         }
     }
