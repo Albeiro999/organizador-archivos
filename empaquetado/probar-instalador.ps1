@@ -371,7 +371,6 @@ try {
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
   ComprobarInstalado $version
   ComprobarMenu
-  [Ventanas]::Todas()
   Quitar 'oscuro-quitar'
   ComprobarQuitado
   Comprobar 'el historial sigue' (@(Get-ChildItem "$Datos\historial" -File).Count -eq $historial)

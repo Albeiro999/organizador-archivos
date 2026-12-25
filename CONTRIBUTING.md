@@ -20,6 +20,25 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Armar el instalador
+
+En Windows, con [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 y
+[cargo-about](https://github.com/EmbarkStudios/cargo-about):
+
+```powershell
+empaquetado\empaquetar.ps1 -Salida dist
+```
+
+`empaquetado\probar-instalador.ps1` lo prueba entero: instala, abre, ordena,
+actualiza y desinstala. Es para una máquina virtual o una PC de pruebas. En cada
+cambio lo hace GitHub, y deja capturas de cada pantalla.
+
+El ícono y las imágenes salen de `empaquetado/arte`; no se editan a mano.
+
+Una versión nueva se publica sola cuando llega a `main` con otro número en
+`Cargo.toml` y sus notas en `empaquetado/notas_version.md`, si pasan todas las
+pruebas.
+
 ## Reglas del proyecto
 
 - **La seguridad va primero.** Este programa mueve archivos de otras personas:
