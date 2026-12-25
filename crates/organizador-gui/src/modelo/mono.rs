@@ -450,8 +450,13 @@ impl Mono {
             }
         }
         let datos = m.datos.clone();
-        if Ajustes::consultar(&datos).as_ref() != Some(&m.ajustes) {
-            self.mal("los ajustes que se ven no son los guardados");
+        let guardados = Ajustes::consultar(&datos);
+        if guardados.as_ref() != Some(&m.ajustes) {
+            let (a, c) = (m.ajustes.clone(), m.carteles.clone());
+            let sin_leer = m.sin_leer;
+            self.mal(&format!(
+                "los ajustes que se ven no son los guardados ({sin_leer}):\n{a:?}\n{guardados:?}\n{c:?}"
+            ));
         }
         let c = Configuracion::cargar();
         let rutas = |c: &Configuracion| -> BTreeSet<(String, bool)> {

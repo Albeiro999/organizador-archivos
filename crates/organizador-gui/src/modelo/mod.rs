@@ -38,7 +38,7 @@ use organizador_core::reglas::{problema_de_carpeta, Accion as AccionDeRegla, Reg
 use organizador_core::textos::{archivos_y_carpetas, miles};
 use organizador_core::{Error, Resultado};
 
-use crate::ajustes::{Ajustes, Lectura, Preferencias};
+use crate::ajustes::{self, Ajustes, Lectura, Preferencias};
 use crate::pedidos::Pedido;
 use crate::sistema::{Arranque, Sistema};
 use crate::trabajos::{soltar, Despertar, Fila, Trabajos};
@@ -672,7 +672,10 @@ impl Modelo {
         let orden = self.actual.into_iter().chain(0..self.pestanas.len());
         for i in orden.collect::<Vec<_>>() {
             let toca = self.pestanas[i].pendiente.is_some_and(|t| t <= self.ahora);
-            if toca && (libres > 0 || self.pestanas[i].analizando()) {
+            // La que se está mirando no espera a nadie: las otras pueden ser de un disco de red
+            // que no contesta.
+            let ya = self.actual == Some(i) || self.pestanas[i].analizando();
+            if toca && (libres > 0 || ya) {
                 libres = libres.saturating_sub(1);
                 self.analizar(i);
             }
@@ -1540,11 +1543,11 @@ impl Modelo {
         if self.sin_leer {
             return;
         }
-        let (json, ruta) = (self.ajustes.a_json(), Ajustes::ruta(&self.datos));
+        let (json, datos) = (self.ajustes.a_json(), self.datos.clone());
         let (s, t) = (self.sistema.clone(), self.trabajos.clone());
         let sin_guardar = self.sin_guardar.clone();
         self.fila.agregar(move || {
-            let r = organizador_core::disco::escribir_seguro(&ruta, &json);
+            let r = ajustes::escribir(&datos, &json);
             sin_guardar.store(r.is_err(), Ordering::Relaxed);
             match r {
                 // Las reglas y el criterio de cada carpeta valen también para el automático.

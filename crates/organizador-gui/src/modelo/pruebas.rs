@@ -864,6 +864,48 @@ fn ordenar_con_la_vista_previa_vieja() {
     assert_eq!(p.cuenta().total(), 2);
 }
 
+/// Varias carpetas de un disco de red que no contesta no demoran a la que se quiere ver.
+#[test]
+fn las_que_no_contestan_no_frenan_a_la_que_se_mira() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    b.arrancar();
+    for n in 0..4 {
+        let r = b.carpeta(&format!("red {n}"), &[]);
+        b.m().abrir(&r);
+        // Como si todavía se estuviera esperando al disco.
+        let p = b.m().pestana_mut().unwrap();
+        p.dejar_de_analizar();
+        (p.pendiente, p.empezo) = (None, Some(Instant::now()));
+    }
+    b.m().abrir(&d);
+    b.hasta("verla", |m| m.pestana().unwrap().cuenta().total() == 1);
+}
+
+/// Un disco externo que se conecta con el programa abierto.
+#[test]
+fn una_carpeta_conocida_que_vuelve() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg"]);
+    let e = b.carpeta("e", &["b.jpg"]);
+    b.conocida("Descargas", &d);
+    b.conocida("Escritorio", &e);
+    let otro = d.with_file_name("desconectado");
+    fs::rename(&d, &otro).unwrap();
+    b.arrancar();
+    b.quieto();
+    assert_eq!(b.m().conocidas().len(), 1);
+    fs::rename(&otro, &d).unwrap();
+    b.m().actualizar();
+    b.quieto();
+    let nombres: Vec<_> = b.m().conocidas().iter().map(|c| c.lugar.nombre).collect();
+    assert_eq!(
+        nombres,
+        ["Descargas", "Escritorio"],
+        "en el orden de siempre"
+    );
+}
+
 /// Lo que se le puede pasar al programa que no es una carpeta cualquiera.
 #[test]
 fn abrir_lugares_raros() {

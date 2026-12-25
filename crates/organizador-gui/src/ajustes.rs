@@ -219,7 +219,7 @@ impl Ajustes {
             sin_leer: Some(organizador_core::textos::strerror(&e)),
             ..Default::default()
         };
-        let bytes = match leer_con_paciencia(&ruta) {
+        let bytes = match con_paciencia(|| fs::read(&ruta)) {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Lectura {
@@ -244,7 +244,7 @@ impl Ajustes {
                     })
                     .find(|r| !r.exists())
                     .unwrap_or_default();
-                match fs::rename(&ruta, &aparte) {
+                match con_paciencia(|| fs::rename(&ruta, &aparte)) {
                     Ok(()) => Lectura {
                         danado: Some(aparte),
                         ..Default::default()
@@ -257,7 +257,7 @@ impl Ajustes {
 
     /// Lee los ajustes sin tocar nada. `None`: hay, pero ahora no se pueden leer.
     pub fn consultar(datos: &Path) -> Option<Ajustes> {
-        match fs::read(Self::ruta(datos)) {
+        match con_paciencia(|| fs::read(Self::ruta(datos))) {
             Ok(b) => match serde_json::from_slice(&b) {
                 Ok(Value::Object(campos)) => Some(Self::de_campos(campos)),
                 _ => None,
@@ -334,7 +334,7 @@ impl Ajustes {
 
     /// Guarda los ajustes.
     pub fn guardar(&self, datos: &Path) -> io::Result<()> {
-        escribir_seguro(&Self::ruta(datos), &self.a_json())
+        escribir(datos, &self.a_json())
     }
 
     /// Cómo se ordena `ruta`.
@@ -415,18 +415,24 @@ impl Ajustes {
     }
 }
 
-/// Lee un archivo, probando unas veces: en Windows, el antivirus o una copia de seguridad
-/// pueden tenerlo tomado por un instante.
-fn leer_con_paciencia(ruta: &Path) -> io::Result<Vec<u8>> {
+/// Prueba unas veces: en Windows el antivirus, una copia de seguridad o el proceso que cuida las
+/// carpetas pueden tener tomado el archivo por un instante.
+fn con_paciencia<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
     for n in 1..5 {
-        match fs::read(ruta) {
+        match f() {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 std::thread::sleep(Duration::from_millis(40) * n);
             }
             r => return r,
         }
     }
-    fs::read(ruta)
+    f()
+}
+
+/// Escribe el contenido de [`Ajustes::a_json`]. Si falla, lo que había sigue como estaba.
+pub fn escribir(datos: &Path, json: &[u8]) -> io::Result<()> {
+    let ruta = Ajustes::ruta(datos);
+    con_paciencia(|| escribir_seguro(&ruta, json))
 }
 
 /// La regla, si esta versión la entiende entera. Una con condiciones que no conocemos no se
@@ -611,6 +617,27 @@ mod tests {
         assert_eq!(reglas.len(), 6, "{reglas:?}");
         assert!(reglas.iter().any(|r| r["mas_de"] == 30));
         assert!(reglas.iter().any(|r| r["accion"] == "volar"));
+    }
+
+    /// Mientras uno lee y otro escribe, ninguno de los dos falla.
+    #[test]
+    fn leer_y_guardar_a_la_vez() {
+        let t = tempfile::tempdir().unwrap();
+        let mut a = Ajustes::default();
+        a.agregar_regla(regla(".xml", "Facturas"));
+        a.guardar(t.path()).unwrap();
+        std::thread::scope(|s| {
+            let lector = s.spawn(|| {
+                for _ in 0..80 {
+                    std::thread::sleep(Duration::from_millis(1));
+                    let leidos = Ajustes::consultar(t.path());
+                    assert_eq!(leidos.map(|a| a.reglas.len()), Some(1));
+                }
+            });
+            while !lector.is_finished() {
+                a.guardar(t.path()).unwrap();
+            }
+        });
     }
 
     /// Un ajuste que existe pero no se puede leer no es lo mismo que no tener ninguno.
