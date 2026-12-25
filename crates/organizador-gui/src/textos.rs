@@ -1465,7 +1465,7 @@ mod tests {
         );
         assert_eq!(
             con(12, 2),
-            "Los archivos sueltos ya están en su lugar: 12 archivos ya están en la carpeta de \
+            "Los archivos sueltos ya están ordenados: 12 archivos ya están en la carpeta de \
              su tipo. Quedan 2 carpetas tuyas sin tocar."
         );
         // Si además hay algo para mover, se cuenta solo eso.
