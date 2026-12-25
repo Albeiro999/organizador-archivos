@@ -21,8 +21,8 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 
 pub use consultas::{resumenes, Encontrado, Estado, Indice, Resumen, Resumenes};
-pub(crate) use diario::Diario;
 pub use diario::{recuperar, Interrumpida, Recuperacion};
+pub(crate) use diario::{recuperar_con, Diario};
 
 use crate::disco::{escribir_seguro, Bloqueo};
 use crate::error::{Error, Resultado};

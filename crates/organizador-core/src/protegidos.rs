@@ -880,6 +880,17 @@ pub fn motivo_raiz(ruta: &Path) -> Option<Motivo> {
         .then_some(Motivo::Proyecto)
 }
 
+/// Motivo para dejar entera una subcarpeta por lo que tiene **directamente** adentro, sin
+/// mirar más abajo. Los nombres van en minúsculas.
+pub fn motivo_de_nivel<'a>(
+    _nombre: &str,
+    carpetas: impl Iterator<Item = &'a str>,
+    archivos: impl Iterator<Item = &'a str>,
+) -> Option<Motivo> {
+    let nombres: Vec<String> = carpetas.chain(archivos).map(str::to_string).collect();
+    motivo_por_contenido(&nombres)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

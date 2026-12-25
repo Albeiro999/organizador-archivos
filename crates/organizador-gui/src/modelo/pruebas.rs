@@ -2,10 +2,14 @@
 
 use std::fs;
 use std::sync::MutexGuard;
+use std::time::UNIX_EPOCH;
 
 use tempfile::TempDir;
 
+use organizador_sistema::escritorio::residente::{Evento, Siguiente};
+
 use super::*;
+use crate::segundo_plano::Cuidador;
 use crate::sistema::prueba::DeMentira;
 
 /// La carpeta de datos es una variable del proceso: estas pruebas van de a una.
@@ -136,6 +140,29 @@ pub(crate) fn quieto(m: &Modelo) -> bool {
 
 fn hay(d: &Path, r: &str) -> bool {
     d.join(r).exists()
+}
+
+/// Todos los archivos que hay adentro.
+fn todo(d: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    let mut faltan = vec![d.to_path_buf()];
+    while let Some(c) = faltan.pop() {
+        for e in fs::read_dir(c).unwrap() {
+            let r = e.unwrap().path();
+            if r.is_dir() {
+                faltan.push(r);
+            } else {
+                v.push(
+                    r.strip_prefix(d)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    v.sort();
+    v
 }
 
 fn indice(m: &Modelo, n: &str) -> u32 {
@@ -452,6 +479,89 @@ fn un_programa_no_se_desarma_sin_preguntar() {
     assert!(b.m().operacion().is_none());
     b.m().pestana_mut().unwrap().ordenar_igual = true;
     assert!(b.m().pestana().unwrap().se_puede_ordenar());
+}
+
+/// La persona lo enciende en la ventana, el otro proceso hace su trabajo y la ventana lo
+/// cuenta y lo deshace.
+#[test]
+fn mantener_ordenada_una_carpeta() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("Descargas", &["a.pdf", "b.jpg", "Viaje/foto.jpg"]);
+    b.arrancar();
+    b.m().mantener_ordenada(&d);
+    assert!(b.m().automatico().cuida(&d), "se ve al instante");
+    b.hasta("que quede andando", |m| m.automatico().en_marcha);
+    assert_eq!(b.pedido("iniciar"), "iniciar");
+
+    let hora = |h: u64| UNIX_EPOCH + Duration::from_secs(1_800_000_000 + 3600 * h);
+    let mut c = Cuidador::nuevo(
+        core_historial::directorio_base().unwrap(),
+        b.sistema.clone(),
+    );
+    assert!(c.hasta_terminar(Evento::Tiempo, hora(0)).is_empty());
+    fs::write(d.join("tarde.txt"), "llegó después").unwrap();
+    assert!(c.hasta_terminar(Evento::Tiempo, hora(5)).is_empty());
+    assert_eq!(c.hasta_terminar(Evento::Tiempo, hora(24)).len(), 1);
+    assert!(hay(&d, "PDF/a.pdf") && hay(&d, "Imágenes/b.jpg"));
+    assert!(hay(&d, "tarde.txt") && hay(&d, "Viaje/foto.jpg"));
+
+    // La ventana se entera y lo muestra.
+    b.m().atender(Pedido::Novedades);
+    let ruta = d.clone();
+    b.hasta("que muestre lo que guardó", move |m| {
+        let s = m.automatico().situacion(&ruta);
+        s.is_some_and(|s| s.guardados_en_la_semana == 2 && s.sueltos == 1)
+    });
+    b.quieto();
+    let fila = b.m().historial().filas.as_ref().unwrap()[0].clone();
+    assert_eq!(fila.tipo, TipoOperacion::Automatico);
+
+    // Lo deshace desde la ventana: el otro proceso no lo vuelve a tocar.
+    b.m().pedir_deshacer(vec![fila.id]);
+    b.quieto();
+    assert!(hay(&d, "a.pdf") && hay(&d, "b.jpg"));
+    for h in 25..200 {
+        c.hasta_terminar(Evento::Tiempo, hora(h));
+    }
+    assert!(hay(&d, "a.pdf") && hay(&d, "b.jpg") && hay(&d, "Documentos/tarde.txt"));
+
+    // Al apagarla, el otro proceso termina solo.
+    b.m().cambiar_automatico(&d, |v| v.activa = false);
+    b.pedido("avisar Configuracion");
+    let aviso = Evento::Mensaje(Pedido::Configuracion.a_texto());
+    assert_eq!(c.al(aviso, hora(201)).1, Siguiente::Salir);
+}
+
+#[test]
+fn apartar_copias_y_volver_atras() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta(
+        "Fotos",
+        &["Viaje/playa.jpg", "Viaje/sierra.jpg", "otra.jpg"],
+    );
+    fs::copy(d.join("Viaje/playa.jpg"), d.join("playa (1).jpg")).unwrap();
+    fs::copy(d.join("Viaje/playa.jpg"), d.join("playa (2).jpg")).unwrap();
+    let antes = todo(&d);
+    b.arrancar();
+    b.m().buscar_copias_tambien_en(&d);
+    b.m().buscar_copias();
+    b.hasta("encontrarlas", |m| m.copias().resultado().is_some());
+    assert_eq!(b.m().copias().resultado().unwrap().cuenta().0, 2);
+    b.m().apartar_copias();
+    b.quieto();
+    let ids = match &b.m().copias().etapa {
+        copias::Etapa::Hecho(h) if h.archivos == 2 => h.ids.clone(),
+        otra => panic!("{otra:?}"),
+    };
+    // Una sola se quedó en su lugar, y las otras siguen estando.
+    let playas = |v: &[String]| v.iter().filter(|r| r.contains("playa")).count();
+    let ahora = todo(&d);
+    assert_eq!((ahora.len(), playas(&ahora)), (antes.len(), 3));
+    assert_eq!(ahora.iter().filter(|r| antes.contains(r)).count(), 3);
+    assert!(hay(&d, "Viaje/sierra.jpg") && hay(&d, "otra.jpg"));
+    b.m().pedir_deshacer(ids);
+    b.quieto();
+    assert_eq!(todo(&d), antes);
 }
 
 #[test]

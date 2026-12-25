@@ -3,8 +3,10 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
+
+use organizador_sistema::archivos::mover_sin_pisar;
 
 use crate::error::{Error, Resultado};
 
@@ -48,6 +50,49 @@ pub fn escribir_seguro(destino: &Path, contenido: &[u8]) -> io::Result<()> {
     r
 }
 
+/// Repite `f` unas veces si falla. En Windows el antivirus, o la otra ventana que lo está
+/// guardando, pueden tener tomado un archivo por un instante.
+pub(crate) fn con_paciencia<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    const INTENTOS: u32 = 5;
+    for n in 1..INTENTOS {
+        match f() {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(20) * n);
+            }
+            r => return r,
+        }
+    }
+    f()
+}
+
+/// Lee un archivo del programa. `None` si no existe.
+pub(crate) fn leer(ruta: &Path) -> io::Result<Option<Vec<u8>>> {
+    match con_paciencia(|| fs::read(ruta)) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Le cambia el nombre a un archivo del programa que no se entiende: así no se pierde lo que
+/// tenía ni se vuelve a tropezar con él.
+pub(crate) fn apartar_roto(ruta: &Path) {
+    let parte = |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().into_owned();
+    let (nombre, ext) = (parte(ruta.file_stem()), parte(ruta.extension()));
+    for n in 1..100 {
+        let n = if n == 1 {
+            String::new()
+        } else {
+            format!(" {n}")
+        };
+        let otro = ruta.with_file_name(format!("{nombre} (dañado{n}).{ext}"));
+        match mover_sin_pisar(ruta, &otro) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            _ => return,
+        }
+    }
+}
+
 /// En Unix el cambio de nombre también hay que asentarlo en la carpeta.
 pub(crate) fn sincronizar_carpeta(directorio: &Path) {
     if cfg!(unix) {
@@ -56,6 +101,9 @@ pub(crate) fn sincronizar_carpeta(directorio: &Path) {
         }
     }
 }
+
+/// El que se toma para mover archivos.
+const OPERACION: &str = "operacion.lock";
 
 /// Mientras existe, ningún otro proceso del programa mueve archivos. El sistema lo suelta
 /// solo si el proceso muere.
@@ -67,12 +115,21 @@ pub struct Bloqueo {
 impl Bloqueo {
     /// Toma el bloqueo o falla enseguida: `Ok(None)` si lo tiene otro.
     pub fn intentar(base: &Path) -> Resultado<Option<Bloqueo>> {
-        fs::create_dir_all(base)?;
+        Self::intentar_en(&base.join(OPERACION))
+    }
+
+    /// Espera hasta `espera` a que el otro termine.
+    pub fn tomar(base: &Path, espera: Duration) -> Resultado<Bloqueo> {
+        Self::tomar_en(&base.join(OPERACION), espera)
+    }
+
+    fn intentar_en(ruta: &Path) -> Resultado<Option<Bloqueo>> {
+        fs::create_dir_all(ruta.parent().unwrap_or(Path::new(".")))?;
         let archivo = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
-            .open(Self::ruta(base))?;
+            .open(ruta)?;
         match archivo.try_lock() {
             Ok(()) => Ok(Some(Bloqueo { _archivo: archivo })),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -81,11 +138,11 @@ impl Bloqueo {
         }
     }
 
-    /// Espera hasta `espera` a que el otro termine.
-    pub fn tomar(base: &Path, espera: Duration) -> Resultado<Bloqueo> {
+    /// Igual que [`Bloqueo::tomar`], con otro archivo: para cuidar algo que no es mover.
+    pub(crate) fn tomar_en(ruta: &Path, espera: Duration) -> Resultado<Bloqueo> {
         let limite = Instant::now() + espera;
         loop {
-            if let Some(b) = Self::intentar(base)? {
+            if let Some(b) = Self::intentar_en(ruta)? {
                 return Ok(b);
             }
             if Instant::now() >= limite {
@@ -93,10 +150,6 @@ impl Bloqueo {
             }
             std::thread::sleep(Duration::from_millis(40));
         }
-    }
-
-    fn ruta(base: &Path) -> PathBuf {
-        base.join("operacion.lock")
     }
 }
 
@@ -123,7 +176,28 @@ mod tests {
             Bloqueo::tomar(t.path(), Duration::from_millis(60)),
             Err(Error::Ocupado)
         ));
+        // Otro archivo es otro bloqueo.
+        assert!(Bloqueo::tomar_en(&t.path().join("otro.lock"), Duration::ZERO).is_ok());
         drop(a);
         assert!(Bloqueo::tomar(t.path(), Duration::ZERO).is_ok());
+    }
+
+    #[test]
+    fn leer_y_apartar_lo_que_no_se_entiende() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("a.json");
+        assert!(leer(&p).unwrap().is_none());
+        for texto in ["uno", "dos", "tres"] {
+            fs::write(&p, texto).unwrap();
+            assert_eq!(leer(&p).unwrap().unwrap(), texto.as_bytes());
+            apartar_roto(&p);
+            assert!(!p.exists());
+        }
+        let leido = |n: &str| fs::read_to_string(t.path().join(n)).unwrap();
+        assert_eq!(leido("a (dañado).json"), "uno");
+        assert_eq!(leido("a (dañado 2).json"), "dos");
+        assert_eq!(leido("a (dañado 3).json"), "tres");
+        apartar_roto(&p); // si ya no está, no pasa nada
+        assert!(leer(t.path()).is_err(), "una carpeta no se lee");
     }
 }

@@ -188,23 +188,32 @@ pub struct Recuperacion {
 /// Conviene llamarla al abrir el programa. Si otra ventana está moviendo archivos en este
 /// momento, no hace nada.
 pub fn recuperar() -> Resultado<Recuperacion> {
-    let mut res = Recuperacion::default();
-    let directorio = directorio_historial()?;
-    let mut diarios: Vec<PathBuf> = fs::read_dir(&directorio)
+    if pendientes(&directorio_historial()?).is_empty() {
+        return Ok(Recuperacion::default());
+    }
+    match Bloqueo::intentar(&directorio_base()?)? {
+        Some(b) => recuperar_con(&b),
+        None => Ok(Recuperacion::default()), // hay una operación en curso de verdad
+    }
+}
+
+fn pendientes(directorio: &Path) -> Vec<PathBuf> {
+    let mut diarios: Vec<PathBuf> = fs::read_dir(directorio)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == EXTENSION))
         .collect();
-    if diarios.is_empty() {
-        return Ok(res);
-    }
-    let Some(_bloqueo) = Bloqueo::intentar(&directorio_base()?)? else {
-        return Ok(res); // hay una operación en curso de verdad
-    };
     diarios.sort();
-    for ruta in diarios {
+    diarios
+}
+
+/// Igual que [`recuperar`], para quien ya tomó el bloqueo de las operaciones.
+pub(crate) fn recuperar_con(_bloqueo: &Bloqueo) -> Resultado<Recuperacion> {
+    let mut res = Recuperacion::default();
+    let directorio = directorio_historial()?;
+    for ruta in pendientes(&directorio) {
         let Ok(texto) = fs::read(&ruta) else { continue };
         let Some((cabecera, lineas)) = interpretar(&texto) else {
             // La cabecera no llegó a escribirse entera, así que no se movió nada.

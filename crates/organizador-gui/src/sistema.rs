@@ -9,6 +9,7 @@ use organizador_core::lugares::{self, Lugar};
 pub use organizador_sistema::escritorio::inicio::Arranque;
 use organizador_sistema::escritorio::instancia::{self, Papel};
 use organizador_sistema::escritorio::{abrir, inicio, menu, red, residente, Identidad};
+use organizador_sistema::reloj;
 
 use crate::argumentos;
 use crate::pedidos::Pedido;
@@ -38,6 +39,11 @@ pub trait Sistema: Send + Sync {
     fn abrir_enlace(&self, url: &str) -> io::Result<()>;
     /// Lee una página de internet.
     fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String>;
+
+    /// Hace cuánto está encendida la computadora, si se puede saber.
+    fn encendida_hace(&self) -> Option<Duration> {
+        None
+    }
 
     /// Si acá se pueden cuidar carpetas con la ventana cerrada.
     fn puede_ser_automatico(&self) -> bool;
@@ -130,6 +136,10 @@ impl Sistema for Escritorio {
 
     fn leer_de_internet(&self, servidor: &str, ruta: &str) -> io::Result<String> {
         red::leer(servidor, ruta, 512 * 1024, Duration::from_secs(20))
+    }
+
+    fn encendida_hace(&self) -> Option<Duration> {
+        reloj::encendida_hace()
     }
 
     fn puede_ser_automatico(&self) -> bool {

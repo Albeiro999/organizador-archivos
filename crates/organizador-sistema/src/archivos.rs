@@ -64,11 +64,27 @@ pub fn ruta_extendida(ruta: &Path) -> PathBuf {
     interno::ruta_extendida(ruta)
 }
 
+/// Qué archivo es, se llame como se llame. Dos rutas con la misma identidad llevan al mismo
+/// archivo: son dos nombres suyos (un enlace duro) o dos caminos a la misma carpeta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Identidad {
+    disco: u64,
+    numero: u64,
+}
+
+/// Identidad de un archivo abierto. `None` si el disco no la informa.
+pub fn identidad(archivo: &fs::File) -> io::Result<Option<Identidad>> {
+    let i = interno::identidad(archivo)?;
+    // Cero es que no hay; todos unos, que el número no entra en 64 bits (ReFS).
+    Ok((i.numero != 0 && i.numero != u64::MAX).then_some(i))
+}
+
 #[cfg(unix)]
 mod interno {
-    use super::{fs, io, Path, PathBuf};
+    use super::{fs, io, Identidad, Path, PathBuf};
     use rustix::fs::{renameat_with, RenameFlags, CWD};
     use rustix::io::Errno;
+    use std::os::unix::fs::MetadataExt;
 
     pub fn mover_sin_pisar(origen: &Path, destino: &Path) -> io::Result<()> {
         match renameat_with(CWD, origen, CWD, destino, RenameFlags::NOREPLACE) {
@@ -98,14 +114,25 @@ mod interno {
     pub fn ruta_extendida(ruta: &Path) -> PathBuf {
         ruta.to_path_buf()
     }
+
+    pub fn identidad(archivo: &fs::File) -> io::Result<Identidad> {
+        let m = archivo.metadata()?;
+        Ok(Identidad {
+            disco: m.dev(),
+            numero: m.ino(),
+        })
+    }
 }
 
 #[cfg(windows)]
 mod interno {
-    use super::{io, Path, PathBuf};
+    use super::{fs, io, Identidad, Path, PathBuf};
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
     use std::path::{Component, Prefix};
-    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, MoveFileExW, BY_HANDLE_FILE_INFORMATION,
+    };
 
     fn ancha(ruta: &Path) -> Vec<u16> {
         ruta_extendida(ruta)
@@ -159,6 +186,20 @@ mod interno {
             }
         }
         PathBuf::from(salida)
+    }
+
+    pub fn identidad(archivo: &fs::File) -> io::Result<Identidad> {
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: el archivo está abierto durante la llamada, e `info` es una estructura
+        // de números que la función completa.
+        let ok = unsafe { GetFileInformationByHandle(archivo.as_raw_handle(), &mut info) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Identidad {
+            disco: info.dwVolumeSerialNumber.into(),
+            numero: u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
+        })
     }
 }
 
@@ -221,6 +262,26 @@ mod tests {
             .map(|d| fs::read_dir(d).unwrap().count())
             .sum::<usize>();
         assert_eq!(quedan, 2 * N, "no se perdió ninguno");
+    }
+
+    #[test]
+    fn dos_nombres_del_mismo_archivo() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        fs::write(p("a.txt"), "igual").unwrap();
+        fs::write(p("b.txt"), "igual").unwrap();
+        fs::hard_link(p("a.txt"), p("enlace.txt")).unwrap();
+        let id = |n: &str| {
+            let f = fs::File::open(p(n)).unwrap();
+            identidad(&f).unwrap().expect("el disco la informa")
+        };
+        assert_eq!(id("a.txt"), id("enlace.txt"));
+        assert_ne!(id("a.txt"), id("b.txt"));
+        // Cambiar de nombre o de contenido no lo convierte en otro.
+        let antes = id("b.txt");
+        fs::rename(p("b.txt"), p("c.txt")).unwrap();
+        fs::write(p("c.txt"), "distinto").unwrap();
+        assert_eq!(id("c.txt"), antes);
     }
 
     #[cfg(windows)]
