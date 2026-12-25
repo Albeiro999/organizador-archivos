@@ -68,10 +68,16 @@ public static class Ventanas {
     }
     public static string Texto(IntPtr v) { var t = new StringBuilder(2000); GetWindowTextW(v, t, 2000); return t.ToString().Replace("&", ""); }
     public static string Clase(IntPtr v) { var t = new StringBuilder(200); GetClassNameW(v, t, 200); return t.ToString(); }
+    // Lo que hay a la vista, para entender por qué se trabó.
+    public static string[] Todas() {
+        return Juntar(IntPtr.Zero).FindAll(v => Texto(v) != "")
+            .ConvertAll(v => Clase(v) + ": " + Texto(v) + " | " + string.Join(" | ", Juntar(v).ConvertAll(Texto))).ToArray();
+    }
     // Las ventanas a la vista con ese título, de la clase pedida (o de cualquiera).
     public static IntPtr[] Con(string titulo, string clase) {
         return Juntar(IntPtr.Zero).FindAll(v => Texto(v) == titulo && (string.IsNullOrEmpty(clase) || Clase(v) == clase)).ToArray();
     }
+    public static bool SeVe(IntPtr v) { return IsWindowVisible(v); }
     public static IntPtr[] Hijas(IntPtr v) { return Juntar(v).ToArray(); }
     public static IntPtr Boton(IntPtr v, string texto) {
         return Juntar(v).Find(b => Texto(b) == texto && IsWindowEnabled(b));
@@ -99,7 +105,11 @@ function Esperar([string]$Que, [scriptblock]$Hasta, [int]$Segundos = 30) {
   while ($true) {
     $r = & $Hasta
     if ($r) { return $r }
-    if ((Get-Date) -gt $limite) { Capturar 'se-trabo'; throw "Se esperó $Segundos segundos y no apareció: $Que" }
+    if ((Get-Date) -gt $limite) {
+      Capturar 'se-trabo'
+      [Ventanas]::Todas() | Out-Host
+      throw "Se esperó $Segundos segundos y no apareció: $Que"
+    }
     Start-Sleep -Milliseconds 100
   }
 }
@@ -195,7 +205,7 @@ function Recorrer([string]$Cual, [string]$Foto, [string]$Boton, [int[]]$Casillas
 # Según el tema lo dibuja Inno Setup, en español, o Windows, en su idioma.
 function Cartel([string]$Que, [string]$Foto, [string[]]$Boton) {
   $b = Esperar $Que {
-    foreach ($v in [Ventanas]::Con("Desinstalar $Nombre", $null)) {
+    foreach ($v in [Ventanas]::Con("Desinstalar $Nombre", $null) + [Ventanas]::Con('Desinstalar', $null)) {
       foreach ($t in $Boton) {
         $h = [Ventanas]::Boton($v, $t)
         if ($h -ne [IntPtr]::Zero) { $script:Donde = $v; return $h }
@@ -211,7 +221,7 @@ function Cartel([string]$Que, [string]$Foto, [string[]]$Boton) {
 function Contestar([IntPtr]$Boton) {
   $cartel = $script:Donde
   [Ventanas]::Tocar($Boton)
-  Esperar 'que se cierre el cartel' { $cartel -notin [Ventanas]::Con("Desinstalar $Nombre", $null) } | Out-Null
+  Esperar 'que se cierre el cartel' { -not [Ventanas]::SeVe($cartel) } | Out-Null
 }
 
 # Desinstala a mano.
@@ -361,6 +371,7 @@ try {
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
   ComprobarInstalado $version
   ComprobarMenu
+  [Ventanas]::Todas()
   Quitar 'oscuro-quitar'
   ComprobarQuitado
   Comprobar 'el historial sigue' (@(Get-ChildItem "$Datos\historial" -File).Count -eq $historial)
