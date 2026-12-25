@@ -111,10 +111,10 @@ pub fn borrar_valor(clave: &str, valor: &str) -> io::Result<()> {
 pub fn borrar_clave(clave: &str) -> io::Result<()> {
     // Con un nombre vacío se borraría la raíz entera.
     assert!(!clave.is_empty());
-    borrar_rama(&ubicar(clave))
+    borrar_rama(ubicar(clave))
 }
 
-fn borrar_rama(clave: &str) -> io::Result<()> {
+fn borrar_rama(clave: impl AsRef<OsStr>) -> io::Result<()> {
     let clave = ancho(clave);
     // SAFETY: el nombre termina en cero.
     ausente(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, clave.as_ptr()) })
@@ -162,7 +162,7 @@ pub struct Limpieza;
 #[cfg(test)]
 impl Drop for Limpieza {
     fn drop(&mut self) {
-        let _ = borrar_rama(&de_prueba());
+        let _ = borrar_rama(de_prueba());
     }
 }
 

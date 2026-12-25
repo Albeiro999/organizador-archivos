@@ -331,11 +331,13 @@ mod tests {
                 "50% (1).bat",
                 "-o.bat",
             ] {
+                // El `cmd` de Wine se confunde con los `%` del nombre.
+                if nombre.contains('%') && es_wine() {
+                    continue;
+                }
                 let (ruta, marca) = programa(&t.path().join(nombre).join("c, d & e"), nombre);
                 abrir(&ruta).unwrap();
-                let abierto = se_abrio(&marca);
-                // El `cmd` de Wine se confunde con los `%` del nombre.
-                assert!(abierto || nombre.contains('%') && es_wine(), "{nombre}");
+                assert!(se_abrio(&marca), "{nombre}");
             }
             // Con el prefijo que devuelve `canonicalize`.
             let (ruta, marca) = programa(&t.path().join("otra"), "a.bat");

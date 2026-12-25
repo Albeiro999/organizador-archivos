@@ -25,6 +25,33 @@ fn main() {
         "mostrar" => println!("{:?}", abrir::mostrar_en_carpeta(exe)),
         "enlace" => println!("{:?}", abrir::abrir_enlace(&a[1])),
         "enviar" => println!("{:?}", instancia::enviar(exe, instancia::Papel::SegundoPlano, &a[2])),
+        "largas" => {
+            let largo = |c: char| exe.join(c.to_string().repeat(120)).join(c.to_string().repeat(120));
+            for (c, nombre) in [('t', "nota larga.txt"), ('b', "a.bat"), ('d', "carpeta")] {
+                let ext = |p: &Path| std::path::PathBuf::from(format!(r"\\?\{}", p.display()));
+                let d = largo(c);
+                std::fs::create_dir_all(ext(&d)).unwrap();
+                let r = d.join(nombre);
+                if c == 'd' { std::fs::create_dir(ext(&r)).unwrap() } else { std::fs::write(ext(&r), "@echo si > C:\\diag\\larga.txt").unwrap() }
+                println!("abrir {nombre}: {:?}", abrir::abrir(&r));
+                println!("mostrar {nombre}: {:?}", abrir::mostrar_en_carpeta(&r));
+            }
+        }
+        "residente" => {
+            use organizador_sistema::escritorio::{residente, Identidad};
+            use residente::*;
+            let yo = instancia::tomar(exe, instancia::Papel::SegundoPlano).unwrap().unwrap();
+            let id = Identidad { id: "Organizador.Prueba2", nombre: "Prueba", icono_png: include_bytes!("../../organizador-gui/assets/icono-256.png") };
+            let fin = std::time::Instant::now() + Duration::from_secs(25);
+            residente::correr(&id, exe, &yo, &mut |r, e| {
+                println!("{e:?}");
+                if matches!(e, Evento::Tiempo) {
+                    r.estado("1 a & b, 2 a && b, 3 a &&& b, 4 a &&&& b");
+                    r.menu(&[Renglon::Opcion { id: "x".into(), texto: "a & b && c".into(), activa: true }, Renglon::Opcion { id: "y".into(), texto: "apagada".into(), activa: false }]);
+                }
+                if std::time::Instant::now() > fin { Siguiente::Salir } else { Siguiente::Esperar(Duration::from_secs(5)) }
+            }).unwrap();
+        }
         x => panic!("{x}"),
     }
 }

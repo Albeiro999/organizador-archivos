@@ -17,6 +17,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
@@ -41,6 +42,8 @@ function Clic($x, $y, [switch]$Derecho) {
   [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 400
   if ($Derecho) { [W]::mouse_event(8, 0, 0, 0, 0); [W]::mouse_event(16, 0, 0, 0, 0) } else { [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0) }
 }
+function Mover($x, $y) { [W]::SetCursorPos($x - 6, $y - 3) | Out-Null; foreach ($k in 1..6) { [W]::mouse_event(1, 1, 1, 0, 0); Start-Sleep -Milliseconds 60 }; [W]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 1500 }
+function Tecla-Win($k) { [W]::keybd_event(0x5B, 0, 0, 0); [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); [W]::keybd_event(0x5B, 0, 2, 0) }
 function Procesos { Get-CimInstance Win32_Process -Filter "Name='organizador.exe'" | ForEach-Object { "  pid $($_.ProcessId): $($_.CommandLine)" } }
 function Fondo { (Get-CimInstance Win32_Process -Filter "Name='organizador.exe'" | Where-Object { $_.CommandLine -match 'segundo-plano' } | Select-Object -First 1).ProcessId }
 function Ventanas { [W]::De(0) | Where-Object { [W]::Texto($_) -eq 'Organizador de archivos' -and [W]::IsWindowVisible($_) } }
@@ -49,8 +52,12 @@ function Buscar($nombre, $segundos = 10) {
   $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $nombre
   $fin = (Get-Date).AddSeconds($segundos)
   do {
-    $e = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst('Descendants', $c)
-    if ($e) { return $e }; Start-Sleep -Milliseconds 300
+    foreach ($w in @([W]::FindWindow('Windows.UI.Core.CoreWindow', 'New notification'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Notification Center'), [W]::FindWindow('Windows.UI.Core.CoreWindow', 'Action center'), [W]::FindWindow('#32768', $null)) + @([W]::De(0) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Clase($_) -match 'CoreWindow|32768|ControlCenter|XamlExplorer' })) {
+      if ($w -eq [IntPtr]::Zero) { continue }
+      try { $e = [System.Windows.Automation.AutomationElement]::FromHandle($w).FindFirst('Descendants', $c) } catch { $e = $null }
+      if ($e) { return $e }
+    }
+    Start-Sleep -Milliseconds 300
   } while ((Get-Date) -lt $fin)
 }
 function Leer-Ventana($h) {
@@ -78,6 +85,9 @@ Seccion 'equipo'
 Get-Service WpnService, WpnUserService* | Format-Table Name, Status | Out-String
 Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer EnableAutoTray 0 -Type DWord
 Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications -ErrorAction SilentlyContinue | Out-String
+New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE | Out-Null
+Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE DisablePrivacyExperience 1 -Type DWord
+Get-Process WWAHost, CloudExperienceHost*, UserOOBE*, SystemSettings, FirstLogonAnim*, msoobe -ErrorAction SilentlyContinue | ForEach-Object { "  cierro $($_.Name)"; $_ | Stop-Process -Force }
 Stop-Process -Name explorer -Force; Start-Sleep 5; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep 4 }
 
 Seccion 'pruebas'
@@ -95,10 +105,15 @@ Start-Process "$q\Fotos"; Start-Sleep 3; "sin la barra se abrió el programa: $(
 Remove-Item "$q\marca.txt" -ErrorAction SilentlyContinue
 & $probar abrir "$q\Fotos"; Start-Sleep 3; "con nuestro abrir se abrió el programa: $(Test-Path $q\marca.txt)"
 'mostrar en carpeta:'; & $probar mostrar "$d2\informe.pdf"; & $probar mostrar "\\?\$d2\foto.jpg"; & $probar mostrar $d2
-Start-Sleep 4
+Start-Sleep 9
 $sh = New-Object -ComObject Shell.Application
 $sh.Windows() | ForEach-Object { "  $($_.LocationURL) elegidos: $(($_.Document.SelectedItems() | ForEach-Object Name) -join '; ')" }
 Captura '01-carpetas'
+New-Item -ItemType Directory -Force C:\diag\largas | Out-Null
+& $probar largas C:\diag\largas; Start-Sleep 5; "el .bat largo corrió: $(Test-Path C:\diag\larga.txt)"
+$sh.Windows() | ForEach-Object { "  $($_.LocationURL.Substring([math]::Max(0, $_.LocationURL.Length - 60))) elegidos: $(($_.Document.SelectedItems() | ForEach-Object Name) -join '; ')" }
+Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { "  bloc de notas: $($_.MainWindowTitle)" }
+Captura '01b-largas'; Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
 $sh.Windows() | ForEach-Object { $_.Quit() }
 $sh.MinimizeAll(); Start-Sleep 1
 
@@ -145,6 +160,7 @@ foreach ($r in $d3, 'C:\') {
   "  $($item.Path): «$($verbo.Name)»"; if ($verbo) { $verbo.DoIt(); Start-Sleep 4 }
 }
 Leer-Ventana $h; Procesos
+'fondo de C:\ (así llega de «%V\.»):'; Start-Process $exe -ArgumentList '"C:\\."' -Wait; Start-Sleep 4; Leer-Ventana $h | Select-Object -Last 2
 
 Seccion 'segundo plano, como lo arranca Windows'
 $env:DIAG_CARPETA = $d2
@@ -153,6 +169,7 @@ $orden = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).
 (New-Object -ComObject WScript.Shell).Run($orden) | Out-Null
 Start-Sleep 5; Procesos; $f = Fondo
 Captura '05-aviso'
+if ([W]::FindWindow('Windows.UI.Core.CoreWindow', 'New notification') -eq [IntPtr]::Zero) { 'el aviso no se muestra solo: abro el centro de avisos'; Tecla-Win 0x4E; Start-Sleep 4; Captura '05b-centro' }
 "icono: $(Icono $f)"
 reg query 'HKCU\Software\Classes\AppUserModelId\OrganizadorDeArchivos.App'
 [W]::De(0) | Where-Object { [W]::IsWindowVisible($_) } | ForEach-Object { "  $([W]::Clase($_)) | $([W]::Texto($_))" }
@@ -174,7 +191,7 @@ Start-Sleep 2
 $i = Icono $f; "icono: $i"
 if ($i) {
   $r = $i.Split(',') | ForEach-Object { [int]$_ }; $cx = [int](($r[0] + $r[2]) / 2); $cy = [int](($r[1] + $r[3]) / 2)
-  [W]::SetCursorPos($cx, $cy) | Out-Null; Start-Sleep 2; Captura '08-icono-texto'
+  Mover $cx $cy; Captura '08-icono-texto'
   Clic $cx $cy -Derecho; Start-Sleep 2; Captura '09-menu'
   $m = Buscar 'Ver lo que se guardó' 3; "menú abierto: $([bool]$m)"
   $q = Buscar 'Pausar hasta mañana' 3; "pausar: $([bool]$q)"
@@ -195,10 +212,20 @@ Stop-Process -Name explorer -Force; Start-Sleep 1; "icono: $(Icono $f)"; Start-S
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep 6 }
 "icono después: $(Icono $f)"; Captura '10-explorador-nuevo'
 
+Seccion 'el símbolo & en el texto del ícono'
+Stop-Process -Name nada -ErrorAction SilentlyContinue
+$p2 = Start-Process $probar -ArgumentList 'residente C:\diag\home2' -PassThru -RedirectStandardOutput C:\diag\sal\residente.txt -WindowStyle Hidden
+Start-Sleep 4
+Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object { $x = Get-ItemProperty $_.PSPath; if ($x.ExecutablePath -match 'probar') { Set-ItemProperty $_.PSPath IsPromoted 1 -Type DWord } }
+Start-Sleep 2; $i = Icono $p2.Id; "icono: $i"
+if ($i) { $r = $i.Split(',') | ForEach-Object { [int]$_ }; Mover ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)); Captura '10b-textos'; Clic ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)) -Derecho; Start-Sleep 1; Captura '10c-menu'; $m = Buscar 'a & b && c' 3; "renglón con &: $([bool]$m)"; if ($m) { $q = $m.Current.BoundingRectangle; Clic ([int]($q.X + 10)) ([int]($q.Y + 8)) } }
+$p2.WaitForExit(40000) | Out-Null; Get-Content C:\diag\sal\residente.txt
+
 Seccion 'cerrar'
 [W]::ShowWindow($h, 6) | Out-Null; Start-Sleep 1; Procesos
 $t = Get-Date; $c = Start-Process $exe -ArgumentList '--cerrar' -PassThru; $c.WaitForExit(20000) | Out-Null
-try { $s = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None'); $s.Close(); 'el .exe quedó libre' } catch { "el .exe sigue ocupado: $_" }
+$t2 = Get-Date; $libre = $false; while (-not $libre -and ((Get-Date) - $t2).TotalSeconds -lt 10) { try { $s = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None'); $s.Close(); $libre = $true } catch { Start-Sleep -Milliseconds 10 } }
+"el .exe quedó libre: $libre, $([math]::Round(((Get-Date) - $t2).TotalMilliseconds)) ms después"
 "cerrar salió con $($c.ExitCode) en $([math]::Round(((Get-Date) - $t).TotalMilliseconds)) ms; quedan:"; Procesos
 Start-Sleep 2; Captura '11-cerrado'
 $c = Start-Process $exe -ArgumentList '--cerrar' -PassThru -Wait; "sin nada abierto: $($c.ExitCode)"
