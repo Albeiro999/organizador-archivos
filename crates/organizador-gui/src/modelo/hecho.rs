@@ -35,6 +35,37 @@ pub struct Problemas {
     pub archivos: Vec<(String, String)>,
 }
 
+/// Otra de las carpetas que se ordenaron a la vez.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Otra {
+    /// Su pestaña.
+    pub pestana: u64,
+    /// Cómo se la muestra.
+    pub nombre: String,
+    /// Operaciones que hay que deshacer para volver atrás. Vacío si no se movió nada.
+    pub ids: Vec<String>,
+    /// Archivos movidos.
+    pub archivos: usize,
+    /// Carpetas enteras movidas.
+    pub carpetas: usize,
+    /// Si se la llegó a mirar: la persona puede haber detenido todo antes.
+    pub llego: bool,
+}
+
+impl Otra {
+    /// `h`: lo que pasó con ella. `None` si se detuvo antes.
+    pub fn nueva(pestana: u64, nombre: &str, h: Option<&Hecho>) -> Otra {
+        Otra {
+            pestana,
+            nombre: nombre.to_string(),
+            ids: h.map(|h| h.ids.clone()).unwrap_or_default(),
+            archivos: h.map_or(0, |h| h.archivos),
+            carpetas: h.map_or(0, |h| h.carpetas),
+            llego: h.is_some(),
+        }
+    }
+}
+
 /// Resultado de ordenar una carpeta (o de apartar copias).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hecho {
@@ -54,6 +85,8 @@ pub struct Hecho {
     pub quitadas: usize,
     /// Lo que se dejó en su lugar a propósito.
     pub quietos: Vec<Quietos>,
+    /// Las demás carpetas que se ordenaron a la vez y siguen así.
+    pub otras: Vec<Otra>,
     /// No se pudo ordenar nada, y por qué.
     pub error: Option<String>,
     /// Se ordenó, pero el historial no se pudo cerrar.

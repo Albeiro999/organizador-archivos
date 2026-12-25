@@ -322,6 +322,104 @@ fn dejar_uno_siempre_donde_esta_y_volver_atras() {
     assert!(b.m().carteles().is_empty());
 }
 
+/// Al ordenar varias se ve el resultado de una: tiene que saber lo que pasó con las demás.
+#[test]
+fn cada_carpeta_sabe_lo_que_paso_con_las_que_se_ordenaron_con_ella() {
+    let mut b = Banco::nuevo();
+    let nombres = ["Uno", "Dos", "Tres"];
+    let d = nombres.map(|n| b.carpeta(n, &["a.jpg", "b.jpg", "c.pdf"]));
+    b.arrancar();
+    for d in &d {
+        b.abrir(d);
+    }
+    b.m().mostrar(Some(0));
+    // En una hay algo que no deja: un archivo que se llama como la carpeta de destino.
+    fs::write(d[2].join("PDF"), "x").unwrap();
+    b.m().ordenar(true);
+    b.quieto();
+    let hecho = |m: &Modelo, i: usize| m.pestanas()[i].hecho.clone();
+    let h = hecho(b.m(), 0).unwrap();
+    assert_eq!((h.archivos, h.otras.len()), (3, 2));
+    assert_eq!(
+        crate::textos::otras_ordenadas(Some(&h), &h.otras).unwrap(),
+        "También se ordenaron Dos y Tres: 8 archivos en total."
+    );
+    let tercera = hecho(b.m(), 2).unwrap();
+    assert_eq!(
+        crate::textos::problema_en_otra(&tercera, "Tres").unwrap(),
+        "En Tres, 1 archivo quedó sin mover"
+    );
+    assert_eq!(crate::textos::problema_en_otra(&h, "Uno"), None);
+
+    // Deshacer solo una: en las otras ya no se cuenta.
+    b.m().pedir_deshacer(h.ids);
+    b.quieto();
+    assert!(hay(&d[0], "a.jpg") && !hay(&d[1], "a.jpg") && !hay(&d[2], "a.jpg"));
+    assert!(hecho(b.m(), 0).is_none());
+    let h = hecho(b.m(), 1).unwrap();
+    assert_eq!(
+        crate::textos::otras_ordenadas(Some(&h), &h.otras).unwrap(),
+        "También se ordenó Tres: 5 archivos en total."
+    );
+    // Y las que quedan, todas juntas.
+    let ids = h.otras.iter().flat_map(|o| &o.ids).chain(&h.ids).cloned();
+    let ids: Vec<String> = ids.collect();
+    b.m().pedir_deshacer(ids);
+    b.quieto();
+    assert!(d.iter().all(|d| hay(d, "a.jpg") && hay(d, "c.pdf")));
+    assert!(b.m().pestanas().iter().all(|p| p.hecho.is_none()));
+    assert_eq!(
+        b.m().carteles().last().unwrap().texto,
+        "5 archivos volvieron a donde estaban"
+    );
+
+    // Si se detiene antes de llegar a la que se mira, lo de las demás se cuenta en un aviso.
+    b.m().ordenar(true);
+    b.quieto();
+    let ids: Vec<u64> = b.m().pestanas().iter().map(|p| p.id).collect();
+    let primera = hecho(b.m(), 0);
+    for p in &mut b.m().pestanas {
+        p.hecho = None;
+    }
+    b.m().mostrar(Some(2));
+    b.m().termino_de_ordenar(Some(vec![
+        (ids[0], primera),
+        (ids[1], None),
+        (ids[2], None),
+    ]));
+    let c = b.m().carteles().last().unwrap().clone();
+    assert_eq!(c.texto, "Se ordenó Uno: 3 archivos en total.");
+    assert_eq!(c.detalles, ["Se detuvo antes de llegar a Dos y Tres."]);
+    assert!(matches!(&c.botones[0].1, Accion::Deshacer(v) if v.len() == 1));
+    b.quieto();
+}
+
+/// Con un disco desconectado se dice cuál carpeta falta, y no todas las que se iban a deshacer.
+#[test]
+fn deshacer_varias_con_una_que_no_se_puede_abrir() {
+    let mut b = Banco::nuevo();
+    let d = ["Uno", "Dos"].map(|n| b.carpeta(n, &["a.jpg"]));
+    b.arrancar();
+    for d in &d {
+        b.abrir(d);
+    }
+    b.m().ordenar(true);
+    b.quieto();
+    let h = b.m().pestanas()[0].hecho.clone().unwrap();
+    let ids = h.ids.iter().chain(&h.otras[0].ids).cloned().collect();
+    let otro_nombre = d[1].with_file_name("Dos de antes");
+    fs::rename(&d[1], &otro_nombre).unwrap();
+    b.m().pedir_deshacer(ids);
+    b.quieto();
+    let c = b.m().carteles().last().unwrap();
+    assert_eq!(c.texto, "Ahora no se puede abrir Dos.");
+    assert!(
+        c.detalles[0].ends_with("si le cambiaste el nombre, volvé a ponerle el que tenía."),
+        "{c:?}"
+    );
+    assert!(hay(&d[0], "Imágenes/a.jpg") && hay(&otro_nombre, "Imágenes/a.jpg"));
+}
+
 #[test]
 fn cerrar_mientras_se_mueven_archivos() {
     let mut b = Banco::nuevo();

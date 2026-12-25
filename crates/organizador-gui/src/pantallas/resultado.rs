@@ -2,7 +2,7 @@
 
 use eframe::egui::{pos2, vec2, Rect, ScrollArea, Ui};
 use organizador_core::historial::Corte;
-use organizador_core::textos::{plural, segun};
+use organizador_core::textos::{miles, plural, segun};
 
 use super::aparte::Aparte;
 use super::lugar::{abajo, cabecera, en, linea, pie, Marco};
@@ -39,7 +39,14 @@ pub(super) fn mostrar(
         if h.ids.is_empty() {
             return;
         }
-        let deshacer = Boton::nuevo("Deshacer").icono(Icono::Deshacer);
+        // Con varias a la vez, el que deshace todo está al lado de lo que las cuenta.
+        let varias = h.otras.iter().any(|o| !o.ids.is_empty());
+        let texto = if varias {
+            "Deshacer solo esta"
+        } else {
+            "Deshacer"
+        };
+        let deshacer = Boton::nuevo(texto).icono(Icono::Deshacer);
         if ui.add_enabled(m.operacion().is_none(), deshacer).clicked() {
             let ids = h.ids.clone();
             luego.hacer(move |m| m.pedir_deshacer(ids));
@@ -77,8 +84,14 @@ pub(super) fn mostrar(
         let zona = cuerpo.shrink2(vec2(26.0, 0.0));
         let mut alto = 0.0;
         en(ui, zona, abajo(), |ui| {
-            bloques(ui, v, m, p, Some(h), &h.quietos, luego);
-            alto = ui.min_rect().bottom() + 12.0;
+            // En la ventana más chica no siempre entra.
+            let r = ScrollArea::vertical()
+                .id_salt(("bloques", p.id))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    bloques(ui, v, m, p, Some(h), &h.quietos, luego);
+                });
+            alto = zona.top() + r.content_size.y + 12.0;
         });
         if cuerpo.bottom() - alto > 60.0 {
             carpetas(ui, v, p, &h.destinos, cuerpo.with_min_y(alto), luego);
@@ -148,6 +161,24 @@ fn bloques(
         }
     };
     if let Some(h) = h {
+        for (tono, texto, boton) in de_las_otras(m, h) {
+            aire(ui, 10.0);
+            let mut aviso = Aviso::nuevo(tono, texto.titulo);
+            if !texto.bajada.is_empty() {
+                aviso = aviso.detalle(texto.bajada);
+            }
+            aviso.mostrar(ui, |ui| {
+                let libre = m.operacion().is_none();
+                if let Some((dice, que)) = boton {
+                    if ui.add_enabled(libre, Boton::nuevo(dice).chico()).clicked() {
+                        luego.hacer(move |m| match que {
+                            DeOtras::Deshacer(ids) => m.pedir_deshacer(ids),
+                            DeOtras::Ver(i) => m.mostrar(Some(i)),
+                        });
+                    }
+                }
+            });
+        }
         for problema in h.problemas.iter().take(3) {
             aire(ui, 10.0);
             let n = problema.archivos.len();
@@ -237,6 +268,46 @@ fn bloques(
             });
         }
     }
+}
+
+/// Lo que hace el botón de un aviso sobre las otras carpetas.
+enum DeOtras {
+    Deshacer(Vec<String>),
+    Ver(usize),
+}
+
+/// Lo que pasó en las demás carpetas que se ordenaron a la vez: en cuáles algo salió mal, y cuánto
+/// fue en total.
+fn de_las_otras(m: &Modelo, h: &Hecho) -> Vec<(Tono, textos::Titulo, Option<(String, DeOtras)>)> {
+    let titulo = |titulo, bajada| textos::Titulo { titulo, bajada };
+    let mut avisos = Vec::new();
+    for o in &h.otras {
+        // Lo que se ve al ir: puede haber cambiado desde entonces.
+        let abiertas = m.pestanas().iter().enumerate();
+        let suya = abiertas
+            .filter(|(_, p)| p.id == o.pestana)
+            .find_map(|(i, p)| Some((i, p.hecho.as_ref()?)));
+        let Some((i, suyo)) = suya else { continue };
+        if let Some(texto) = textos::problema_en_otra(suyo, &o.nombre) {
+            let ver = (format!("Ver {}", o.nombre), DeOtras::Ver(i));
+            avisos.push((Tono::Mal, titulo(texto, String::new()), Some(ver)));
+        }
+    }
+    let sin_llegar = textos::sin_llegar(&h.otras).unwrap_or_default();
+    if let Some(texto) = textos::otras_ordenadas(Some(h), &h.otras) {
+        let con_algo = h.otras.iter().filter(|o| !o.ids.is_empty());
+        let boton = match con_algo.count() + usize::from(!h.ids.is_empty()) {
+            1 => "Deshacer".to_string(),
+            n => format!("Deshacer las {} carpetas", miles(n)),
+        };
+        let ids = h.otras.iter().flat_map(|o| &o.ids).chain(&h.ids);
+        let deshacer = DeOtras::Deshacer(ids.cloned().collect());
+        let texto = titulo(texto, sin_llegar);
+        avisos.push((Tono::Bien, texto, Some((boton, deshacer))));
+    } else if !sin_llegar.is_empty() {
+        avisos.push((Tono::Nota, titulo(sin_llegar, String::new()), None));
+    }
+    avisos
 }
 
 /// Ofrecer que se mantenga ordenada sola, o contar que ya es así.

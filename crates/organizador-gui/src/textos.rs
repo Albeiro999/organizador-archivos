@@ -14,7 +14,7 @@ use organizador_core::unicode::casefold;
 
 use crate::formato::{leer_momento, momento, momento_corto, tamano};
 use crate::modelo::copias::{Copias, Etapa, Resultado};
-use crate::modelo::hecho::{Destino, Hecho};
+use crate::modelo::hecho::{Destino, Hecho, Otra};
 use crate::modelo::historial::Hallado;
 use crate::modelo::operacion::{Operacion, Que};
 use crate::modelo::pestana::{Estado, Pestana, Sugerencia, Ver};
@@ -230,6 +230,57 @@ pub fn hecho(h: &Hecho, nombre: &str) -> Titulo {
         ));
     }
     titulo(h.titulo(), frases.join(" "))
+}
+
+/// Las otras carpetas que se ordenaron a la vez. El total cuenta también lo que se movió en la
+/// que se está mirando, si se llegó a ordenar.
+pub fn otras_ordenadas(h: Option<&Hecho>, otras: &[Otra]) -> Option<String> {
+    let otras: Vec<&Otra> = otras.iter().filter(|o| !o.ids.is_empty()).collect();
+    if otras.is_empty() {
+        return None;
+    }
+    let nombres: Vec<&str> = otras.iter().map(|o| o.nombre.as_str()).collect();
+    let archivos: usize = otras.iter().map(|o| o.archivos).sum();
+    let carpetas: usize = otras.iter().map(|o| o.carpetas).sum();
+    let n = otras.len();
+    Some(format!(
+        "{} {}: {} en total.",
+        if h.is_some_and(|h| h.total() > 0) {
+            segun(n, "También se ordenó", "También se ordenaron")
+        } else {
+            segun(n, "Se ordenó", "Se ordenaron")
+        },
+        enumerar(&nombres),
+        archivos_y_carpetas(
+            archivos + h.map_or(0, |h| h.archivos),
+            carpetas + h.map_or(0, |h| h.carpetas)
+        )
+    ))
+}
+
+/// Las que quedaron sin mirar porque la persona detuvo todo antes.
+pub fn sin_llegar(otras: &[Otra]) -> Option<String> {
+    let faltan = otras.iter().filter(|o| !o.llego);
+    let nombres: Vec<&str> = faltan.map(|o| o.nombre.as_str()).collect();
+    (!nombres.is_empty()).then(|| format!("Se detuvo antes de llegar a {}.", enumerar(&nombres)))
+}
+
+/// Lo que salió mal en otra de las carpetas que se ordenaron a la vez, si algo salió mal.
+pub fn problema_en_otra(h: &Hecho, nombre: &str) -> Option<String> {
+    if let (0, Some(_)) = (h.total(), &h.error) {
+        return Some(format!("No se pudo ordenar {nombre}"));
+    }
+    if let Some((Corte::Interrumpida, _)) = h.corte {
+        return Some(format!("{nombre} quedó a medias"));
+    }
+    let n = h.fallidos();
+    (n > 0).then(|| {
+        format!(
+            "En {nombre}, {} {} sin mover",
+            archivos(n),
+            segun(n, "quedó", "quedaron")
+        )
+    })
 }
 
 fn quedo(n: usize) -> String {
