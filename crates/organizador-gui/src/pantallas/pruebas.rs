@@ -249,7 +249,7 @@ fn las_fotos_ya_estan_en_imagenes() {
     x.0.get_by_label_contains("Imágenes, 2 archivos sueltos")
         .click();
     x.quieta();
-    assert!(x.dice("Quedarían guardados en la carpeta 2024, dentro de Imágenes."));
+    assert!(x.dice("Quedarían ordenados en la carpeta 2024, dentro de Imágenes."));
     assert!(x.dice("16 de abril de 2024 según su nombre"));
     x.tocar("Cómo ordenar: Por fecha");
     assert!(x.dice("Las fotos van por el día en que se sacaron."));
@@ -262,7 +262,7 @@ fn las_fotos_ya_estan_en_imagenes() {
     x.tocar("Imágenes");
     x.tocar("Ver cómo quedaría por fecha");
     x.tocar("Ordenar 2 archivos");
-    x.esperar("Listo, 2 archivos en su lugar");
+    x.esperar("Listo, 2 archivos ordenados");
     assert!(hay(&d, "2024/04-Abril/IMG-20240416-WA0001.jpg"));
 }
 
@@ -275,13 +275,13 @@ fn en_documentos_solo_se_mueve_lo_demas() {
     let mut x = Mesa::nueva(b, 1180.0, 760.0);
     x.m().abrir(&d);
     x.quieta();
-    assert!(x.dice("1 archivo para guardar"));
-    assert!(x.dice("Quedaría guardado en la carpeta PDF, dentro de Documentos."));
+    assert!(x.dice("1 archivo para ordenar"));
+    assert!(x.dice("Quedaría ordenado en la carpeta PDF, dentro de Documentos."));
     assert!(x.dice("2 que ya están en Documentos"));
     x.tocar("Cómo ordenar: Por tipo");
     x.tocar("Por tipo y año");
     x.esperar("Ordenar 3 archivos");
-    assert!(x.dice("Quedarían guardados en 2 carpetas dentro de Documentos."));
+    assert!(x.dice("Quedarían ordenados en 2 carpetas dentro de Documentos."));
     assert!(!x.dice("Se quedan donde están"));
     x.tocar("Cómo ordenar: Por tipo y año");
     x.tocar("Por tipo");
@@ -1266,7 +1266,7 @@ fn con_muchos_sueltos_se_pueden_ordenar_ahora() {
     assert!(x.dice("te voy a preguntar antes de moverlos"));
     x.tocar("Ver cómo quedaría");
     x.tocar("Ordenar 205 archivos");
-    x.esperar("Listo, 205 archivos en su lugar");
+    x.esperar("Listo, 205 archivos ordenados");
     assert!(x.dice("Descargas está en automático"));
 }
 
