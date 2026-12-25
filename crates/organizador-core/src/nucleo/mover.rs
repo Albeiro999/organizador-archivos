@@ -77,7 +77,6 @@ fn copiar(origen: &Path, temporal: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg_attr(unix, allow(clippy::permissions_set_readonly_false))]
 fn permitir_escribir(ruta: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
