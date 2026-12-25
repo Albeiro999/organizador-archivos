@@ -13,7 +13,7 @@ pub mod operacion;
 pub mod pestana;
 
 #[cfg(test)]
-mod pruebas;
+pub(crate) mod pruebas;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

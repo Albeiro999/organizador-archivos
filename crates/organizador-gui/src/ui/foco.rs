@@ -1,7 +1,10 @@
 //! El foco se marca solo cuando se está usando el teclado: con el mouse sería ruido.
 
 use eframe::egui;
-use egui::{Context, CornerRadius, Event, Id, Key, Rect, Response, Stroke, StrokeKind, Ui};
+use egui::{
+    Context, CornerRadius, Event, EventFilter, Id, Key, Modifiers, Rect, Response, Stroke,
+    StrokeKind, Ui,
+};
 
 use super::tema::Tema;
 
@@ -57,6 +60,60 @@ pub(crate) fn con_teclado(ctx: &Context) -> bool {
 /// Si hay que marcar que `r` tiene el foco.
 pub(crate) fn visible(r: &Response) -> bool {
     r.has_focus() && con_teclado(&r.ctx)
+}
+
+/// Trae a la vista lo que acaba de recibir el foco. `rect`: lo que hay que ver entero.
+///
+/// Va en cuanto se tiene la respuesta, antes de fijarse si se ve: justamente puede no verse.
+pub(crate) fn traer(ui: &Ui, r: &Response, rect: Rect) {
+    if r.gained_focus() && con_teclado(ui.ctx()) && !ui.clip_rect().contains_rect(rect) {
+        ui.scroll_to_rect(rect.expand(6.0), None);
+    }
+}
+
+/// De a cuánto se mueve cada tecla en una lista.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pasos {
+    /// Las flechas de arriba y abajo.
+    pub fila: usize,
+    /// Las de los costados. Con 0 no son de la lista.
+    pub costado: usize,
+    /// Re Pág y Av Pág.
+    pub pagina: usize,
+}
+
+/// Adónde se quiere ir con las flechas en una lista de `total`, si lo que tiene el foco es `id`,
+/// que está en la posición `actual`. Inicio y Fin van a las puntas.
+///
+/// A una lista se entra con Tab una sola vez y adentro se anda con las flechas; si no, para salir
+/// de una con mil archivos habría que apretar Tab mil veces.
+pub(crate) fn flechas(ui: &Ui, id: Id, actual: usize, total: usize, pasos: Pasos) -> Option<usize> {
+    if total == 0 || !ui.memory(|m| m.has_focus(id)) {
+        return None;
+    }
+    let filtro = EventFilter {
+        vertical_arrows: true,
+        horizontal_arrows: pasos.costado > 0,
+        ..Default::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(id, filtro));
+    let nueva = ui.input_mut(|i| {
+        let mut veces = |t| i.count_and_consume_key(Modifiers::NONE, t) as isize;
+        if veces(Key::Home) > 0 {
+            return 0;
+        }
+        if veces(Key::End) > 0 {
+            return isize::MAX;
+        }
+        let mut cuanto = pasos.fila as isize * (veces(Key::ArrowDown) - veces(Key::ArrowUp))
+            + pasos.pagina as isize * (veces(Key::PageDown) - veces(Key::PageUp));
+        if pasos.costado > 0 {
+            cuanto += pasos.costado as isize * (veces(Key::ArrowRight) - veces(Key::ArrowLeft));
+        }
+        (actual as isize).saturating_add(cuanto)
+    });
+    let nueva = nueva.clamp(0, total as isize - 1) as usize;
+    (nueva != actual).then_some(nueva)
 }
 
 /// Marca del foco: 2 px de tinta, separados 2 px de `rect`. No hace nada si no corresponde.

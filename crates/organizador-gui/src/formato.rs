@@ -93,7 +93,8 @@ pub fn momento(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
     }
 }
 
-/// Lo mismo, para encabezar una fila: `Hoy, 9:20`, `Martes, 11:40`, `12 de diciembre`.
+/// Lo mismo, para encabezar una fila: `Hoy, 9:20`, `Martes, 11:40`, `12 de diciembre`,
+/// `12 dic 2025`.
 pub fn momento_corto(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
     let hora = format!("{}:{:02}", f.hour(), f.minute());
     match (ahora.date() - f.date()).num_days() {
@@ -102,6 +103,10 @@ pub fn momento_corto(f: NaiveDateTime, ahora: NaiveDateTime) -> String {
         2..=6 => {
             let d = DIAS[f.weekday().num_days_from_monday() as usize];
             format!("{}, {hora}", mayuscula(d))
+        }
+        _ if f.year() != ahora.year() => {
+            let mes: String = MESES[f.month0() as usize].chars().take(3).collect();
+            format!("{} {mes} {}", f.day(), f.year())
         }
         _ => dia(f.date(), ahora.date()),
     }
@@ -163,7 +168,7 @@ mod tests {
             (
                 "2025-02-01T00:00:00",
                 "el 1 de febrero de 2025",
-                "1 de febrero de 2025",
+                "1 feb 2025",
             ),
             // Un reloj que se atrasó: sin «hace -1 días».
             (

@@ -5,8 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
-    pos2, vec2, Align, Layout, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    pos2, vec2, Align, Id, Layout, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
 };
 use organizador_core::nucleo::{Modo, Movimiento, Reacomodar};
 use organizador_core::textos::{archivos_y_carpetas, miles, plural};
@@ -20,9 +21,9 @@ use crate::modelo::pestana::{Estado, Pestana, Ver};
 use crate::modelo::Modelo;
 use crate::textos;
 use crate::ui::{
-    self, Aviso, Boton, BotonIcono, BotonPrincipal, Buscador, Casilla, Desplegable, FilaArchivo,
-    FilaCarpeta, Grupo, Icono, ItemMenu, Letra, Marca, Miniatura, Mosaico, Segmentos, Tema, Texto,
-    Tono,
+    self, flechas, Aviso, Boton, BotonIcono, BotonPrincipal, Buscador, Casilla, Desplegable,
+    FilaArchivo, FilaCarpeta, Grupo, Icono, ItemMenu, Letra, Marca, Miniatura, Mosaico, Pasos,
+    RespuestaFila, Segmentos, Tema, Texto, Tono,
 };
 use crate::vista::{categoria, de_subcarpeta, nombre, nombre_de, Quietos, Renglon, Vista};
 
@@ -35,6 +36,18 @@ pub(super) fn ancho_de_carpetas(hoja: f32) -> f32 {
     (hoja * 0.48).clamp(360.0, 520.0)
 }
 
+/// Por dónde anda el teclado en una lista larga. Se entra con Tab y adentro se va con las flechas.
+#[derive(Debug, Clone, Copy)]
+struct Cursor {
+    /// De qué lista es: en otra se empieza de nuevo.
+    lista: Id,
+    renglon: usize,
+    /// En el botón de opciones y no en la casilla.
+    en_opciones: bool,
+    /// Todavía hay que llevarle el foco.
+    falta: bool,
+}
+
 /// Lo que esta pantalla recuerda mientras el programa está abierto.
 #[derive(Default)]
 pub(super) struct Memoria {
@@ -44,6 +57,8 @@ pub(super) struct Memoria {
     en_quietos: Option<u64>,
     /// En una ventana angosta, en qué pestaña se ve la lista en vez de las carpetas.
     en_lista: Option<u64>,
+    /// El renglón de la lista por el que anda el teclado.
+    cursor: Option<Cursor>,
     /// La última pestaña que se mostró: al cambiar, la tira la trae a la vista.
     mostrada: Option<u64>,
     /// Todos los archivos en orden alfabético, para la vista «Ahora».
@@ -337,12 +352,12 @@ fn columnas(
                 luego,
             );
         } else {
-            carpetas(ui, v, p, x, suya, zona, luego);
+            carpetas(ui, v, p, x, suya, zona, false, luego);
         }
         return;
     }
     let medio = zona.left() + ancho_de_carpetas(zona.width());
-    carpetas(ui, v, p, x, suya, zona.with_max_x(medio), luego);
+    carpetas(ui, v, p, x, suya, zona.with_max_x(medio), true, luego);
     ui.painter().vline(
         medio + 0.5,
         zona.y_range(),
@@ -379,7 +394,9 @@ fn grupos(p: &Pestana, x: &Vista) -> Vec<Grupo> {
         .collect()
 }
 
-/// La columna de las carpetas, con el mosaico encima.
+/// La columna de las carpetas, con el mosaico encima. `con_lista`: si al lado se ve lo que va a
+/// la elegida; entonces se elige con las flechas.
+#[allow(clippy::too_many_arguments)]
 fn carpetas(
     ui: &mut Ui,
     v: &mut Pantallas,
@@ -387,6 +404,7 @@ fn carpetas(
     x: &Arc<Vista>,
     suya: Option<&Operacion>,
     zona: Rect,
+    con_lista: bool,
     luego: &Luego,
 ) {
     let ordenada = p.ver == Ver::Ordenada || suya.is_some();
@@ -408,12 +426,26 @@ fn carpetas(
     }
     let mut zonas = vec![Rect::NOTHING; x.grupos.len()];
     let mut elegida = None;
+    // La última fila es la de los que se quedan, si hay.
+    let actual = if en_quietos && !x.quietos.is_empty() {
+        x.grupos.len()
+    } else {
+        p.grupo()
+    };
+    let mut filas = Vec::with_capacity(x.grupos.len() + 1);
     en(ui, zona, abajo(), |ui| {
         ui.shrink_clip_rect(zona);
         let dentro = zona.shrink2(vec2(14.0, 0.0));
         en(ui, dentro, abajo(), |ui| {
+            // Con todo desparramado no hay ninguna lista para recorrer.
+            let barra = if ordenada {
+                ScrollBarVisibility::VisibleWhenNeeded
+            } else {
+                ScrollBarVisibility::AlwaysHidden
+            };
             ScrollArea::vertical()
                 .id_salt(("carpetas", p.id))
+                .scroll_bar_visibility(barra)
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     ui.add_space(6.0);
@@ -427,24 +459,40 @@ fn carpetas(
                         let r = FilaCarpeta::nueva(&g.nombre, cuantos(x, i, van))
                             .elegida(i == p.grupo() && ordenada && !en_quietos && !buscando)
                             .aparece(aparece)
+                            .con_tab(!con_lista || i == actual)
                             .mostrar(ui);
                         if r.fila.clicked() {
                             elegida = Some(i);
                         }
                         zonas[i] = r.zona;
+                        filas.push(r.fila.id);
                     }
                     if !x.quietos.is_empty() {
                         let r = FilaCarpeta::nueva(
                             "Se quedan donde están",
-                            textos::quietos(&x.quietos),
+                            textos::quietos(&x.quietos)
+                                .trim_end_matches('.')
+                                .to_string(),
                         )
                         .icono(Icono::Candado)
                         .elegida(en_quietos && ordenada)
                         .aparece(if suya.is_some() { 1.0 } else { sin_mover })
+                        .con_tab(!con_lista || actual == x.grupos.len())
                         .mostrar(ui);
                         if r.fila.clicked() {
-                            *quietos_de = Some(p.id);
-                            *en_lista = Some(p.id);
+                            elegida = Some(x.grupos.len());
+                        }
+                        filas.push(r.fila.id);
+                    }
+                    if let Some(id) = filas.get(actual).filter(|_| con_lista) {
+                        let pasos = Pasos {
+                            fila: 1,
+                            costado: 0,
+                            pagina: 8,
+                        };
+                        if let Some(n) = flechas(ui, *id, actual, filas.len(), pasos) {
+                            elegida = Some(n);
+                            ui.memory_mut(|m| m.request_focus(filas[n]));
                         }
                     }
                     ui.add_space(12.0);
@@ -454,8 +502,12 @@ fn carpetas(
         mosaico.pintar(ui, desorden, &zonas);
     });
     if let Some(i) = elegida {
-        *quietos_de = None;
         *en_lista = Some(p.id);
+        if i == x.grupos.len() {
+            *quietos_de = Some(p.id);
+            return;
+        }
+        *quietos_de = None;
         luego.hacer(move |m| {
             if let Some(p) = m.pestana_mut() {
                 p.elegir_grupo(i);
@@ -587,25 +639,123 @@ fn archivos(
     }
     ui.add_space(8.0);
 
-    let hoy = v.ahora.date();
-    let mut lista = ScrollArea::vertical()
-        .id_salt(("lista", p.id, grupo, todos, buscando))
-        .auto_shrink(false);
+    let cual = Id::unique(("lista", p.id, grupo, todos, buscando));
+    let mut lista = ScrollArea::vertical().id_salt(cual).auto_shrink(false);
     if cambio {
         lista = lista.vertical_scroll_offset(0.0);
+        v.ordenar.cursor = None;
     }
     lista.show_rows(ui, FilaArchivo::ALTO, renglones.len(), |ui, rango| {
-        let ultimo = renglones.len() - 1;
-        for n in rango {
-            match &renglones[n] {
-                Renglon::Titulo(t, cuantos) => encabezado(ui, t, *cuantos),
-                Renglon::Archivo(i) => {
-                    let ultima = n == ultimo || matches!(renglones[n + 1], Renglon::Titulo(..));
-                    un_archivo(ui, v, m, p, x, *i, ultima, hoy, luego);
-                }
+        lista_de_archivos(ui, v, m, p, x, cual, renglones, rango, luego);
+    });
+}
+
+/// Los renglones a la vista y, siempre, el del teclado: si dejara de dibujarse al desplazar la
+/// lista, perdería el foco.
+#[allow(clippy::too_many_arguments)]
+fn lista_de_archivos(
+    ui: &mut Ui,
+    v: &mut Pantallas,
+    m: &Modelo,
+    p: &Pestana,
+    x: &Vista,
+    cual: Id,
+    renglones: &[Renglon],
+    rango: std::ops::Range<usize>,
+    luego: &Luego,
+) {
+    let es_archivo = |n: usize| matches!(renglones.get(n), Some(Renglon::Archivo(_)));
+    let Some(primero) = (0..renglones.len()).find(|n| es_archivo(*n)) else {
+        return;
+    };
+    let mut cursor = v
+        .ordenar
+        .cursor
+        .filter(|c| c.lista == cual && es_archivo(c.renglon))
+        .unwrap_or(Cursor {
+            lista: cual,
+            renglon: primero,
+            en_opciones: false,
+            falta: false,
+        });
+    let todo = ui.max_rect();
+    let lugar = |n: usize| {
+        let y = todo.top() + (n as f32 - rango.start as f32) * FilaArchivo::ALTO;
+        Rect::from_x_y_ranges(todo.x_range(), y..=y + FilaArchivo::ALTO)
+    };
+    let hoy = v.ahora.date();
+    let por_pagina = rango.len().saturating_sub(3).max(1);
+    let en_el_teclado = cursor.renglon;
+    let aparte = Some(en_el_teclado).filter(|n| !rango.contains(n));
+    let mut ir_a = None;
+    for n in rango.clone().chain(aparte) {
+        let zona = lugar(n);
+        let i = match &renglones[n] {
+            Renglon::Titulo(t, cuantos) => {
+                en(ui, zona, abajo(), |ui| encabezado(ui, t, *cuantos));
+                continue;
+            }
+            Renglon::Archivo(i) => *i,
+        };
+        let mut hijo = ui.new_child(
+            UiBuilder::new()
+                .scope_id(cual.with(i))
+                .max_rect(zona)
+                .layout(abajo()),
+        );
+        let ultima = renglones.len() == n + 1 || !es_archivo(n + 1);
+        let es_el_del_teclado = n == en_el_teclado;
+        let r = un_archivo(
+            &mut hijo,
+            v,
+            m,
+            p,
+            x,
+            i,
+            ultima,
+            es_el_del_teclado,
+            hoy,
+            luego,
+        );
+        let tocado = r.fila.clicked() || r.casilla.as_ref().is_some_and(|c| c.clicked());
+        if tocado {
+            cursor.renglon = n;
+        }
+        if !es_el_del_teclado {
+            continue;
+        }
+        for (r, en_opciones) in [(r.casilla, false), (r.opciones, true)] {
+            let Some(r) = r else { continue };
+            if cursor.falta && cursor.en_opciones == en_opciones {
+                cursor.falta = false;
+                r.request_focus();
+            }
+            if r.has_focus() {
+                cursor.en_opciones = en_opciones;
+                let pasos = Pasos {
+                    fila: 1,
+                    costado: 0,
+                    pagina: por_pagina,
+                };
+                ir_a = ir_a.or(flechas(ui, r.id, n, renglones.len(), pasos));
             }
         }
-    });
+    }
+    if let Some(n) = ir_a {
+        // Los encabezados se saltean en el sentido en que se iba.
+        let destino = if n > en_el_teclado {
+            (n..renglones.len()).find(|n| es_archivo(*n))
+        } else {
+            (0..=n).rev().find(|n| es_archivo(*n)).or(Some(primero))
+        };
+        if let Some(n) = destino {
+            cursor.renglon = n;
+            cursor.falta = true;
+            ui.scroll_to_rect(lugar(n), None);
+            ui.request_repaint();
+        }
+    }
+    v.ordenar.cursor = Some(cursor);
 }
 
 /// El renglón que separa las subcarpetas o, al buscar, las carpetas.
@@ -636,9 +786,10 @@ fn un_archivo(
     x: &Vista,
     i: u32,
     ultima: bool,
+    con_tab: bool,
     hoy: NaiveDate,
     luego: &Luego,
-) {
+) -> RespuestaFila {
     let mov = x.movimiento(i);
     let incluido = p.incluido(i);
     let miniatura = if mov.es_carpeta {
@@ -650,14 +801,12 @@ fn un_archivo(
     };
     let aparte = &mut v.aparte;
     let grupo = &x.grupos[x.grupo_de(i)].nombre;
-    let r = ui.push_id(i, |ui| {
-        FilaArchivo::nueva(nombre(mov), detalle(x, mov, hoy), miniatura)
-            .marcada(incluido)
-            .ultima(ultima)
-            .mostrar_con_menu(ui, |ui| menu(ui, aparte, p, i, mov, grupo, luego))
-    });
-    let r = r.inner;
-    if r.casilla.is_some_and(|c| c.clicked()) || r.fila.clicked() {
+    let r = FilaArchivo::nueva(nombre(mov), detalle(x, mov, hoy), miniatura)
+        .marcada(incluido)
+        .ultima(ultima)
+        .con_tab(con_tab)
+        .mostrar_con_menu(ui, |ui| menu(ui, aparte, p, i, mov, grupo, luego));
+    if r.casilla.as_ref().is_some_and(|c| c.clicked()) || r.fila.clicked() {
         luego.hacer(move |m| {
             if let Some(p) = m.pestana_mut() {
                 p.alternar(i);
@@ -667,6 +816,7 @@ fn un_archivo(
     if r.fila.double_clicked() {
         m.abrir_afuera(&mov.origen);
     }
+    r
 }
 
 /// `3,4 MB, 15 de agosto de 2024`, y antes que eso lo que la persona no espera.

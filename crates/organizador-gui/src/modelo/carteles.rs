@@ -1,4 +1,4 @@
-//! Lo que el programa le cuenta a la persona arriba de la pantalla.
+//! Lo que el programa le cuenta a la persona sin interrumpirla: un cartel abajo de la ventana.
 
 use std::path::PathBuf;
 use std::time::Instant;

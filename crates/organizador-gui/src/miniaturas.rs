@@ -311,7 +311,7 @@ mod tests {
             .save_with_format(&foto, image::ImageFormat::Png)
             .unwrap();
         let i = cargar(&foto, 50).unwrap();
-        assert_eq!(i.size(), [100, 50]);
+        assert_eq!(i.resolution(), [100, 50]);
         // Truncada, mentirosa, vacía, una carpeta y una que no está.
         let bytes = fs::read(&foto).unwrap();
         let rota = d.path().join("rota.png");
@@ -343,13 +343,14 @@ mod tests {
         let mut lista = false;
         while !lista && desde.elapsed() < Duration::from_secs(20) {
             m.al_dia(&ctx);
-            let _ = ctx.run_ui(Default::default(), |ui| {
+            let mut dibujado = ctx.run_ui(Default::default(), |ui| {
                 let h = huella(&foto);
                 let v = m.de(ui, &foto, h, "Imágenes", 36.0);
                 lista = matches!(v, Miniatura::Imagen(_));
                 let otro = m.de(ui, Path::new("/x/a.pdf"), h, "PDF", 36.0);
                 assert!(matches!(otro, Miniatura::Categoria("PDF")));
             });
+            dibujado.textures_delta.clear();
             thread::sleep(Duration::from_millis(5));
         }
         assert!(lista && m.entradas.len() == 1);

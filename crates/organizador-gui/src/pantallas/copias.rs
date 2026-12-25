@@ -19,8 +19,8 @@ use crate::modelo::operacion::Que;
 use crate::modelo::Modelo;
 use crate::textos;
 use crate::ui::{
-    menu, Aviso, Boton, BotonIcono, BotonPrincipal, Casilla, Icono, ItemMenu, Letra, Nombre,
-    Opcion, Texto, Tono,
+    flechas, menu, Aviso, Boton, BotonIcono, BotonPrincipal, Casilla, Icono, ItemMenu, Letra,
+    Nombre, Opcion, Pasos, Texto, Tono,
 };
 use crate::vista::nombre_de;
 
@@ -117,7 +117,7 @@ fn donde(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, al_pie: Rect, l
             .id_salt("dónde buscar")
             .auto_shrink(false)
             .show(ui, |ui| {
-                ui.set_max_width(620.0);
+                ui.set_max_width(620.0_f32.min(ui.available_width() - 14.0));
                 ui.add(Texto::seccion("Buscar en"));
                 ui.add_space(8.0);
                 for (i, d) in m.copias().donde.iter().enumerate() {
@@ -253,6 +253,7 @@ fn un_grupo(
                 ui.add(Texto::nuevo(format!("{cuantas} de {}", tamano(g.tamano))).suave());
             },
         );
+        let mut opciones = Vec::with_capacity(g.copias.len());
         for (k, c) in g.copias.iter().enumerate() {
             extremos(
                 ui,
@@ -261,14 +262,17 @@ fn un_grupo(
                     let donde = m.ruta_legible(&c.ruta);
                     ui.spacing_mut().item_spacing.x = 12.0;
                     let opcion = Opcion::nueva(k == queda, format!("Dejar {donde} en su lugar"));
-                    let clic = ui.add_enabled(apartar, opcion).clicked();
+                    let opcion = ui.add_enabled(apartar, opcion.con_tab(k == queda));
+                    opciones.push(opcion.id);
+                    let clic = opcion.clicked();
                     let camino = Nombre::nuevo(&donde).letra(Letra::Cuerpo);
                     let camino = if k == queda || !apartar {
                         camino
                     } else {
                         camino.suave()
                     };
-                    let texto = ui.add(camino).interact(eframe::egui::Sense::click());
+                    // Con el teclado se elige en el redondel: el nombre no recibe el foco.
+                    let texto = ui.add(camino).interact(eframe::egui::Sense::CLICK);
                     if apartar && (clic || texto.clicked()) {
                         luego.hacer(move |m| m.copias_mut().elegir(i, k));
                     }
@@ -293,6 +297,15 @@ fn un_grupo(
                     });
                 },
             );
+        }
+        let pasos = Pasos {
+            fila: 1,
+            costado: 0,
+            pagina: 1,
+        };
+        if let Some(k) = flechas(ui, opciones[queda], queda, opciones.len(), pasos) {
+            ui.memory_mut(|m| m.request_focus(opciones[k]));
+            luego.hacer(move |m| m.copias_mut().elegir(i, k));
         }
     });
     let fin = rect.with_min_y(rect.bottom() - 1.0);

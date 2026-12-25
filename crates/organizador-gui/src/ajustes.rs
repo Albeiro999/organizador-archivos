@@ -50,6 +50,22 @@ impl Letra {
             Letra::MasGrande => 1.3,
         }
     }
+
+    /// El tamaño que sigue. En el más grande, se queda.
+    pub fn mas(self) -> Self {
+        match self {
+            Letra::Normal => Letra::Grande,
+            Letra::Grande | Letra::MasGrande => Letra::MasGrande,
+        }
+    }
+
+    /// El tamaño anterior. En el normal, se queda.
+    pub fn menos(self) -> Self {
+        match self {
+            Letra::MasGrande => Letra::Grande,
+            Letra::Grande | Letra::Normal => Letra::Normal,
+        }
+    }
 }
 
 /// Cómo se ordena una carpeta. Se recuerda aunque la persona la cierre, y es lo que usa el

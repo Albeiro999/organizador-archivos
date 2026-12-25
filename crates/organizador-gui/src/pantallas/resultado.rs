@@ -170,8 +170,7 @@ fn bloques(
             aire(ui, 10.0);
             let n = p.cuenta().total();
             let texto = format!(
-                "{} {} más",
-                segun(n, "Hay", "Hay"),
+                "Hay {} más",
                 plural(n, "archivo suelto", "archivos sueltos")
             );
             Aviso::nuevo(Tono::Nota, texto).mostrar(ui, |ui| {
@@ -225,7 +224,7 @@ fn bloques(
 fn que_siga_asi(ui: &mut Ui, m: &Modelo, p: &Pestana, luego: &Luego) {
     let nombre = &p.nombre;
     if m.automatico().cuida(&p.ruta) {
-        let titulo = format!("{nombre} se mantiene ordenada");
+        let titulo = format!("{nombre} se ordena sola");
         Aviso::nuevo(Tono::Bien, titulo).mostrar(ui, |ui| {
             if ui.add(Boton::nuevo("Cambiar cómo").chico()).clicked() {
                 luego.hacer(|m| m.ir_a(Seccion::Automatico));
@@ -239,7 +238,7 @@ fn que_siga_asi(ui: &mut Ui, m: &Modelo, p: &Pestana, luego: &Luego) {
             "Puedo guardar solo los archivos nuevos que lleguen a {nombre}. Espero un día antes \
              de mover cada uno, así encontrás lo que acabás de bajar."
         ),
-        format!("Mantener {nombre} ordenada"),
+        "Mantenerla ordenada",
     )
     .mostrar(ui);
     if r.is_some() {

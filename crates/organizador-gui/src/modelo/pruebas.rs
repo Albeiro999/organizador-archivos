@@ -11,15 +11,15 @@ use crate::sistema::prueba::DeMentira;
 /// La carpeta de datos es una variable del proceso: estas pruebas van de a una.
 static DE_A_UNA: Mutex<()> = Mutex::new(());
 
-struct Banco {
+pub(crate) struct Banco {
     m: Option<Modelo>,
-    sistema: Arc<DeMentira>,
+    pub(crate) sistema: Arc<DeMentira>,
     casa: TempDir,
     _turno: MutexGuard<'static, ()>,
 }
 
 impl Banco {
-    fn nuevo() -> Banco {
+    pub(crate) fn nuevo() -> Banco {
         let turno = DE_A_UNA.lock().unwrap_or_else(|e| e.into_inner());
         let casa = tempfile::tempdir().unwrap();
         std::env::set_var("ORGANIZADOR_HOME", casa.path().join("datos"));
@@ -31,7 +31,7 @@ impl Banco {
         }
     }
 
-    fn carpeta(&self, nombre: &str, archivos: &[&str]) -> PathBuf {
+    pub(crate) fn carpeta(&self, nombre: &str, archivos: &[&str]) -> PathBuf {
         // En macOS, la carpeta temporal es un enlace: el motor devuelve la ruta resuelta.
         let d = fs::canonicalize(self.casa.path()).unwrap().join(nombre);
         let d = PathBuf::from(d.to_string_lossy().trim_start_matches(r"\\?\"));
@@ -44,7 +44,7 @@ impl Banco {
         d
     }
 
-    fn conocida(&mut self, nombre: &'static str, ruta: &Path) {
+    pub(crate) fn conocida(&mut self, nombre: &'static str, ruta: &Path) {
         Arc::get_mut(&mut self.sistema)
             .unwrap()
             .conocidos
@@ -54,7 +54,7 @@ impl Banco {
             });
     }
 
-    fn arrancar(&mut self) {
+    pub(crate) fn arrancar(&mut self) {
         self.apagar();
         let datos = core_historial::directorio_base().unwrap();
         let lectura = Ajustes::leer(&datos);
@@ -66,19 +66,19 @@ impl Banco {
         ));
     }
 
-    fn apagar(&mut self) {
+    pub(crate) fn apagar(&mut self) {
         if let Some(m) = self.m.take() {
             m.terminar();
         }
     }
 
-    fn m(&mut self) -> &mut Modelo {
+    pub(crate) fn m(&mut self) -> &mut Modelo {
         self.m.as_mut().unwrap()
     }
 
     /// Deja pasar el tiempo hasta que se cumpla.
     #[track_caller]
-    fn hasta(&mut self, que: &str, f: impl Fn(&Modelo) -> bool) {
+    pub(crate) fn hasta(&mut self, que: &str, f: impl Fn(&Modelo) -> bool) {
         let limite = Instant::now() + Duration::from_secs(30);
         loop {
             let m = self.m();
@@ -92,14 +92,14 @@ impl Banco {
     }
 
     #[track_caller]
-    fn abrir(&mut self, ruta: &Path) {
+    pub(crate) fn abrir(&mut self, ruta: &Path) {
         self.m().abrir(ruta);
         self.quieto();
     }
 
     /// Espera a que se le pida algo que empiece así al sistema.
     #[track_caller]
-    fn pedido(&mut self, que: &str) -> String {
+    pub(crate) fn pedido(&mut self, que: &str) -> String {
         let limite = Instant::now() + Duration::from_secs(10);
         loop {
             let hallado = self
@@ -118,17 +118,20 @@ impl Banco {
 
     /// Hasta que no quede nada por hacer.
     #[track_caller]
-    fn quieto(&mut self) {
-        self.hasta("que se quede quieto", |m| {
-            m.operacion.is_none()
-                && !m.contando
-                && !m.historial.leyendo
-                && !m.preparando_deshacer
-                && m.pestanas
-                    .iter()
-                    .all(|p| !p.analizando() && p.pendiente.is_none())
-        });
+    pub(crate) fn quieto(&mut self) {
+        self.hasta("que se quede quieto", quieto);
     }
+}
+
+/// Si no queda nada por hacer.
+pub(crate) fn quieto(m: &Modelo) -> bool {
+    m.operacion.is_none()
+        && !m.contando
+        && !m.historial.leyendo
+        && !m.preparando_deshacer
+        && m.pestanas
+            .iter()
+            .all(|p| !p.analizando() && p.pendiente.is_none())
 }
 
 fn hay(d: &Path, r: &str) -> bool {

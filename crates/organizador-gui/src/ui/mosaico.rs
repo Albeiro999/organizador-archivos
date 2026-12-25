@@ -94,6 +94,10 @@ struct Ficha {
 impl Ficha {
     /// Cuánto hizo del camino, ya con la curva de salida suave.
     fn camino(&self, ahora: f64) -> f32 {
+        // Sin animaciones la hora es la última que existe: restarle otra no dice nada.
+        if self.quieta(ahora) {
+            return self.hasta;
+        }
         let t = ((ahora - self.sale) / VUELO).clamp(0.0, 1.0) as f32;
         lerp(self.desde..=self.hasta, cubic_out(t))
     }

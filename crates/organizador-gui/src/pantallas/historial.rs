@@ -5,7 +5,7 @@ use organizador_core::categorias::CARPETAS;
 use organizador_core::historial::Resumen;
 use organizador_core::textos::{miles, plural};
 
-use super::lugar::{chica, columna, en, extremos, fuerte, linea, marco, margen};
+use super::lugar::{chica, columna, dos_renglones, en, extremos, fuerte, linea, marco, margen};
 use super::{Luego, Pantallas};
 use crate::formato::{leer_momento, momento};
 use crate::modelo::historial::{Hallado, LIMITE};
@@ -207,11 +207,7 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
             if con_nota || t.nota.is_empty() {
                 ui.add(fuerte(t.que.as_str()).una_linea());
             } else {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::ZERO;
-                    ui.add(fuerte(t.que.as_str()).una_linea());
-                    ui.add(chica(t.nota.as_str()).una_linea());
-                });
+                dos_renglones(ui, fuerte(t.que.as_str()), chica(t.nota.as_str()));
             }
         },
         |ui| {

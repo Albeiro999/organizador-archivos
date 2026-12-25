@@ -10,6 +10,8 @@ mod historial;
 mod inicio;
 mod lugar;
 mod ordenar;
+#[cfg(test)]
+mod pruebas;
 mod resultado;
 
 use std::cell::RefCell;
@@ -186,6 +188,21 @@ impl Pantallas {
             ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(modificador, tecla)))
         };
         let control = Modifiers::COMMAND;
+        // El mismo gesto que en un navegador. En muchos teclados el «+» es la tecla del «=».
+        let letra = m.ajustes().letra;
+        for (teclas, nueva) in [
+            (&[Key::Plus, Key::Equals][..], letra.mas()),
+            (&[Key::Minus], letra.menos()),
+            (&[Key::Num0], Default::default()),
+        ] {
+            let mut alguna = false;
+            for tecla in teclas {
+                alguna |= tocado(control, *tecla);
+            }
+            if alguna && nueva != letra {
+                luego.hacer(move |m| m.cambiar_ajustes(|a| a.letra = nueva));
+            }
+        }
         if tocado(Modifiers::NONE, Key::F5) {
             luego.hacer(|m| m.actualizar());
         }

@@ -1,7 +1,7 @@
 //! Dónde va cada cosa en la ventana, y las piezas que se repiten en todas las pantallas.
 
 use eframe::egui::{
-    self, pos2, vec2, Align, CornerRadius, Layout, Rect, Sense, Ui, UiBuilder, Vec2,
+    self, pos2, vec2, Align, CornerRadius, Layout, Rect, Sense, TextWrapMode, Ui, UiBuilder, Vec2,
 };
 
 use crate::textos::Titulo;
@@ -117,6 +117,7 @@ pub fn extremos(
             .max_rect(queda)
             .layout(Layout::left_to_right(Align::Center)),
     );
+    lado.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
     izquierda(&mut lado);
     let necesita = lado.min_rect().height().max(alto).ceil();
     if (necesita - previo).abs() > 0.5 {
@@ -133,36 +134,57 @@ pub fn columna(ui: &mut Ui, ancho: f32, f: impl FnOnce(&mut Ui)) {
     en(ui, rect, Layout::left_to_right(Align::Center), f);
 }
 
-/// El título de la pantalla y, a la derecha, sus controles. Devuelve hasta dónde llega.
-pub fn cabecera(ui: &mut Ui, zona: Rect, t: &Titulo, derecha: impl FnOnce(&mut Ui)) -> f32 {
-    let mut lado = ui.new_child(
-        UiBuilder::new()
-            .id_salt("controles")
-            .max_rect(zona)
-            .layout(Layout::right_to_left(Align::Min)),
-    );
-    lado.spacing_mut().item_spacing = vec2(8.0, 0.0);
-    derecha(&mut lado);
-    let controles = lado.min_rect();
-    let mut texto = zona;
-    if controles.width() > 1.0 {
-        texto.max.x = (controles.left() - 20.0).max(zona.left() + 120.0);
+/// Dos renglones, uno debajo del otro, centrados en el alto de la fila.
+pub fn dos_renglones(ui: &mut Ui, primero: Texto, segundo: Texto) {
+    let alto = [Letra::Fuerte, Letra::Chica]
+        .map(|l| l.renglon().unwrap_or(19.0))
+        .iter()
+        .sum();
+    let tamano = vec2(ui.available_width(), alto);
+    ui.allocate_ui_with_layout(tamano, abajo(), |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        ui.add(primero.una_linea());
+        ui.add(segundo.una_linea());
+    });
+}
+
+/// El título de la pantalla y sus controles: a la derecha o, si le dejan poco lugar, debajo.
+/// Devuelve hasta dónde llega.
+pub fn cabecera(ui: &mut Ui, zona: Rect, t: &Titulo, controles: impl FnOnce(&mut Ui)) -> f32 {
+    const ENTRE: f32 = 20.0;
+    let id = ui.scope_id().with("ancho de los controles");
+    let previo: f32 = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let queda = zona.width() - if previo > 1.0 { previo + ENTRE } else { 0.0 };
+    let debajo = previo > 1.0 && queda < 340.0;
+
+    let ancho = if debajo { zona.width() } else { queda };
+    let texto = zona.with_max_x(zona.left() + ancho.max(120.0));
+    let mut fin = en(ui, texto, abajo(), |ui| {
+        ui.add(Texto::titulo(&t.titulo));
+        if !t.bajada.is_empty() {
+            ui.add_space(6.0);
+            ui.add(Texto::nuevo(&t.bajada).suave());
+        }
+        ui.min_rect().bottom()
+    });
+
+    let (zona, layout) = if debajo {
+        let zona = zona.with_min_y(fin + 12.0);
+        (zona, Layout::left_to_right(Align::Min))
+    } else {
+        (zona, Layout::right_to_left(Align::Min))
+    };
+    let usado = en(ui, zona, layout, |ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        controles(ui);
+        ui.min_rect()
+    });
+    if usado.width() > 1.0 {
+        fin = fin.max(usado.bottom());
     }
-    let mut lado = ui.new_child(
-        UiBuilder::new()
-            .id_salt("titulo")
-            .max_rect(texto)
-            .layout(abajo()),
-    );
-    lado.spacing_mut().item_spacing = Vec2::ZERO;
-    lado.add(Texto::titulo(&t.titulo));
-    if !t.bajada.is_empty() {
-        lado.add_space(6.0);
-        lado.add(Texto::nuevo(&t.bajada).suave());
-    }
-    let mut fin = lado.min_rect().bottom();
-    if controles.width() > 1.0 {
-        fin = fin.max(controles.bottom());
+    if (usado.width() - previo).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, usado.width()));
+        ui.request_discard("se midieron los controles de la cabecera");
     }
     fin
 }
@@ -187,6 +209,7 @@ pub fn pie(ui: &mut Ui, zona: Rect, frase: &str, botones: impl FnOnce(&mut Ui)) 
     if hasta - zona.left() > 60.0 {
         let texto = zona.with_max_x(hasta);
         en(ui, texto, Layout::left_to_right(Align::Center), |ui| {
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
             ui.add(Texto::nuevo(frase).suave());
         });
     }

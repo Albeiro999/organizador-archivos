@@ -120,12 +120,18 @@ pub fn carpeta(p: &Pestana) -> Titulo {
         return titulo(cuantos, format!("Así está {nombre} ahora."));
     }
     let c = p.cuenta();
+    let sin_elegir = v.len() - c.total();
     let guardados = match (c.archivos, c.carpetas) {
         (0, 0) => return titulo(cuantos, "No hay nada elegido para ordenar."),
-        (1, 0) => "Quedaría guardado",
-        (0, 1) => "Quedaría guardada",
-        (0, _) => "Quedarían guardadas",
-        _ => "Quedarían guardados",
+        (a, b) if sin_elegir > 0 => format!(
+            "{} {}",
+            segun(a + b, "Se guardaría", "Se guardarían"),
+            miles(a + b)
+        ),
+        (1, 0) => "Quedaría guardado".into(),
+        (0, 1) => "Quedaría guardada".into(),
+        (0, _) => "Quedarían guardadas".into(),
+        _ => "Quedarían guardados".into(),
     };
     let mut bajada = match c.destinos {
         1 => {
@@ -147,6 +153,13 @@ pub fn carpeta(p: &Pestana) -> Titulo {
             ),
             s = segun(c.se_vacian, "", "s"),
             n = segun(c.se_vacian, "", "n"),
+        ));
+    }
+    if sin_elegir > 0 {
+        bajada.push_str(segun(
+            sin_elegir,
+            " El otro no se mueve.",
+            " Los demás no se mueven.",
         ));
     }
     titulo(cuantos, bajada)

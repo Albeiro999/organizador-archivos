@@ -6,8 +6,9 @@ use eframe::egui;
 use egui::emath::easing;
 use egui::epaint::TextShape;
 use egui::text::LayoutJob;
-use egui::{pos2, Color32, Galley, Id, Key, Painter, Rect, Response, Ui, Vec2};
+use egui::{pos2, Color32, Galley, Id, Key, Painter, Rect, Response, Sense, Ui, Vec2};
 
+use crate::ui::foco;
 use crate::ui::fuentes::Letra;
 
 /// Pasar por encima y apretar.
@@ -80,6 +81,28 @@ pub(crate) fn pintar_renglon(
     let pixel = 1.0 / p.pixels_per_point();
     let y = ((centro + letra.mayuscula() / 2.0) / pixel).round() * pixel - base;
     p.add(TextShape::new(pos2(x, y), galley.clone(), color));
+}
+
+/// Reserva el lugar de algo chico que se aprieta. Devuelve el que se ve y la respuesta de la zona
+/// donde se hace clic, que puede ser más grande.
+pub(crate) fn reservar(ui: &mut Ui, tamano: Vec2, sentido: Sense) -> (Rect, Response) {
+    // `allocate_exact_size` registraría el lugar como algo que no recibe el foco, con el mismo
+    // identificador: egui se lo sacaría en cada cuadro y con Tab no se podría seguir.
+    let (id, lugar) = ui.allocate_space(tamano);
+    let rect = ui.layout().align_size_within_rect(tamano, lugar);
+    let r = ui.interact(blanco(rect), id, sentido);
+    foco::traer(ui, &r, rect);
+    (rect, r)
+}
+
+/// Algo que se aprieta. Si no es `con_tab`, se llega de otra forma: con las flechas o con otro
+/// control que hace lo mismo.
+pub(crate) fn apretable(con_tab: bool) -> Sense {
+    if con_tab {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    }
 }
 
 /// El rectángulo donde se hace clic: el que se ve, estirado hasta [`BLANCO`] si es más chico.
