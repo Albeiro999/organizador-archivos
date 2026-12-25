@@ -47,7 +47,7 @@ function Usar([string]$quien) {
   Estado "$quien abierto de nuevo"
   Ver "instalar dos encima -> $(Instalar $Dos "$quien-tres")"; Start-Sleep 2; Estado "$quien reinstalado"
   # La terminal esperando una respuesta, con el .exe en uso.
-  $i = [Diagnostics.ProcessStartInfo]::new("$Prog\ordenar.exe"); $i.RedirectStandardInput = $true; $i.UseShellExecute = $false
+  $i = [Diagnostics.ProcessStartInfo]::new("$Prog\ordenar.exe"); $i.UseShellExecute = $true
   $t = [Diagnostics.Process]::Start($i); Start-Sleep 2
   "terminal andando: $(-not $t.HasExited)"
   Ver "instalar uno (más viejo) con la terminal en uso -> $(Instalar $Uno "$quien-terminal")"
