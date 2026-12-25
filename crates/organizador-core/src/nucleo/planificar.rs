@@ -36,6 +36,9 @@ struct Hallazgo {
     ruta: PathBuf,
     /// Archivos que se podrían mover.
     entradas: Vec<Entrada>,
+    /// Archivos que se quedan porque la persona lo pidió, o porque son este programa. Los que
+    /// los acompañan tampoco se mueven.
+    quietos: Vec<(String, Motivo)>,
     /// Lo que ya estaba en `Otros`: se mueve solo si ahora tiene una carpeta mejor.
     de_otros: bool,
     /// Es una de las que arma el programa.
@@ -50,6 +53,8 @@ struct Hallazgo {
 enum Visto {
     Archivo(Entrada),
     Carpeta(usize),
+    /// Un archivo que se queda con los que lo acompañan.
+    Quieto(String, Motivo),
     Queda,
 }
 
@@ -170,6 +175,7 @@ impl Recolector<'_> {
         self.hallazgos.push(Hallazgo {
             ruta: directorio.to_path_buf(),
             entradas: Vec::new(),
+            quietos: Vec::new(),
             de_otros,
             propia: false,
             restan: 0,
@@ -186,6 +192,11 @@ impl Recolector<'_> {
                     self.orden.push((mio, h.entradas.len() - 1));
                 }
                 Visto::Carpeta(hija) => self.hallazgos[mio].hijas.push(hija),
+                Visto::Quieto(nombre, motivo) => {
+                    let h = &mut self.hallazgos[mio];
+                    h.quietos.push((nombre, motivo));
+                    h.restan += 1;
+                }
                 Visto::Queda => self.hallazgos[mio].restan += 1,
             }
         }
@@ -227,7 +238,10 @@ impl Recolector<'_> {
         };
         if let Some(m) = motivo {
             self.omitir(ruta, m, tipo.is_dir());
-            return Visto::Queda;
+            return match nombre {
+                Some(n) if m == Motivo::Excluido && tipo.is_file() => Visto::Quieto(n, m),
+                _ => Visto::Queda,
+            };
         }
         let nombre = nombre.unwrap_or_default();
         if tipo.is_dir() {
@@ -235,12 +249,15 @@ impl Recolector<'_> {
                 .carpeta(ruta, &nombre, nivel, entrar, v)
                 .map_or(Visto::Queda, Visto::Carpeta);
         }
-        if !tipo.is_file() || self.no_tocar.contains(&norm(&ruta)) {
+        if !tipo.is_file() {
             return Visto::Queda;
+        }
+        if self.no_tocar.contains(&norm(&ruta)) {
+            return Visto::Quieto(nombre, Motivo::Excluido);
         }
         if self.propios.contains(&norm(&ruta)) {
             self.omitir(ruta, Motivo::EstePrograma, false);
-            return Visto::Queda;
+            return Visto::Quieto(nombre, Motivo::EstePrograma);
         }
         let meta = match meta {
             Ok(m) => m,
@@ -643,27 +660,45 @@ impl Armador<'_> {
         Ok(())
     }
 
-    /// Los acompañantes para los que la persona decidió algo aparte no siguen al resto.
-    fn separar_decididos(&self, h: &Hallazgo, grupos: Vec<Grupo>) -> Vec<Grupo> {
-        if self.opciones.reglas.is_empty() && self.opciones.elegidas.is_empty() {
+    /// Los acompañantes para los que la persona decidió algo aparte no siguen al resto, y los
+    /// de un archivo que se queda se quedan con él.
+    fn separar_decididos(&mut self, h: &Hallazgo, grupos: Vec<Grupo>) -> Vec<Grupo> {
+        let reglas = &self.opciones.reglas;
+        let elegidas = &self.opciones.elegidas;
+        if reglas.is_empty() && elegidas.is_empty() && h.quietos.is_empty() {
             return grupos;
         }
         let mut salida = Vec::with_capacity(grupos.len());
         for g in grupos {
-            let mut miembros = g.miembros.into_iter();
-            let Some(primero) = miembros.next() else {
-                continue;
-            };
-            let (aparte, juntos): (Vec<Miembro>, Vec<Miembro>) = miembros.partition(|m| {
-                let e = &h.entradas[m.indice];
-                self.opciones.elegidas.contains_key(&e.ruta)
-                    || reglas::elegir(&self.opciones.reglas, &e.nombre).is_some()
-            });
-            salida.push(Grupo {
-                miembros: std::iter::once(primero).chain(juntos).collect(),
-                rigido: g.rigido,
-            });
+            let mut primero = true;
+            let (aparte, mut juntos): (Vec<Miembro>, Vec<Miembro>) =
+                g.miembros.into_iter().partition(|m| {
+                    let acompana = !std::mem::take(&mut primero);
+                    acompana
+                        && h.entradas.get(m.indice).is_some_and(|e| {
+                            elegidas.contains_key(&e.ruta)
+                                || reglas::elegir(reglas, &e.nombre).is_some()
+                        })
+                });
             salida.extend(aparte.into_iter().map(Grupo::suelto));
+            // Después de los archivos van los que se quedan (ver `nombres`).
+            let quieto =
+                |m: &Miembro| Some(h.quietos.get(m.indice.checked_sub(h.entradas.len())?)?.1);
+            let manda = juntos.first().and_then(quieto);
+            let motivo = manda.or_else(|| juntos.iter().find_map(quieto).filter(|_| g.rigido));
+            if let Some(motivo) = motivo {
+                for e in juntos.iter().filter_map(|m| h.entradas.get(m.indice)) {
+                    self.omitir(e, motivo);
+                }
+                continue;
+            }
+            juntos.retain(|m| quieto(m).is_none());
+            if !juntos.is_empty() {
+                salida.push(Grupo {
+                    miembros: juntos,
+                    rigido: g.rigido,
+                });
+            }
         }
         salida
     }
@@ -822,8 +857,11 @@ fn primera(p: &Path) -> Option<String> {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
 }
 
+/// Los de los archivos que se podrían mover y, al final, los de los que se quedan.
 fn nombres(h: &Hallazgo) -> Vec<&str> {
-    h.entradas.iter().map(|e| e.nombre.as_str()).collect()
+    let quietos = h.quietos.iter().map(|(n, _)| n.as_str());
+    let entradas = h.entradas.iter().map(|e| e.nombre.as_str());
+    entradas.chain(quietos).collect()
 }
 
 /// Largo de una ruta como lo cuenta Windows.
