@@ -5,6 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -27,6 +28,8 @@ const COMODO: [f32; 2] = [1180.0, 760.0];
 const BARRA: f32 = 32.0;
 /// Cuánto se espera a que termine lo que esté abierto.
 const ESPERA: Duration = Duration::from_secs(15);
+/// Cuánto se espera a que otra ventana conteste.
+const CONTESTAR: Duration = Duration::from_secs(8);
 
 fn main() -> ExitCode {
     let orden = argumentos::leer(std::env::args_os().skip(1));
@@ -47,22 +50,10 @@ fn main() -> ExitCode {
         }
         Orden::Ventana(pedido) => {
             fallos::vigilar(&datos);
-            // Si ya hay una ventana, que lo haga ella.
-            let instancia = match instancia::tomar(&datos, Papel::Ventana) {
-                Ok(Some(i)) => Some(i),
-                Ok(None) => {
-                    match instancia::enviar(&datos, Papel::Ventana, &pedido.a_texto()) {
-                        Ok(()) => return ExitCode::SUCCESS,
-                        // No contesta: mejor dos ventanas que ninguna. El motor no deja que
-                        // muevan archivos a la vez.
-                        Err(e) => fallos::anotar(&format!("la otra ventana no contesta: {e}")),
-                    }
-                    None
-                }
-                Err(e) => {
-                    fallos::anotar(&format!("no se pudo saber si hay otra ventana: {e}"));
-                    None
-                }
+            let instancia = match lugar_propio(&datos, &pedido) {
+                Lugar::Propio(i) => Some(i),
+                Lugar::Ninguno => None,
+                Lugar::YaEsta => return ExitCode::SUCCESS,
             };
             presentarse(&datos);
             let instancia = instancia.map(Arc::new);
@@ -73,6 +64,45 @@ fn main() -> ExitCode {
             r
         }
         Orden::Version => ExitCode::SUCCESS,
+    }
+}
+
+enum Lugar {
+    /// Esta es la ventana.
+    Propio(Instancia),
+    /// Hay otra, y ya sabe lo que se pidió.
+    YaEsta,
+    /// No se sabe, o la otra no contesta: mejor dos ventanas que ninguna. El motor no deja que
+    /// muevan archivos a la vez.
+    Ninguno,
+}
+
+/// Si ya hay una ventana, que lo haga ella.
+fn lugar_propio(datos: &Path, pedido: &Pedido) -> Lugar {
+    let mut avisada = false;
+    loop {
+        match instancia::tomar(datos, Papel::Ventana) {
+            Ok(Some(i)) => return Lugar::Propio(i),
+            Ok(None) if avisada => {
+                fallos::anotar("la otra ventana no contesta");
+                return Lugar::Ninguno;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                fallos::anotar(&format!("no se pudo saber si hay otra ventana: {e}"));
+                return Lugar::Ninguno;
+            }
+        }
+        let texto = pedido.a_texto();
+        match instancia::enviar_y_esperar(datos, Papel::Ventana, &texto, CONTESTAR) {
+            Ok(true) => return Lugar::YaEsta,
+            // Lo más probable es que se estuviera cerrando: ahora el lugar está libre.
+            Ok(false) => avisada = true,
+            Err(e) => {
+                fallos::anotar(&format!("no se pudo avisar a la otra ventana: {e}"));
+                return Lugar::Ninguno;
+            }
+        }
     }
 }
 
@@ -135,8 +165,21 @@ fn icono() -> egui::IconData {
 /// El tamaño con el que se cerró la última vez o uno cómodo, sin pasarse de la pantalla.
 fn tamano(guardado: Option<Ventana>, zona: Option<Zona>) -> [f32; 2] {
     let quiere = guardado.map_or(COMODO, |v| [v.ancho, v.alto]);
-    let entra = zona.map_or(quiere, |z| [z.ancho * 0.94, z.alto * 0.92]);
-    [0, 1].map(|i| quiere[i].min(entra[i]).max(MINIMO[i].min(entra[i])))
+    let entra = zona.map_or(quiere, entra);
+    let minimo = minimo(zona);
+    [0, 1].map(|i| quiere[i].min(entra[i]).max(minimo[i]))
+}
+
+/// Hasta dónde se puede achicar. En una pantalla muy chica, menos que lo cómodo: si no, un
+/// pedazo quedaría atrás de la barra de tareas.
+fn minimo(zona: Option<Zona>) -> [f32; 2] {
+    let entra = zona.map_or(MINIMO, entra);
+    [0, 1].map(|i| MINIMO[i].min(entra[i]))
+}
+
+/// Lo más grande que entra cómodo, sin contar la barra de título.
+fn entra(z: Zona) -> [f32; 2] {
+    [z.ancho * 0.94, (z.alto * 0.92).min(z.alto - BARRA)]
 }
 
 /// Dónde abrirla para que quede centrada en lo que deja libre la barra de tareas.
@@ -147,57 +190,80 @@ fn lugar([ancho, alto]: [f32; 2], z: Zona) -> [f32; 2] {
     ]
 }
 
-fn ventana(datos: PathBuf, pedido: Pedido, instancia: Option<Arc<Instancia>>) -> ExitCode {
+fn ventana(datos: PathBuf, mut pedido: Pedido, instancia: Option<Arc<Instancia>>) -> ExitCode {
     let mut errores = Vec::new();
     for renderer in renderizadores() {
-        let inicio = Instant::now();
-        let lectura = Ajustes::leer(&datos);
-        let guardada = lectura.ajustes.ventana;
-        let (datos, pedido, instancia) = (datos.clone(), pedido.clone(), instancia.clone());
-        let sistema = Arc::new(Escritorio::nuevo(datos.clone()));
-        let zona = pantalla::zona_util();
-        let tamano = tamano(guardada, zona);
-        let mut marco = egui::ViewportBuilder::default();
-        if let Some(z) = zona {
-            marco = marco.with_position(lugar(tamano, z));
-        }
-        let opciones = eframe::NativeOptions {
-            renderer,
-            viewport: marco
-                .with_title(IDENTIDAD.nombre)
-                .with_app_id("organizador")
-                .with_inner_size(tamano)
-                .with_min_inner_size(MINIMO)
-                .with_maximized(guardada.is_some_and(|v| v.maximizada))
-                .with_icon(icono())
-                .with_drag_and_drop(true),
-            centered: zona.is_none(),
-            ..Default::default()
-        };
-        let r = eframe::run_native(
-            IDENTIDAD.nombre,
-            opciones,
-            Box::new(move |cc| {
-                // Sirve para las pruebas en Windows y cuando alguien pide ayuda.
-                eprintln!("ventana lista con {renderer} en {:?}", inicio.elapsed());
-                #[cfg(any(windows, target_os = "macos"))]
-                if let Some(w) = &cc.wgpu_render_state {
-                    eprintln!("adaptador: {:?}", w.adapter.get_info());
+        loop {
+            let inicio = Instant::now();
+            let abrir = || una_ventana(renderer, &datos, pedido.clone(), instancia.clone());
+            match catch_unwind(AssertUnwindSafe(abrir)) {
+                Ok(Ok(())) => return ExitCode::SUCCESS,
+                Ok(Err(e)) => {
+                    fallos::anotar(&format!("no se pudo dibujar con {renderer}: {e}"));
+                    errores.push(format!("{renderer}: {e}"));
+                    break;
                 }
-                Ok(Box::new(App::nueva(
-                    cc, datos, lectura, sistema, instancia, pedido,
-                )))
-            }),
-        );
-        match r {
-            Ok(()) => return ExitCode::SUCCESS,
-            Err(e) => {
-                fallos::anotar(&format!("no se pudo dibujar con {renderer}: {e}"));
-                errores.push(format!("{renderer}: {e}"));
+                // Lo que se usa para dibujar se rompe si se pierde la placa de video: al
+                // actualizar su controlador, o si se cuelga y Windows la reinicia. Lo que se
+                // esté moviendo sigue en su hilo. Ya quedó anotado.
+                Err(_) if inicio.elapsed() < Duration::from_secs(10) => {
+                    // Recién abierta, va a volver a pasar: mejor probar con lo que sigue.
+                    errores.push(format!("{renderer}: error interno"));
+                    break;
+                }
+                Err(_) => pedido = Pedido::Abrir { carpetas: vec![] },
             }
         }
     }
     no_se_puede(&errores.join("\n"))
+}
+
+/// Muestra la ventana hasta que se cierre.
+fn una_ventana(
+    renderer: eframe::Renderer,
+    datos: &Path,
+    pedido: Pedido,
+    instancia: Option<Arc<Instancia>>,
+) -> eframe::Result {
+    let inicio = Instant::now();
+    let datos = datos.to_path_buf();
+    let lectura = Ajustes::leer(&datos);
+    let guardada = lectura.ajustes.ventana;
+    let sistema = Arc::new(Escritorio::nuevo(datos.clone()));
+    let zona = pantalla::zona_util();
+    let tamano = tamano(guardada, zona);
+    let mut marco = egui::ViewportBuilder::default();
+    if let Some(z) = zona {
+        marco = marco.with_position(lugar(tamano, z));
+    }
+    let opciones = eframe::NativeOptions {
+        renderer,
+        viewport: marco
+            .with_title(IDENTIDAD.nombre)
+            .with_app_id("organizador")
+            .with_inner_size(tamano)
+            .with_min_inner_size(minimo(zona))
+            .with_maximized(guardada.is_some_and(|v| v.maximizada))
+            .with_icon(icono())
+            .with_drag_and_drop(true),
+        centered: zona.is_none(),
+        ..Default::default()
+    };
+    eframe::run_native(
+        IDENTIDAD.nombre,
+        opciones,
+        Box::new(move |cc| {
+            // Sirve para las pruebas en Windows y cuando alguien pide ayuda.
+            eprintln!("ventana lista con {renderer} en {:?}", inicio.elapsed());
+            #[cfg(any(windows, target_os = "macos"))]
+            if let Some(w) = &cc.wgpu_render_state {
+                eprintln!("adaptador: {:?}", w.adapter.get_info());
+            }
+            Ok(Box::new(App::nueva(
+                cc, datos, lectura, sistema, instancia, pedido,
+            )))
+        }),
+    )
 }
 
 fn no_se_puede(por_que: &str) -> ExitCode {
@@ -219,7 +285,14 @@ mod tests {
     /// Una notebook de 1920 × 1080 al 150 %, y otras más chicas.
     #[test]
     fn la_ventana_no_queda_atras_de_la_barra_de_tareas() {
-        for (ancho, alto) in [(1280.0, 672.0), (1366.0, 720.0), (1024.0, 552.0)] {
+        for (ancho, alto) in [
+            (1280.0, 672.0),
+            (1366.0, 720.0),
+            (1024.0, 552.0),
+            // Una de 1366 × 768 al 150 % y una de 1024 × 768 al 200 %.
+            (910.0, 480.0),
+            (512.0, 344.0),
+        ] {
             // Con la barra de tareas arriba y a la izquierda, que corre el origen.
             for (x, y) in [(0.0, 0.0), (62.0, 48.0)] {
                 let z = Zona {
@@ -231,6 +304,9 @@ mod tests {
                 };
                 let t = tamano(None, Some(z));
                 let l = lugar(t, z);
+                // Windows no deja que mida menos que esto.
+                let m = minimo(Some(z));
+                assert!(m[0] <= t[0] && m[1] <= t[1], "{m:?} {t:?}");
                 assert!(l[0] >= x && l[0] + t[0] <= x + ancho, "{t:?} {l:?}");
                 assert!(l[1] >= y && l[1] + BARRA + t[1] <= y + alto, "{t:?} {l:?}");
             }

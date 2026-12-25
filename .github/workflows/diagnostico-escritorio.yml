@@ -2,13 +2,13 @@ name: Diagnóstico del escritorio
 
 on:
   push:
-    branches: [v2-escritorio]
+    branches: [v2-rev-windows]
 
 permissions:
   contents: read
 
 concurrency:
-  group: diagnostico-escritorio
+  group: diagnostico-escritorio-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -25,7 +25,6 @@ jobs:
         run: |
           mkdir -p crates/organizador-sistema/examples bin
           cp .github/diagnostico/probar.rs crates/organizador-sistema/examples/
-          python .github/diagnostico/simular.py
           cargo build --release -p organizador-gui -p organizador-sistema --features organizador-sistema/escritorio --bins
           cargo build --release -p organizador-sistema --features escritorio --example probar
           cp target/release/organizador.exe bin/
@@ -33,6 +32,9 @@ jobs:
           cargo test -p organizador-sistema --features escritorio --lib --no-run --message-format=json > salida.json
           python -c "import json;print([d['executable'] for d in map(json.loads, open('salida.json', encoding='utf-8')) if d.get('executable')][-1])" > ruta.txt
           cp "$(cat ruta.txt | tr -d '\r')" bin/pruebas.exe
+          python .github/diagnostico/perder.py
+          cargo build --release -p organizador-gui --bin organizador
+          cp target/release/organizador.exe bin/perder.exe
           ls -l bin
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -45,8 +47,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-2022, windows-11-arm]
+        que: [recorrido, placa]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v7
@@ -56,12 +59,12 @@ jobs:
       - shell: pwsh
         run: |
           New-Item -ItemType Directory prueba | Out-Null
-          & .github/diagnostico/diag.ps1 *>&1 | Tee-Object C:\diag-registro.txt
+          & .github/diagnostico/${{ matrix.que }}.ps1 *>&1 | Tee-Object C:\diag-registro.txt
       - if: always()
         shell: pwsh
         run: New-Item -ItemType Directory -Force C:\diag\sal | Out-Null; Copy-Item C:\diag-registro.txt C:\diag\sal\ -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: sal-${{ matrix.os }}
+          name: sal-${{ matrix.que }}-${{ matrix.os }}
           path: C:\diag\sal

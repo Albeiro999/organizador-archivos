@@ -112,6 +112,28 @@ pub fn hay(datos: &Path, papel: Papel) -> bool {
 ///
 /// No falla si no hay ninguno: lo lee el próximo que tome ese papel, si es enseguida.
 pub fn enviar(datos: &Path, papel: Papel, mensaje: &str) -> io::Result<()> {
+    mandar(datos, papel, mensaje).map(|_| ())
+}
+
+/// Como [`enviar`], pero espera a que lo lean. `false` si no: el otro se estaba cerrando, o
+/// pasó `espera` y no contesta. En ese caso retira el mensaje.
+pub fn enviar_y_esperar(
+    datos: &Path,
+    papel: Papel,
+    mensaje: &str,
+    espera: Duration,
+) -> io::Result<bool> {
+    let ruta = mandar(datos, papel, mensaje)?;
+    let limite = Instant::now() + espera;
+    // Primero se fija si está y después si lo leyó: pudo leerlo justo antes de irse.
+    while hay(datos, papel) && ruta.exists() && Instant::now() < limite {
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    // Leer un mensaje lo borra: si todavía se puede borrar, nadie lo leyó.
+    Ok(insistir(|| fs::remove_file(&ruta)).is_err())
+}
+
+fn mandar(datos: &Path, papel: Papel, mensaje: &str) -> io::Result<PathBuf> {
     if mensaje.len() > MAXIMO {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -121,9 +143,9 @@ pub fn enviar(datos: &Path, papel: Papel, mensaje: &str) -> io::Result<()> {
     let buzon = Buzon::abrir(datos, papel)?;
     // Antes de dejarlo: el otro puede leerlo y querer pasar al frente al instante.
     interno::permitir_frente();
-    buzon.dejar(mensaje)?;
+    let ruta = buzon.dejar(mensaje)?;
     interno::tocar_timbre(&buzon);
-    Ok(())
+    Ok(ruta)
 }
 
 impl Instancia {
@@ -203,7 +225,7 @@ impl Buzon {
         Ok(Buzon { carpeta })
     }
 
-    fn dejar(&self, mensaje: &str) -> io::Result<()> {
+    fn dejar(&self, mensaje: &str) -> io::Result<PathBuf> {
         static NUMERO: AtomicU64 = AtomicU64::new(0);
         // De paso se van los que nadie leyó.
         self.vigentes();
@@ -215,18 +237,17 @@ impl Buzon {
             NUMERO.fetch_add(1, Ordering::Relaxed)
         );
         let temporal = self.carpeta.join(format!("{nombre}.tmp"));
+        let ruta = self.carpeta.join(format!("{nombre}.msj"));
         let r = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&temporal)
             .and_then(|mut f| f.write_all(mensaje.as_bytes()))
-            .and_then(|()| {
-                insistir(|| fs::rename(&temporal, self.carpeta.join(format!("{nombre}.msj"))))
-            });
+            .and_then(|()| insistir(|| fs::rename(&temporal, &ruta)));
         if r.is_err() {
             let _ = fs::remove_file(&temporal);
         }
-        r
+        r.map(|()| ruta)
     }
 
     /// Los mensajes que todavía interesan, del más viejo al más nuevo. Borra los vencidos.
@@ -562,6 +583,34 @@ mod tests {
             ["para el otro"],
             "lo lee el que llega después"
         );
+    }
+
+    /// Quien abre el programa justo cuando la ventana se está cerrando no puede quedarse sin
+    /// ninguna.
+    #[test]
+    fn se_sabe_si_lo_leyeron() {
+        let t = tempfile::tempdir().unwrap();
+        let mandar = |espera| enviar_y_esperar(t.path(), Papel::Ventana, "hola", espera).unwrap();
+        let yo = tomar(t.path(), Papel::Ventana).unwrap().unwrap();
+        std::thread::scope(|s| {
+            let r = s.spawn(|| mandar(ESPERA));
+            while yo.recibir().is_empty() {}
+            assert!(r.join().unwrap());
+
+            // No contesta.
+            assert!(!mandar(Duration::from_millis(50)));
+            assert!(yo.recibir().is_empty(), "se lo llevó");
+
+            // Se va sin leerlo.
+            let antes = Instant::now();
+            let r = s.spawn(|| mandar(ESPERA));
+            while yo.buzon.vigentes().is_empty() {}
+            drop(yo);
+            assert!(!r.join().unwrap());
+            assert!(antes.elapsed() < ESPERA);
+        });
+        let yo = tomar(t.path(), Papel::Ventana).unwrap().unwrap();
+        assert!(yo.recibir().is_empty());
     }
 
     #[test]
