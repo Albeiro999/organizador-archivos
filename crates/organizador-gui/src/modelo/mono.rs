@@ -455,7 +455,11 @@ impl Mono {
                 let v: Vec<_> = v.into_iter().cloned().collect();
                 let vistos: Vec<_> = h.iter().map(|h| h.archivo.clone()).collect();
                 if vistos != v || m.historial.coinciden != total {
-                    self.mal("lo que encontró no es lo que hay");
+                    let que = format!(
+                        "lo que encontró no es lo que hay: {} de {total}\nse ve {vistos:?}\nhay {v:?}",
+                        m.historial.coinciden
+                    );
+                    self.mal(&que);
                 }
             }
         }
