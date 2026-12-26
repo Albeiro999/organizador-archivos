@@ -75,6 +75,10 @@ jobs:
     needs: version
     if: needs.version.outputs.nueva == 'si'
     uses: ./.github/workflows/tests.yml
+    # Lo que se publica es para Windows, y GitHub no siempre tiene una Mac libre. En macOS se prueba
+    # igual, por separado.
+    with:
+      sin_mac: true
 
   instalador:
     name: Instalador
