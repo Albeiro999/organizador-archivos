@@ -441,6 +441,8 @@ fn ordenar_todas_y_deshacerlas_juntas() {
         b.conocida("Descargas", &d[0]);
         let mut x = Mesa::nueva(b, ancho, alto);
         x.m().abrir_varias(d.to_vec());
+        // Se abren desde otro hilo.
+        x.hasta("que se abran", |x| x.m().pestanas().len() == 3);
         x.quieta();
         x.m().mostrar(Some(0));
         x.quieta();
