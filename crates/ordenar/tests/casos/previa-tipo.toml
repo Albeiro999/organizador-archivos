@@ -1,0 +1,6 @@
+bin.name = "ordenar"
+args = ["d"]
+env.add.ORGANIZADOR_HOME = "h"
+status.code = 0
+fs.sandbox = true
+fs.base = "previa-tipo.in"

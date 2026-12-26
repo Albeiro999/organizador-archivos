@@ -1,0 +1,6 @@
+bin.name = "ordenar"
+args = ["--help"]
+env.add.ORGANIZADOR_HOME = "h"
+status.code = 0
+fs.sandbox = true
+fs.base = "help.in"

@@ -1,0 +1,4 @@
+uso: ordenar [-h] [--aplicar] [--por {tipo,fecha,tipo-fecha}] [--recursivo]
+             [--juntar-carpetas] [--incluir-ocultos] [--excluir PATRON]
+             [--igual] [--version]
+             [CARPETA ...]

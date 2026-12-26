@@ -1,0 +1,6 @@
+bin.name = "ordenar"
+args = ["deshacer"]
+env.add.ORGANIZADOR_HOME = "h"
+status.code = 0
+fs.sandbox = true
+fs.base = "deshacer-vacio.in"

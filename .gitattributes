@@ -1,0 +1,6 @@
+# Los textos se comparan byte a byte en los tests: siempre con saltos de línea LF.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+# Los archivos de los casos son de mentira: GitHub no los cuenta como lenguajes del proyecto.
+crates/ordenar/tests/casos/** linguist-vendored
