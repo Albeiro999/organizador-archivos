@@ -132,7 +132,9 @@ impl Diario {
     }
 
     fn anotar(&mut self, linea: &Linea) -> io::Result<()> {
-        let mut t = serde_json::to_vec(linea).map_err(io::Error::other)?;
+        // Empieza en otro renglón: si el disco se llenó, la anterior pudo quedar por la mitad.
+        let mut t = vec![b'\n'];
+        serde_json::to_writer(&mut t, linea).map_err(io::Error::other)?;
         t.push(b'\n');
         self.archivo.write_all(&t)?;
         self.archivo.sync_data()
@@ -339,4 +341,21 @@ fn reconstruir(cabecera: Cabecera, lineas: &[Linea]) -> Registro {
         .collect();
     registro.carpetas_borradas = vaciar.into_iter().filter(|c| !existe(c)).cloned().collect();
     registro
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn una_anotacion_a_medias_no_arruina_la_que_sigue() {
+        let t = tempfile::tempdir().unwrap();
+        let mut registro = Registro::default();
+        let mut d = Diario::abrir_en(t.path(), &mut registro, &[]).unwrap();
+        d.archivo.write_all(b"{\"i\":0,\"desti").unwrap(); // hasta ahí entró en el disco
+        d.desvio(1, "a (1).txt").unwrap();
+        let (_, lineas) = interpretar(&fs::read(&d.ruta).unwrap()).unwrap();
+        let desvios: Vec<_> = lineas.iter().map(|l| (l.i, l.destino.as_deref())).collect();
+        assert_eq!(desvios, [(Some(1), Some("a (1).txt"))]);
+    }
 }
