@@ -235,6 +235,14 @@ pub fn hecho(h: &Hecho, nombre: &str) -> Titulo {
             ),
         });
     }
+    if h.sacados > 0 {
+        frases.push(format!(
+            "{} que sacaste de la lista {} donde {}.",
+            miles(h.sacados),
+            segun(h.sacados, "sigue", "siguen"),
+            estaba(h.sacados)
+        ));
+    }
     frases.extend(ya_no_estaban(h));
     if h.quitadas > 0 {
         frases.push(format!(
@@ -366,6 +374,20 @@ pub fn fecha_usada(m: &Movimiento, f: Fecha, con: Option<&str>, hoy: NaiveDate) 
         // La del archivo es imposible, como la de los .zip sin fechas.
         Fuente::Creacion | Fuente::Cambio => format!("llegó el {d}"),
     }
+}
+
+/// Encabeza lo que se dejó en su lugar a propósito: «2 archivos se quedaron donde estaban». Si la
+/// persona además sacó algunos, no son los únicos.
+pub fn se_quedaron(q: &[Quietos], sacados: usize) -> String {
+    let n: usize = q.iter().map(|q| q.rutas.len()).sum();
+    let carpetas = q.iter().map(|q| q.carpetas).sum();
+    format!(
+        "{}{} {} donde {}",
+        archivos_y_carpetas(n - carpetas, carpetas),
+        if sacados > 0 { " también" } else { "" },
+        segun(n, "se quedó", "se quedaron"),
+        estaba(n)
+    )
 }
 
 /// `9 accesos directos, 2 descargas sin terminar y 1 archivo temporal.`
@@ -597,7 +619,7 @@ fn volver_atras(p: &Pregunta) -> TextoDeDialogo {
         parrafos.push(format!(
             "{} {} a donde {}.",
             segun(e.vuelven, "Vuelve", "Vuelven"),
-            archivos(e.vuelven),
+            archivos_y_carpetas(e.vuelven - e.carpetas.min(e.vuelven), e.carpetas),
             segun(e.vuelven, "estaba", "estaban")
         ));
     }
@@ -1622,6 +1644,7 @@ mod tests {
             let e = Ensayo {
                 disponible: true,
                 vuelven: n,
+                carpetas: 0,
                 ya_estaban: 0,
                 no_estan: n,
                 ocupados: n,

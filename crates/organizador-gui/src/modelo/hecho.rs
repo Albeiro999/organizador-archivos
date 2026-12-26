@@ -4,7 +4,7 @@ use organizador_core::categorias::{self, categoria_de, CARPETAS, OTROS};
 use organizador_core::controlador::{Aplicacion, Devolucion};
 use organizador_core::historial::{Corte, Encontrado, Registro};
 use organizador_core::nucleo::{Fallo, Movido};
-use organizador_core::textos::{archivos_y_carpetas, miles, plural, segun, ClaseFallo};
+use organizador_core::textos::{archivos_y_carpetas, miles, segun, ClaseFallo};
 
 use crate::vista::{Quietos, Vista};
 
@@ -53,15 +53,16 @@ pub struct Otra {
 }
 
 impl Otra {
-    /// `h`: lo que pasó con ella. `None` si se detuvo antes.
-    pub fn nueva(pestana: u64, nombre: &str, h: Option<&Hecho>) -> Otra {
+    /// `h`: lo que pasó con ella. `None` si se detuvo antes, o si está adentro de otra que se
+    /// ordenó primero y ya no le quedaba nada.
+    pub fn nueva(pestana: u64, nombre: &str, h: Option<&Hecho>, detenido: bool) -> Otra {
         Otra {
             pestana,
             nombre: nombre.to_string(),
             ids: h.map(|h| h.ids.clone()).unwrap_or_default(),
             archivos: h.map_or(0, |h| h.archivos),
             carpetas: h.map_or(0, |h| h.carpetas),
-            llego: h.is_some(),
+            llego: h.is_some() || !detenido,
         }
     }
 }
@@ -81,6 +82,8 @@ pub struct Hecho {
     pub problemas: Vec<Problemas>,
     /// Los que la persona movió o borró antes de que les tocara. No es una falla.
     pub ya_no_estaban: usize,
+    /// Los que la persona sacó de la lista antes de ordenar.
+    pub sacados: usize,
     /// Si no se llegó al final, por qué, y cuántos faltaron.
     pub corte: Option<(Corte, usize)>,
     /// Carpetas que se quitaron porque quedaron vacías.
@@ -300,7 +303,6 @@ impl Vuelta {
     /// A partir de lo que devolvió el motor al deshacer `ids`.
     pub fn nueva(d: &Devolucion, ids: &[String]) -> Vuelta {
         let volvieron = d.restaurados + d.ya_estaban;
-        let archivos = |n: usize| plural(n, "archivo", "archivos");
         let mut v = Vuelta {
             completa: d.completa() && d.no_encontrados.is_empty(),
             ..Vuelta::default()
@@ -310,7 +312,7 @@ impl Vuelta {
         } else {
             format!(
                 "{} {} a donde {}",
-                archivos(volvieron),
+                archivos_y_carpetas(volvieron.saturating_sub(d.carpetas), d.carpetas),
                 segun(volvieron, "volvió", "volvieron"),
                 segun(volvieron, "estaba", "estaban")
             )
@@ -359,8 +361,9 @@ impl Vuelta {
         }
         if d.incompleta && problemas.is_empty() {
             v.detalles.push(format!(
-                "Faltan {} por devolver. Podés seguir desde Historial.",
-                archivos(d.pendientes)
+                "{} {} por devolver. Podés seguir desde Historial.",
+                segun(d.pendientes, "Falta", "Faltan"),
+                miles(d.pendientes)
             ));
         }
         for (_, e) in &d.errores {
@@ -530,5 +533,20 @@ mod tests {
         );
         assert_eq!(v.titulo, "No volvió ningún archivo");
         assert!(v.detalles[0].contains("E:\\Fotos"));
+        let v = Vuelta::nueva(
+            &Devolucion {
+                restaurados: 3,
+                carpetas: 1,
+                pendientes: 1,
+                incompleta: true,
+                ..Devolucion::default()
+            },
+            &ids,
+        );
+        assert_eq!(v.titulo, "2 archivos y 1 carpeta volvieron a donde estaban");
+        assert_eq!(
+            v.detalles,
+            ["Falta 1 por devolver. Podés seguir desde Historial."]
+        );
     }
 }

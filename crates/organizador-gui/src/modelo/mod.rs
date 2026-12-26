@@ -29,7 +29,9 @@ use std::time::{Duration, Instant, SystemTime};
 use organizador_core::automatico::{Configuracion, Leida, Vigilada, Vigilante};
 use organizador_core::controlador::{self, Aplicacion};
 use organizador_core::duplicados;
-use organizador_core::historial::{self as core_historial, Encontrado, Indice, TipoOperacion};
+use organizador_core::historial::{
+    self as core_historial, Corte, Encontrado, Indice, TipoOperacion,
+};
 use organizador_core::lugares::{self, Lugar};
 use organizador_core::nucleo::{
     self, norm, Ensayo, Opciones, OpcionesDeshacer, Reacomodar, Seguimiento,
@@ -1008,7 +1010,8 @@ impl Modelo {
             }
             if let (Some(v), Some(plan)) = (p.vista().cloned(), p.plan()) {
                 p.dejar_de_analizar();
-                de.push((p.id, v));
+                let sacados = v.len() - plan.len();
+                de.push((p.id, v, sacados));
                 planes.push(plan);
             }
         }
@@ -1019,7 +1022,7 @@ impl Modelo {
             return;
         }
         let o = Operacion::nueva(Que::Ordenar, total, self.ahora)
-            .por_pestana(de.iter().map(|(id, _)| *id).zip(&planes));
+            .por_pestana(de.iter().map(|(id, ..)| *id).zip(&planes));
         let (hechos, detener) = (o.hechos.clone(), o.detener.clone());
         self.empezar(o);
         self.lanzar(
@@ -1035,7 +1038,10 @@ impl Modelo {
                 );
                 // Con muchos archivos, contarlos trabaría la ventana: se hace acá.
                 de.into_iter()
-                    .map(|(id, vista)| (id, que_paso(&a, &vista)))
+                    .map(|(id, vista, sacados)| {
+                        let h = que_paso(&a, &vista);
+                        (id, h.map(|h| Hecho { sacados, ..h }))
+                    })
                     .collect()
             },
             |m, hechos| m.termino_de_ordenar(hechos),
@@ -1050,9 +1056,11 @@ impl Modelo {
         };
         // De cada una se sabe qué pasó con las demás: la persona ve una sola.
         let nombre = |id: u64| self.pestanas.iter().find(|p| p.id == id).map(|p| &p.nombre);
+        let mut cortes = hechos.iter().filter_map(|(_, h)| h.as_ref()?.corte);
+        let detenido = cortes.any(|(c, _)| c == Corte::Detenida);
         let todas: Vec<Otra> = hechos
             .iter()
-            .filter_map(|(id, h)| Some(Otra::nueva(*id, nombre(*id)?, h.as_ref())))
+            .filter_map(|(id, h)| Some(Otra::nueva(*id, nombre(*id)?, h.as_ref(), detenido)))
             .collect();
         let a_la_vista = self.pestana().map(|p| p.id);
         if hechos
@@ -2182,6 +2190,7 @@ fn preparar_deshacer(ids: Vec<String>, lugares: &[Lugar]) -> Resultado<Pregunta>
         }
         p.ensayo.disponible &= e.disponible;
         p.ensayo.vuelven += e.vuelven;
+        p.ensayo.carpetas += e.carpetas;
         p.ensayo.ya_estaban += e.ya_estaban;
         p.ensayo.no_estan += e.no_estan;
         p.ensayo.ocupados += e.ocupados;

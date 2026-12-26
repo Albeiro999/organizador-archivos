@@ -714,6 +714,29 @@ fn fallo_a_mitad_sigue_y_registra_solo_lo_movido() {
         .all(|m| !m.origen.contains("b.jpg")));
 }
 
+/// Si uno del grupo no se puede mover y el que ya se había movido no puede volver, ese figura
+/// solo entre los que se movieron.
+#[test]
+fn lo_que_no_pudo_volver_con_su_grupo_se_cuenta_una_vez() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("peli.mkv"));
+    mk(&c.join("peli.srt"));
+    let p = tipo(&c);
+    assert_eq!(p.len(), 2);
+    let mut vueltas = 0;
+    let mut mover = |o: &Path, d: &Path| -> io::Result<()> {
+        vueltas += 1;
+        match vueltas {
+            1 => nucleo::mover_archivo(o, d),
+            _ => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+        }
+    };
+    let reg = aplicar_con(&p, guardando(), &mut mover).unwrap();
+    assert_eq!((reg.movimientos.len(), reg.fallos.len()), (1, 1));
+    assert_ne!(reg.movimientos[0].origen, reg.fallos[0].origen);
+}
+
 #[test]
 fn si_todo_falla_no_se_guarda_historial_ni_quedan_carpetas() {
     let env = Entorno::nuevo();

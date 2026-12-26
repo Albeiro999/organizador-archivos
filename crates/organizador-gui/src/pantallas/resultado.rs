@@ -4,7 +4,7 @@ use eframe::egui::{pos2, vec2, Rect, ScrollArea, Ui};
 use organizador_core::categorias::CARPETAS;
 use organizador_core::historial::Corte;
 use organizador_core::nucleo::Modo;
-use organizador_core::textos::{miles, plural, segun};
+use organizador_core::textos::{miles, plural};
 
 use super::aparte::Aparte;
 use super::lugar::{abajo, cabecera, en, linea, pie, Marco};
@@ -249,16 +249,8 @@ fn bloques(
         aire(ui, 24.0);
         linea(ui);
         ui.add_space(18.0);
-        let titulo = if h.is_some() {
-            format!(
-                "{} donde {}",
-                segun(
-                    n,
-                    "1 archivo se quedó",
-                    &format!("{} se quedaron", plural(n, "archivo", "archivos"))
-                ),
-                segun(n, "estaba", "estaban")
-            )
+        let titulo = if let Some(h) = h {
+            textos::se_quedaron(quietos, h.sacados)
         } else {
             "Lo que conviene dejar suelto".to_string()
         };

@@ -49,6 +49,8 @@ pub struct Quietos {
     pub motivo: Motivo,
     /// Rutas.
     pub rutas: Vec<PathBuf>,
+    /// De esas, cuántas son carpetas.
+    pub carpetas: usize,
 }
 
 /// Un plan listo para mostrar.
@@ -155,10 +157,14 @@ impl Vista {
         let mut quietos: Vec<Quietos> = Vec::new();
         for o in plan.omitidos.iter().filter(|o| !o.motivo.discreto()) {
             match quietos.iter_mut().find(|q| q.motivo == o.motivo) {
-                Some(q) => q.rutas.push(o.ruta.clone()),
+                Some(q) => {
+                    q.rutas.push(o.ruta.clone());
+                    q.carpetas += usize::from(o.es_carpeta);
+                }
                 None => quietos.push(Quietos {
                     motivo: o.motivo,
                     rutas: vec![o.ruta.clone()],
+                    carpetas: usize::from(o.es_carpeta),
                 }),
             }
         }
