@@ -80,7 +80,7 @@ fn generales(ui: &mut Ui, m: &Modelo, luego: &Luego) {
         });
     });
     con_linea(ui, |ui| {
-        let detalle = "Con Simples hay menos: junta PDF, planillas y textos en Documentos.";
+        let detalle = "Con Simples hay menos: junta PDF, hojas de cálculo y textos en Documentos.";
         ajuste(ui, "Cantidad de carpetas", detalle, |ui| {
             let mut v = a.simples;
             let opciones = [(false, "Detalladas"), (true, "Simples")];

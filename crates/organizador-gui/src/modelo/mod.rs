@@ -1354,7 +1354,7 @@ impl Modelo {
             },
             |m, r| {
                 if let Some(Err(e)) = r {
-                    m.avisar_error("No se pudo borrar del historial.", &e.to_string());
+                    m.avisar_error("No se pudo quitar del historial.", &e.to_string());
                 }
                 m.leer_historial();
             },
