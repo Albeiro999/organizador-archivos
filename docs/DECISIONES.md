@@ -98,3 +98,9 @@ Status: accepted (2026-12-26)
 Context: Lo que sale de un `.zip` que no guardó las fechas dice 1980, y una foto copiada de un disco a otro dice el día en que se copió.
 Decision: Para fotos y videos, la que guardó la cámara; si no está, la del nombre. Para todo lo demás, la de modificación. Si es imposible, la de creación, y como último recurso la del último cambio que anota el disco. La ventana dice cuál se usó.
 Consequences: Mover un archivo también cambia esa última: lo que ya se ordenó por ella se queda en el mes en que está.
+
+## ADR-017: La hora de una operación nunca va para atrás
+Status: accepted (2026-12-26)
+Context: El historial se ordena por la hora local. Con un viaje, el cambio de hora o un reloj que se corrige, lo último que se hizo figuraba como anterior, y «deshacer la última» elegía la que no era.
+Decision: Si el reloj marca menos que la última operación, la nueva lleva la hora de esa más una milésima de segundo. Si la diferencia es de un día o más, el que estaba mal era el reloj de antes: vale el de ahora.
+Consequences: Hasta que el reloj la alcance, el historial puede mostrar una hora algo adelantada.

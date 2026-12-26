@@ -16,6 +16,8 @@ instalarlo.
   para que los revises. Después se pueden mandar a la Papelera desde ahí mismo.
 - **Buscador.** Escribís el nombre de un archivo y te dice a qué carpeta fue. Se puede
   devolver uno solo, sin deshacer lo demás.
+- **Varias carpetas juntas.** Descargas, Escritorio y las que abras se ordenan con un solo
+  botón, y se deshacen con otro.
 - **Historial con detalle.** Al tocar una operación se ve cada archivo que movió.
 - **Reglas propias.** Por extensión o por lo que diga el nombre: a qué carpeta va, o que
   no se mueva. Mientras la escribís te dice qué archivos entran y dónde van a quedar.
@@ -41,6 +43,7 @@ instalarlo.
   salvo que lo pidas.
 - Deshacer avisa si algo cambió, sigue con lo demás y se puede volver a intentar.
 - Dos programas abiertos a la vez ya no se pisan.
+- Si cambia la hora de la computadora, el historial no se confunde de orden.
 
 ### Arreglado
 

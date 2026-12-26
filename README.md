@@ -46,7 +46,8 @@ mismo historial, así que lo que ordenaste con la anterior también se puede des
 
 Elegís una carpeta y ves cuántos archivos van a cada lugar. Podés buscar uno, sacar
 los que no quieras mover o mandarlos a otra carpeta. Se ordena por tipo, por fecha o
-por tipo y año. Para Imágenes propone por fecha.
+por tipo y año. Para Imágenes propone por fecha. Si abrís varias carpetas, se ordenan
+todas con un botón y se deshacen con otro.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/ordenar-oscuro.png">
@@ -73,7 +74,7 @@ muchos pregunta antes. Lo que devolvés a su lugar no lo vuelve a tocar.
 
 Compara los archivos por dentro, no por el nombre. Las copias de más van a una carpeta
 aparte para que las mires, y desde ahí las mandás a la Papelera cuando quieras. Nunca
-aparta la última.
+aparta la última, ni lo que pediste que no se mueva.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/copias-oscuro.png">
