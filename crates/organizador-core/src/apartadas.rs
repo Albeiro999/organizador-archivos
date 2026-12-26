@@ -99,16 +99,28 @@ pub fn pendientes() -> Resultado<Vec<Apartada>> {
     Ok(v)
 }
 
-/// Dónde está ahora lo que estaba en `ruta`, si fue el programa el que lo movió.
+/// Dónde está ahora lo que estaba en `ruta`, si fue el programa el que lo movió: solo o con toda
+/// su carpeta.
 fn seguir(ruta: &str, despues: &HashMap<String, String>) -> PathBuf {
-    let mut aca = ruta;
+    let movida = |aca: &Path| {
+        aca.ancestors().find_map(|de| {
+            let ahora = Path::new(despues.get(de.to_str()?)?);
+            let resto = aca.strip_prefix(de).ok()?;
+            // Unir con nada agregaría una barra al final.
+            Some(match resto.as_os_str().is_empty() {
+                true => ahora.to_path_buf(),
+                false => ahora.join(resto),
+            })
+        })
+    };
+    let mut aca = PathBuf::from(ruta);
     for _ in 0..SALTOS {
-        match despues.get(aca) {
-            Some(d) if !lexists(Path::new(aca)) => aca = d,
+        match movida(&aca) {
+            Some(d) if !lexists(&aca) => aca = d,
             _ => break,
         }
     }
-    PathBuf::from(aca)
+    aca
 }
 
 /// Manda a la Papelera las `cuales` que siguen teniendo otra igual. `papelera` recibe de a
