@@ -343,7 +343,15 @@ impl<'a> Obra<'a, '_, '_> {
             }
             c => (c, strerror(e)),
         };
+        // Uno del grupo que no pudo volver ya se contó entre los que se movieron.
+        let varios = tramo.len() > 1;
+        let se_movio =
+            |r: &Registro, origen: &str| varios && r.movimientos.iter().any(|m| m.origen == origen);
         for i in tramo {
+            let origen = a_texto(&self.plan.movimientos[i].origen);
+            if se_movio(&self.registro, &origen) {
+                continue;
+            }
             let (error, clase) = match clase {
                 _ if i == cual => (porque.clone(), clase),
                 // De los que iban con él, los que siguen ahí no se fueron: se los puede ordenar.
@@ -354,7 +362,7 @@ impl<'a> Obra<'a, '_, '_> {
                 _ => ("va junto con otro que no se pudo mover".to_string(), clase),
             };
             self.registro.fallos.push(Fallo {
-                origen: a_texto(&self.plan.movimientos[i].origen),
+                origen,
                 destino: None,
                 error,
                 clase: Some(clase),
