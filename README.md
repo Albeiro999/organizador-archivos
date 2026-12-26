@@ -187,7 +187,8 @@ para esta carpeta» podés pedir que mueva también algunos de esos.
 <br>
 
 Solo arranca si le pediste que cuide alguna carpeta. Se apaga en **Ajustes** o en
-**Automático**, donde dice «Arrancar al iniciar Windows».
+**Automático**, donde dice «Arrancar al iniciar Windows». Mientras espera ocupa unos 25 MB
+de memoria y casi no usa el procesador.
 
 </details>
 

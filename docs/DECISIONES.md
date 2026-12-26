@@ -84,7 +84,7 @@ Consequences: Si algún día hay firma, solo cambia `empaquetado/`.
 ## ADR-014: Publicar es subir el número de versión
 Status: accepted (2026-12-25)
 Context: Publicar a mano permite subir algo sin probar.
-Decision: Cuando llega a `main` una versión que no está publicada, GitHub corre las pruebas en los tres sistemas, arma el instalador, lo prueba en un Windows limpio (instala, ordena, deshace, actualiza y desinstala) y recién entonces publica.
+Decision: Cuando llega a `main` una versión que no está publicada, GitHub corre las pruebas en Linux y Windows, arma el instalador, lo prueba en un Windows limpio (instala, ordena, deshace, actualiza y desinstala) y recién entonces publica.
 Consequences: Por ese camino no se publica nada que no haya pasado las pruebas en Linux y Windows, y la del instalador. En macOS se prueba aparte, porque para ahí no se publica.
 
 ## ADR-015: Una carpeta que ya es de un tipo no se repite adentro
