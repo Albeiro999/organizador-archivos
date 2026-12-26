@@ -94,7 +94,7 @@ ordenado se puede deshacer, aunque hayan pasado meses.
 ### Hace lo que vos digas
 
 Si querés que los `.xml` vayan a Facturas, o que un archivo no se toque nunca, lo
-decís una vez y vale siempre.
+decís una vez y vale siempre. Mientras lo escribís te muestra a qué archivos alcanza.
 
 ## Lo que no hace
 
@@ -115,6 +115,18 @@ Si se corta la luz a la mitad, al volver a abrirlo sabe qué alcanzó a mover y 
 deshacer igual.
 
 ## Preguntas
+
+<details>
+<summary><b>Windows 11 lo bloquea y no aparece «Ejecutar de todas formas»</b></summary>
+<br>
+
+Algunas computadoras tienen prendido el **Control inteligente de aplicaciones**, que no
+deja abrir programas sin firma digital ni hacer una excepción con uno solo. Está en
+Seguridad de Windows, en «Control de aplicaciones y navegador». Si lo apagás, deja de
+cuidarte también con los demás programas, así que pensalo bien. Microsoft cuenta
+[cómo funciona](https://support.microsoft.com/es-es/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
+
+</details>
 
 <details>
 <summary><b>¿Adónde van los archivos?</b></summary>

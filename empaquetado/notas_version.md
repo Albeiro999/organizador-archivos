@@ -11,7 +11,8 @@ un motor que no pierde nada aunque se corte la luz.
 1. Bajá **`Organizador-Setup.exe`** de la lista de abajo y abrilo.
 2. Si Windows dice «Windows protegió su PC», elegí **Más información** y después
    **Ejecutar de todas formas**. Aparece porque el programa no tiene firma digital, que es
-   paga.
+   paga. Si esa opción no está,
+   [acá se explica por qué](https://github.com/Albeiro999/organizador-archivos#preguntas).
 3. Apretá **Instalar**. Después lo encontrás en el menú Inicio.
 
 Si preferís no instalar nada, bajá `Organizador-portable.zip`, descomprimilo en una carpeta
