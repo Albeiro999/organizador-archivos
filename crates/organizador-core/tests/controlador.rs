@@ -278,7 +278,10 @@ fn si_se_atrasa_el_reloj_se_deshace_en_orden() {
     let dos = aplicar(&[p]).ids().remove(0);
     let ultimo = historial::ultimo().unwrap().unwrap();
     assert_eq!(ultimo.id.as_ref(), Some(&dos));
-    assert_eq!(ctl::dependientes(&uno.id.unwrap()).unwrap(), [dos.clone()]);
+    assert_eq!(
+        ctl::dependientes(&uno.id.unwrap()).unwrap(),
+        std::slice::from_ref(&dos)
+    );
     assert!(deshacer(&[dos]).completa());
     let uno = historial::ultimo().unwrap().unwrap();
     assert!(deshacer(&[uno.id.unwrap()]).completa());
