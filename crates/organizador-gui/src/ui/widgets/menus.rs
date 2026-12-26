@@ -236,6 +236,9 @@ impl Widget for ItemMenu<'_> {
             Some(e) => WidgetInfo::selected(Role::MenuItemRadio, ui.is_enabled(), e, &*self.texto),
             None => WidgetInfo::labeled(Role::MenuItem, ui.is_enabled(), &*self.texto),
         });
+        if let Some(d) = &self.detalle {
+            ui.accesskit_node_builder(r.id, |nodo| nodo.set_description(&**d));
+        }
         if r.enabled()
             && !ui.is_sizing_pass()
             && ui

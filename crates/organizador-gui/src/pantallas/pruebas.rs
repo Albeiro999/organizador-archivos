@@ -1344,11 +1344,11 @@ fn el_automatico_cuando_algo_no_anda() {
             v.revisar(&Configuracion::cargar(), hora, &|_| Default::default());
         }
         x.m().actualizar();
-        x.esperar("Hay 205 archivos para guardar en Fotos");
+        x.esperar("Hay 205 archivos para ordenar en Fotos");
         x.todo_en_su_lugar("la pregunta");
         x.m().pausar(Some(chrono::Utc::now().timestamp() + 3600));
         x.esperar("Mientras esté en pausa se quedan ahí");
-        assert!(!x.dice("Se guardan") && !x.dice("El primero se guarda"));
+        assert!(!x.dice("Se ordenan") && !x.dice("El primero se ordena"));
         x.todo_en_su_lugar("en pausa");
         x.m().pausar(None);
         x.quieta();

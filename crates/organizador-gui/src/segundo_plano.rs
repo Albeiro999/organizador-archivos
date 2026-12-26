@@ -470,7 +470,7 @@ impl Cuidador {
             m.push(Muestra::Aviso(Aviso {
                 titulo: format!(
                     "Se {} {} de {}",
-                    segun(cuantos, "guardó", "guardaron"),
+                    segun(cuantos, "ordenó", "ordenaron"),
                     plural(cuantos, "archivo", "archivos"),
                     self.nombre(&r)
                 ),
@@ -495,7 +495,7 @@ impl Cuidador {
             activa: true,
         };
         let mut menu = vec![opcion("abrir", "Abrir Organizador")];
-        menu.push(opcion("historial", "Ver lo que se guardó"));
+        menu.push(opcion("historial", "Ver lo que se ordenó"));
         menu.push(Renglon::Linea);
         if pausa {
             menu.push(opcion("seguir", "Seguir ahora"));
@@ -729,7 +729,7 @@ mod tests {
         let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let m = contarle(&mut c, vec![guardados("a", 1)], t0);
         let a = avisos(&m)[0].clone();
-        assert_eq!(a.titulo, "Se guardó 1 archivo de Descargas");
+        assert_eq!(a.titulo, "Se ordenó 1 archivo de Descargas");
         assert_eq!(a.botones[0].1, "deshacer:a");
         assert_eq!(a.botones[1].1, "abrir:/casa/Descargas");
         assert!(s.tomar().iter().any(|p| p.starts_with("ventana Novedades")));
@@ -738,7 +738,7 @@ mod tests {
         assert!(avisos(&contarle(&mut c, vec![guardados("b", 2)], min(20))).is_empty());
         assert!(avisos(&contarle(&mut c, vec![guardados("c", 3)], min(90))).is_empty());
         let m = contarle(&mut c, vec![], min(200));
-        assert_eq!(avisos(&m)[0].titulo, "Se guardaron 5 archivos de Descargas");
+        assert_eq!(avisos(&m)[0].titulo, "Se ordenaron 5 archivos de Descargas");
         assert_eq!(avisos(&m)[0].botones[0].1, "deshacer:b,c");
         // Lo que se guarda al momento, se cuenta al momento.
         c.config.carpetas[0].espera = Espera::AlMomento;
@@ -784,7 +784,7 @@ mod tests {
             titulos,
             [
                 "Descargas tiene 38 archivos sueltos",
-                "Hay 320 archivos para guardar en Descargas",
+                "Hay 320 archivos para ordenar en Descargas",
                 "No se pudo ordenar Descargas"
             ],
             "el mismo problema se cuenta una vez"
@@ -979,7 +979,7 @@ mod tests {
         }
         assert!(d.join("a.pdf").exists());
         let a = c.hasta_terminar(Evento::Tiempo, dentro_de(24)).remove(0);
-        assert_eq!(a.titulo, "Se guardaron 2 archivos de Descargas");
+        assert_eq!(a.titulo, "Se ordenaron 2 archivos de Descargas");
         assert!(
             a.texto.contains("a.pdf está en PDF") && a.texto.contains("b.jpg está en Imágenes"),
             "{}",
@@ -1002,7 +1002,7 @@ mod tests {
             avisos.extend(c.hasta_terminar(Evento::Tiempo, dentro_de(h)));
         }
         let titulos: Vec<_> = avisos.iter().map(|a| a.titulo.as_str()).collect();
-        assert_eq!(titulos, ["Se guardó 1 archivo de Descargas"]);
+        assert_eq!(titulos, ["Se ordenó 1 archivo de Descargas"]);
         assert!(d.join("a.pdf").exists() && d.join("b.jpg").exists());
         assert!(d.join("Música/nuevo.mp3").exists());
     }
@@ -1033,7 +1033,7 @@ mod tests {
         let (mut c, _s, _t, d) = con(&nombres, Espera::AlMomento);
         c.hasta_terminar(Evento::Tiempo, dentro_de(0));
         let a = c.hasta_terminar(Evento::Tiempo, dentro_de(1)).remove(0);
-        assert_eq!(a.titulo, "Hay 205 archivos para guardar en Descargas");
+        assert_eq!(a.titulo, "Hay 205 archivos para ordenar en Descargas");
         assert!(c.hasta_terminar(Evento::Tiempo, dentro_de(2)).is_empty());
         assert_eq!(a.botones[0].0, "Ordenarlos");
         // Aunque lo diga justo cuando está revisando, le hace caso enseguida.
@@ -1041,7 +1041,7 @@ mod tests {
         assert!(c.trabajando);
         let boton = Evento::Aviso(a.botones[0].1.clone());
         let a = c.hasta_terminar(boton, dentro_de(3));
-        assert_eq!(a[0].titulo, "Se guardaron 205 archivos de Descargas");
+        assert_eq!(a[0].titulo, "Se ordenaron 205 archivos de Descargas");
         assert_eq!(fs::read_dir(d.join("Imágenes")).unwrap().count(), 205);
     }
 

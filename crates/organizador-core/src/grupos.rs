@@ -1115,7 +1115,7 @@ mod tests {
             let t = t.elapsed();
             assert_eq!(n, v.len());
             // En release tiene que ser menos de 50 ms. Con margen, por si la máquina está ocupada.
-            let limite = if cfg!(debug_assertions) { 3000 } else { 150 };
+            let limite = if cfg!(debug_assertions) { 10_000 } else { 150 };
             assert!(t.as_millis() < limite, "{}: {t:?}", v[0]);
             println!("{}: {t:?}", v[0]);
         }

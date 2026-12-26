@@ -718,7 +718,7 @@ pub fn detalle(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Titulo {
 /// Dónde quedó un archivo que se movió a `carpeta`. Con `ahora`, dice también desde cuándo.
 pub fn donde_quedo(x: &Hallado, carpeta: &str, ahora: Option<NaiveDateTime>) -> String {
     if !x.esta {
-        return format!("Se guardó en {carpeta}, pero ya no está ahí");
+        return format!("Fue a {carpeta}, pero ya no está ahí");
     }
     match ahora.zip(leer_momento(&x.archivo.fecha)) {
         Some((ahora, f)) => format!("Está en {carpeta} desde {}", momento(f, ahora)),
@@ -774,7 +774,7 @@ pub fn cuanto_espero(e: Espera) -> &'static str {
 /// la ventana y en el aviso del sistema, igual.
 pub fn en_espera(n: usize, nombre: &str) -> Titulo {
     titulo(
-        format!("Hay {} para guardar en {nombre}", archivos(n)),
+        format!("Hay {} para ordenar en {nombre}", archivos(n)),
         "Como son muchos, no se movió ninguno. ¿Los ordeno?",
     )
 }
@@ -784,7 +784,7 @@ pub fn problema(p: &Problema, nombre: &str) -> Titulo {
     let que = if p.a_todos {
         format!("{nombre} no se está cuidando")
     } else {
-        format!("Quedó algo sin guardar en {nombre}")
+        format!("Quedó algo sin ordenar en {nombre}")
     };
     titulo(que, p.texto.as_str())
 }
@@ -811,7 +811,7 @@ fn que_queda(s: &Situacion, marcha: Marcha, ahora: NaiveDateTime) -> String {
     );
     if n == 0 {
         return match otros {
-            0 => "No hay archivos para guardar.".into(),
+            0 => "No hay archivos para ordenar.".into(),
             _ => format!("{} que {porque}", hay(otros)),
         };
     }
@@ -826,10 +826,10 @@ fn que_queda(s: &Situacion, marcha: Marcha, ahora: NaiveDateTime) -> String {
         }
         (Marcha::Andando, Some(t)) => {
             let quienes = match t.cuantos {
-                _ if n == 1 => "Se guarda".to_string(),
-                c if c >= n => "Se guardan".into(),
-                0 | 1 => "El primero se guarda".into(),
-                c => format!("Los primeros {} se guardan", miles(c)),
+                _ if n == 1 => "Se ordena".to_string(),
+                c if c >= n => "Se ordenan".into(),
+                0 | 1 => "El primero se ordena".into(),
+                c => format!("Los primeros {} se ordenan", miles(c)),
             };
             texto += &format!(" {quienes} {}.", cuando(t, ahora));
         }
@@ -877,7 +877,7 @@ pub fn situacion(
     let mut frases = Vec::new();
     if s.guardados_en_la_semana > 0 {
         frases.push(format!(
-            "Guardó {} esta semana.",
+            "Ordenó {} esta semana.",
             archivos(s.guardados_en_la_semana)
         ));
     }
@@ -885,7 +885,7 @@ pub fn situacion(
         frases.push(format!("La última vez, {}.", momento(u, ahora)));
     }
     if frases.is_empty() {
-        frases.push("Todavía no guardó nada.".into());
+        frases.push("Todavía no ordenó nada.".into());
     }
     let mut texto = frases.join(" ");
     // Si hay que decidir algo o no se puede, lo que falta va en un aviso.
@@ -1737,31 +1737,31 @@ mod tests {
         let t = |v: &Vigilada, s: &Situacion| con(v, s, Marcha::Andando);
         assert_eq!(
             t(&v, &s),
-            "Todavía no guardó nada.\nNo hay archivos para guardar."
+            "Todavía no ordenó nada.\nNo hay archivos para ordenar."
         );
         s.sueltos = 12;
         s.turno = turno("2026-12-26T20:43:10", 12, false);
         assert_eq!(
             t(&v, &s),
-            "Todavía no guardó nada.\nHay 12 archivos sueltos. Se guardan mañana a las 20:44."
+            "Todavía no ordenó nada.\nHay 12 archivos sueltos. Se ordenan mañana a las 20:44."
         );
         let segundo = |s: &Situacion| t(&v, s).lines().nth(1).unwrap_or_default().to_string();
         s.turno = turno("2026-12-28T20:44:00", 1, false);
         assert_eq!(
             segundo(&s),
-            "Hay 12 archivos sueltos. El primero se guarda el lunes a las 20:44."
+            "Hay 12 archivos sueltos. El primero se ordena el lunes a las 20:44."
         );
         s.turno = turno("2027-01-01T01:30:00", 5, false);
         assert_eq!(
             segundo(&s),
-            "Hay 12 archivos sueltos. Los primeros 5 se guardan el 1 de enero a la 1:30."
+            "Hay 12 archivos sueltos. Los primeros 5 se ordenan el 1 de enero a la 1:30."
         );
         // Lo que ya se tendría que haber guardado, o falta muy poco.
         for cuando in ["2026-12-20T08:00:00", "2026-12-25T12:04:00"] {
             s.turno = turno(cuando, 12, false);
             assert_eq!(
                 segundo(&s),
-                "Hay 12 archivos sueltos. Se guardan en unos minutos."
+                "Hay 12 archivos sueltos. Se ordenan en unos minutos."
             );
         }
         // Si nadie las está cuidando, no se promete nada.
@@ -1774,7 +1774,7 @@ mod tests {
         s.devueltos = 3;
         assert_eq!(
             segundo(&s),
-            "Hay 12 archivos sueltos. Se guardan en unos minutos. Otros 3 no se van a mover, \
+            "Hay 12 archivos sueltos. Se ordenan en unos minutos. Otros 3 no se van a mover, \
              porque los devolviste vos."
         );
         (s.sueltos, s.turno) = (0, None);
@@ -1788,8 +1788,8 @@ mod tests {
         s.turno = turno("2026-12-25T21:00:00", 1, false);
         assert_eq!(
             t(&v, &s),
-            "Guardó 14 archivos esta semana. La última vez, hoy a las 9:20.\n\
-             Hay 1 archivo suelto. Se guarda hoy a las 21:00. Otro no se va a mover, porque lo \
+            "Ordenó 14 archivos esta semana. La última vez, hoy a las 9:20.\n\
+             Hay 1 archivo suelto. Se ordena hoy a las 21:00. Otro no se va a mover, porque lo \
              devolviste vos."
         );
         v.cuidado = Cuidado::Avisar;
@@ -1826,7 +1826,7 @@ mod tests {
         let texto = |s: &Situacion, m| situacion(&v, Some(s), m, ahora);
         assert_eq!(
             texto(&s, Marcha::Andando),
-            "Todavía no guardó nada.\nHay 1.434 archivos sueltos. Son muchos: mañana a las 20:44 \
+            "Todavía no ordenó nada.\nHay 1.434 archivos sueltos. Son muchos: mañana a las 20:44 \
              te voy a preguntar antes de moverlos. Si no querés esperar, ordenalos ahora."
         );
         // Sin nadie que las cuide, nadie va a preguntar.
@@ -1834,17 +1834,17 @@ mod tests {
         assert!(texto(&s, Marcha::EnPausa).ends_with("Mientras esté en pausa se quedan ahí."));
 
         (s.turno, s.en_espera) = (None, Some(1434));
-        assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
+        assert_eq!(texto(&s, Marcha::Andando), "Todavía no ordenó nada.");
         let t = en_espera(1434, "Descargas");
         revisar(&t.bajada);
-        assert_eq!(t.titulo, "Hay 1.434 archivos para guardar en Descargas");
+        assert_eq!(t.titulo, "Hay 1.434 archivos para ordenar en Descargas");
 
         s.en_espera = None;
         s.problema = Some(Problema {
             texto: "Parece un programa.".into(),
             a_todos: true,
         });
-        assert_eq!(texto(&s, Marcha::Andando), "Todavía no guardó nada.");
+        assert_eq!(texto(&s, Marcha::Andando), "Todavía no ordenó nada.");
         let t = problema(s.problema.as_ref().unwrap(), "Descargas");
         assert_eq!(t.titulo, "Descargas no se está cuidando");
         // Si les pasa a algunos, los demás se siguen contando.

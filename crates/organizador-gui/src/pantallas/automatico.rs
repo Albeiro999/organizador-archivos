@@ -52,7 +52,7 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
             "Organizador las revisa aunque esta ventana esté cerrada.".into()
         } else {
             format!(
-                "Prendé la que quieras y voy guardando lo que esté suelto, aunque cierres esta \
+                "Prendé la que quieras y voy ordenando lo que esté suelto, aunque cierres esta \
                  ventana. {}",
                 textos::cuanto_espero(Espera::default())
             )
@@ -362,7 +362,7 @@ fn lo_que_hizo(ui: &mut Ui, m: &Modelo, v: &Pantallas, luego: &Luego) {
     let ultimas = m.historial().automaticas(v.ahora, 30);
     if ultimas.is_empty() {
         ui.add_space(8.0);
-        let texto = "Acá vas a ver cada vez que guarde algo, por si querés deshacerlo.";
+        let texto = "Acá vas a ver cada vez que ordene algo, por si querés deshacerlo.";
         ui.add(Texto::parrafo(texto).suave());
         return;
     }

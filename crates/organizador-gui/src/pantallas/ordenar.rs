@@ -637,6 +637,10 @@ fn archivos(
                 String::new(),
             ),
         },
+        // Los que se quedan no están en la lista.
+        _ if todos && !x.quietos.is_empty() => {
+            ("Lo que se va a ordenar".to_string(), tamano(x.tamano))
+        }
         _ if todos => ("Todo lo que está suelto".to_string(), tamano(x.tamano)),
         Some(g) => (g.nombre.clone(), tamano(g.tamano)),
         None => Default::default(),
@@ -661,7 +665,11 @@ fn archivos(
                     )
                 };
                 let marca = Marca::de(van, de);
-                let que = format!("Ordenar todo lo de {titulo}");
+                let que = if todos {
+                    "Ordenar todos".to_string()
+                } else {
+                    format!("Ordenar todo lo de {titulo}")
+                };
                 if ui.add(Casilla::nueva(marca, que)).clicked() {
                     let incluir = marca != Marca::Si;
                     luego.hacer(move |m| {
