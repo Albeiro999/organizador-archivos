@@ -705,12 +705,14 @@ pub fn fila(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Fila {
     };
     let nota = match r.estado {
         EstadoDeOperacion::Deshecha => "Deshecho".to_string(),
+        // Puede ser uno que la persona devolvió buscándolo: no es que falte nada.
         EstadoDeOperacion::DeshechaEnParte => {
-            format!(
-                "Deshecho en parte: {} {}",
-                segun(r.quedan, "falta", "faltan"),
-                miles(r.quedan)
-            )
+            let volvieron = r.total - (r.quedan + r.no_encontrados).min(r.total);
+            let quedan = format!("{} {}", segun(r.quedan, "queda", "quedan"), miles(r.quedan));
+            match volvieron {
+                0 => format!("Deshecho en parte: {quedan}"),
+                n => format!("{} {}, {quedan}", segun(n, "Volvió", "Volvieron"), miles(n)),
+            }
         }
         _ => match (r.corte, r.fallos, r.tipo) {
             (Some(Corte::Detenida), ..) => "Detenido antes de terminar".into(),
@@ -1730,7 +1732,11 @@ mod tests {
         assert_eq!(fila(&r, "x", ahora).nota, "Detenido antes de terminar");
         r.estado = EstadoDeOperacion::DeshechaEnParte;
         r.quedan = 1;
-        assert_eq!(fila(&r, "x", ahora).nota, "Deshecho en parte: falta 1");
+        assert_eq!(fila(&r, "x", ahora).nota, "Volvieron 1.211, queda 1");
+        r.quedan = 1_211;
+        assert_eq!(fila(&r, "x", ahora).nota, "Volvió 1, quedan 1.211");
+        r.no_encontrados = 1;
+        assert_eq!(fila(&r, "x", ahora).nota, "Deshecho en parte: quedan 1.211");
         (r.estado, r.quedan) = (EstadoDeOperacion::Deshecha, 0);
         let f = fila(&r, "x", ahora);
         assert!(f.nota == "Deshecho" && !f.se_puede_deshacer);

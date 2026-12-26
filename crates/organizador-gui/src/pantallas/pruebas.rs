@@ -1010,6 +1010,28 @@ fn una_regla_se_hace_y_se_cambia() {
     assert_eq!(al_lado(&x, "Usar una de las de siempre"), antes);
 }
 
+/// Escape borra lo que se buscaba y deja seguir escribiendo; otra vez, sale del buscador.
+#[test]
+fn escape_borra_lo_que_se_buscaba() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("d", &["Contrato.pdf", "a.jpg"]);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.quieta();
+    x.tecla(Modifiers::COMMAND, Key::F);
+    x.boton("Buscar un archivo").type_text("contrato");
+    x.esperar("1 archivo encontrado");
+    x.tecla(Modifiers::NONE, Key::Escape);
+    assert!(!x.dice("encontrado"));
+    x.boton("Buscar un archivo").type_text("jpg");
+    x.esperar("1 archivo encontrado");
+    for se_escribe in [true, false] {
+        x.tecla(Modifiers::NONE, Key::Escape);
+        let buscador = x.foco().is_some_and(|f| f.contains("Buscar un archivo"));
+        assert_eq!((x.dice("encontrado"), buscador), (false, se_escribe));
+    }
+}
+
 /// Lo que se ordenó junto se puede deshacer junto aunque ya no esté la pantalla del resultado.
 #[test]
 fn desde_el_historial_se_deshacen_juntas() {

@@ -510,7 +510,8 @@ fn carpetas(
                         zonas[i] = r.zona;
                         filas.push(r.fila.id);
                         if ordenada && ui.rect_contains_pointer(r.zona) {
-                            r.fila.on_hover_text(mosaico.leyenda());
+                            // Al lado del puntero: debajo de la fila taparía el nombre de la que sigue.
+                            r.fila.on_hover_text_at_pointer(mosaico.leyenda());
                         }
                     }
                     if !x.quietos.is_empty() {

@@ -189,12 +189,17 @@ impl Caja<'_> {
         let (rect, fondo) = ui.allocate_exact_size(vec2(ancho, self.alto), Sense::CLICK);
         let id: Id = fondo.id.with("texto");
 
-        // Escape borra lo escrito antes de que egui saque el foco.
-        let con_foco = ui.memory(|m| m.has_focus(id));
+        // Escape borra lo escrito y se puede seguir escribiendo. Para cuando esto se dibuja, egui
+        // ya sacó el foco.
         let mut borrado = false;
-        if con_foco && self.borrable && !texto.is_empty() {
+        let escribiendo = ui.memory(|m| m.had_focus_last_frame(id));
+        if escribiendo && self.borrable && !texto.is_empty() {
             borrado = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+            if borrado {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
         }
+        let con_foco = ui.memory(|m| m.has_focus(id));
 
         let radio = CornerRadius::same(11);
         let marcado = transicion(ui, id.with("foco"), con_foco, RAPIDO);

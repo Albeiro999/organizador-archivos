@@ -150,7 +150,8 @@ fn carpetas(
                             let ruta = p.ruta.join(&d.nombre);
                             luego.hacer(move |m| m.abrir_afuera(&ruta));
                         }
-                        r.fila.on_hover_text(format!("Abrir {}", d.nombre));
+                        r.fila
+                            .on_hover_text_at_pointer(format!("Abrir {}", d.nombre));
                     }
                     ui.add_space(12.0);
                 });

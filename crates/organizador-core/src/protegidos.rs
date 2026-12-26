@@ -107,7 +107,9 @@ impl Motivo {
     pub fn explicacion(self) -> &'static str {
         match self {
             Motivo::AccesoDirecto => "Son los íconos que abren tus programas y páginas.",
-            Motivo::DescargaSinTerminar => "Si se mueven, la descarga puede fallar.",
+            Motivo::DescargaSinTerminar => {
+                "Si se mueve algo a medio bajar, la descarga puede fallar."
+            }
             Motivo::Temporal => "Los usa un programa mientras está abierto.",
             Motivo::InternoDePrograma => "Un programa los necesita al lado para funcionar.",
             Motivo::Programa => "Si se separan sus archivos, el programa deja de abrir.",
