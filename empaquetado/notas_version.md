@@ -1,5 +1,5 @@
-La primera versión oficial: instalador, ventana nueva, modo automático, copias repetidas y
-un motor que no pierde nada aunque se corte la luz.
+La primera versión oficial, con instalador, ventana nueva, modo automático y buscador de
+copias repetidas. Si se corta la luz a la mitad, lo que alcanzó a mover se puede deshacer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Albeiro999/organizador-archivos/v2.0.0/docs/demo-oscuro.gif">
