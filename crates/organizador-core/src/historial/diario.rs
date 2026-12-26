@@ -18,10 +18,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use chrono::{Local, NaiveDateTime, TimeDelta};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    directorio_base, directorio_historial, escribir, leer, nuevo_id, ruta_de, Corte, Registro,
+    a_fecha, a_id, directorio_base, directorio_historial, escribir, leer, ruta_de, Corte, Registro,
+    FORMATO_ID,
 };
 use crate::disco::{con_paciencia, sincronizar_carpeta, Bloqueo};
 use crate::error::{Error, Resultado};
@@ -29,6 +31,9 @@ use crate::nucleo::{quitar_provisorios, quitar_vacias, raiz_disponible, Huella, 
 use crate::textos::strerror;
 
 const EXTENSION: &str = "encurso";
+
+/// Lo que ocupa un ID, sin el número que se le agrega si está repetido.
+const LARGO_ID: usize = "20240131-235959-123".len();
 
 #[derive(Serialize)]
 struct CabeceraRef<'a> {
@@ -68,7 +73,7 @@ pub(crate) struct Diario {
 }
 
 impl Diario {
-    /// Escribe el diario y le asigna un ID a `registro`. `registro.movimientos` tiene que
+    /// Escribe el diario y le asigna un ID y la fecha a `registro`. `registro.movimientos` tiene que
     /// traer todo lo planificado; `carpetas`, las de destino que todavía no existen.
     pub fn abrir(registro: &mut Registro, carpetas: &[String]) -> Resultado<Diario> {
         Self::abrir_en(&directorio_historial()?, registro, carpetas)
@@ -77,7 +82,9 @@ impl Diario {
 
     fn abrir_en(dir: &Path, registro: &mut Registro, carpetas: &[String]) -> io::Result<Diario> {
         fs::create_dir_all(dir)?;
-        let base = nuevo_id();
+        let ahora = momento(dir, Local::now().naive_local());
+        registro.fecha = a_fecha(ahora);
+        let base = a_id(ahora);
         let mut n = 1;
         let (mut archivo, ruta) = loop {
             let id = if n == 1 {
@@ -171,6 +178,27 @@ impl Diario {
         let Diario { archivo, ruta, .. } = self;
         drop(archivo);
         let _ = con_paciencia(|| fs::remove_file(&ruta));
+    }
+}
+
+/// La hora de una operación nueva: la del reloj, pero nunca antes que la última. Si el reloj se
+/// atrasó (el cambio de hora, un viaje), figuraría como anterior, y al deshacer no se sabría cuál
+/// va primero. Más de un día es que antes estaba mal: ahí vale el reloj.
+fn momento(dir: &Path, reloj: NaiveDateTime) -> NaiveDateTime {
+    let ultima = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let nombre = e.file_name();
+            let id = nombre.to_str()?.get(..LARGO_ID)?;
+            NaiveDateTime::parse_from_str(id, FORMATO_ID).ok()
+        })
+        .filter(|t| *t - reloj < TimeDelta::days(1))
+        .max();
+    match ultima {
+        Some(u) if u >= reloj => u + TimeDelta::milliseconds(1),
+        _ => reloj,
     }
 }
 
@@ -346,6 +374,26 @@ fn reconstruir(cabecera: Cabecera, lineas: &[Linea]) -> Registro {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_hora_no_va_para_atras() {
+        let t = tempfile::tempdir().unwrap();
+        let hora = |s: &str| NaiveDateTime::parse_from_str(s, FORMATO_ID).unwrap();
+        let da = |reloj: &str| a_id(momento(t.path(), hora(reloj)));
+        assert_eq!(da("20240131-101500-007"), "20240131-101500-007");
+        for n in [
+            "20240131-151500-999.json",
+            "20350101-000000-000.json",
+            "ñ.json",
+        ] {
+            fs::write(t.path().join(n), "").unwrap();
+        }
+        assert_eq!(da("20240131-151501-000"), "20240131-151501-000");
+        assert_eq!(da("20240131-151500-999"), "20240131-151501-000");
+        assert_eq!(da("20240131-121500-000"), "20240131-151501-000");
+        // El que estaba mal era el de antes.
+        assert_eq!(da("20240130-101500-000"), "20240130-101500-000");
+    }
 
     #[test]
     fn una_anotacion_a_medias_no_arruina_la_que_sigue() {
