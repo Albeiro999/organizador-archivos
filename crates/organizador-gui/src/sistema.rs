@@ -264,7 +264,8 @@ pub mod prueba {
         pub fn tomar_uno(&self, que: &str) -> Option<String> {
             let mut p = self.pedidos.lock().ok()?;
             let i = p.iter().position(|p| p.starts_with(que))?;
-            p.drain(..=i).last()
+            let mut hasta_ese: Vec<String> = p.drain(..=i).collect();
+            hasta_ese.pop()
         }
 
         fn estado(&self) -> (bool, bool, bool) {

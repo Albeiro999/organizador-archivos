@@ -1021,12 +1021,12 @@ fn agregar_una_carpeta_siempre_se_ve() {
         x.m().abrir_varias(d.to_vec());
         x.hasta("abrir las cuatro", |x| x.m().pestanas().len() == 4);
         x.quieta();
-        for i in 0..4 {
+        for (i, n) in nombres.iter().enumerate() {
             x.m().mostrar(Some(i));
             x.quieta();
             let r = x.boton("Agregar carpeta").rect();
             assert!(r.right() <= ancho && r.left() >= 0.0, "{ancho}: {r:?}");
-            let suya = format!("{}, 1", nombres[i]);
+            let suya = format!("{n}, 1");
             let suya = x.boton(&suya).rect();
             assert!(suya.right() <= r.left(), "{ancho}: {suya:?} {r:?}");
         }
