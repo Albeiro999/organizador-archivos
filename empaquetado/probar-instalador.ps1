@@ -132,6 +132,19 @@ function Capturar([string]$Archivo, [IntPtr]$Ventana = [IntPtr]::Zero) {
 
 function Procesos { @(Get-Process organizador -ErrorAction SilentlyContinue) }
 
+# Un programa que recién terminó puede figurar un instante más.
+function Quedan([int]$Cuantos) {
+  foreach ($i in 1..50) {
+    if ((Procesos).Count -eq $Cuantos) { return $true }
+    Start-Sleep -Milliseconds 100
+  }
+  $false
+}
+
+function GuardarErrores {
+  if (Test-Path "$Datos\errores.log") { Copy-Item "$Datos\errores.log" $Capturas; Get-Content "$Datos\errores.log" }
+}
+
 function Cuidando {
   $m = $null
   $hay = [Threading.Mutex]::TryOpenExisting("$Id.SegundoPlano", [ref]$m)
@@ -273,7 +286,7 @@ function ComprobarQuitado {
   Comprobar 'no queda el permiso para mostrar avisos' (-not (Test-Path $Avisos))
   Comprobar 'Windows no se acuerda del ícono del reloj' (-not (Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
     Where-Object { $_.GetValue('ExecutablePath') -eq $Exe }))
-  Comprobar 'no queda abierto' (-not (Procesos))
+  Comprobar 'no queda abierto' (Quedan 0)
 }
 
 function Oscuro([bool]$Si) {
@@ -308,7 +321,9 @@ try {
   $orden = (Get-Item "$($Menus[0])\command").GetValue('').Replace('%V', $Descargas)
   $null = $orden -match '^"(.+?)" (.+)$'
   $r = Start-Process $Matches[1] $Matches[2] -PassThru
-  Comprobar 'le pasa la carpeta a la ventana que ya estaba' ($r.WaitForExit(10000) -and $r.ExitCode -eq 0 -and (Procesos).Count -eq 1)
+  $null = $r.Handle
+  Comprobar 'le pasa la carpeta a la ventana que ya estaba' ($r.WaitForExit(10000) -and $r.ExitCode -eq 0)
+  Comprobar 'no abre otra ventana' (Quedan 1)
   Start-Sleep 3
   Capturar 'programa-clic-derecho'
 
@@ -349,7 +364,7 @@ try {
     (Test-Path $Escritorio) -and -not (Test-Path $Menus[0]) -and -not (Test-Path $Menus[1]))
 
   "`n== No pisar ni quitar un programa que no se cierra"
-  Comprobar 'se cierra cuando se le pide' ((Correr $Exe '--cerrar') -eq 0 -and -not (Procesos))
+  Comprobar 'se cierra cuando se le pide' ((Correr $Exe '--cerrar') -eq 0 -and (Quedan 0))
   $ocupado = [Threading.Mutex]::new($false, "$Id.Ventana")
   $antes = (Get-Item $Exe).CreationTimeUtc, (Get-Item $Exe).LastWriteTimeUtc
   Comprobar 'no instala encima' ((EnSilencio $Instalador) -ne 0)
@@ -395,17 +410,18 @@ try {
   Start-Sleep 2
   Comprobar 'instala' ((EnSilencio $Instalador) -eq 0)
   Esperar 'que siga cuidando las carpetas' { Cuidando } | Out-Null
-  Comprobar 'lo que queda andando es lo instalado' (@(Procesos).Count -eq 1 -and (Procesos).Path -eq $Exe)
+  Comprobar 'lo que queda andando es lo instalado' ((Quedan 1) -and (Procesos).Path -eq $Exe)
   Comprobar 'con Windows arranca lo instalado' ((Get-Item $Run).GetValue($Id) -eq "`"$Exe`" --segundo-plano")
   ComprobarMenu
   Remove-Item -Recurse -LiteralPath $Portable
+  GuardarErrores
   Quitar 'claro-quitar' -BorrarHistorial
   ComprobarQuitado
   Comprobar 'el historial se borra si se pide' (-not (Test-Path $Datos))
   Comprobar 'los archivos de la persona siguen en su lugar' ((Get-ChildItem $Descargas -File).Count -eq 6)
 } finally {
   Capturar 'al-terminar'
-  if (Test-Path "$Datos\errores.log") { Copy-Item "$Datos\errores.log" $Capturas }
+  GuardarErrores
   Set-ItemProperty $Tema AppsUseLightTheme $temaDeAntes.AppsUseLightTheme
   Set-ItemProperty $Tema SystemUsesLightTheme $temaDeAntes.SystemUsesLightTheme
 }
