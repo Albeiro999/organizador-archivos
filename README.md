@@ -202,8 +202,9 @@ Queda en tu computadora y lo podés vaciar desde la ventana.
 <summary><b>¿Anda en Mac o en Linux?</b></summary>
 <br>
 
-La ventana y el comando compilan y pasan las mismas pruebas en los tres sistemas, pero
-solo hay instalador para Windows. En los otros hay que compilarlo (más abajo).
+La ventana y el comando se prueban en los tres sistemas, pero solo hay instalador para
+Windows. En los otros hay que compilarlo (más abajo) y falta lo que es propio de Windows:
+el modo automático, el clic derecho y mandar las copias a la Papelera.
 
 </details>
 
