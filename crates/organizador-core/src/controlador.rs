@@ -207,6 +207,8 @@ pub struct Devolucion {
     pub restaurados: usize,
     /// Los que ya habían vuelto antes.
     pub ya_estaban: usize,
+    /// De todos esos, cuántas son carpetas enteras.
+    pub carpetas: usize,
     /// Los que volvieron con otro nombre porque su lugar estaba ocupado.
     pub renombrados: Vec<Movido>,
     /// Los que ya no estaban en la carpeta donde se habían guardado.
@@ -239,8 +241,9 @@ impl Devolucion {
         self.pendientes == 0 && self.errores.is_empty() && !self.incompleta
     }
 
-    fn sumar(&mut self, id: String, r: Reversion) {
+    fn sumar(&mut self, id: String, carpetas: usize, r: Reversion) {
         self.ids.push(id);
+        self.carpetas += carpetas;
         self.restaurados += r.restaurados.len();
         self.ya_estaban += r.ya_estaban;
         self.cambiados += r.cambiados;
@@ -325,13 +328,14 @@ pub fn deshacer_ids(
             }
         };
         de_vuelta.extend(los_que_volvieron(&registro, &r));
+        let carpetas = carpetas_que_volvieron(&registro, &r);
         if let Err(e) = historial::marcar_deshecho(&mut registro, &r) {
             res.error_historial = Some(e.to_string());
         }
         if let Some(t) = todas.iter_mut().find(|t| t.id == registro.id) {
             *t = registro;
         }
-        res.sumar(id, r);
+        res.sumar(id, carpetas, r);
     }
     res.carpetas_borradas.extend(quitar_restos(&raices));
     automatico::respetar(&de_vuelta, &bloqueo);
@@ -371,6 +375,7 @@ pub fn devolver_uno(id: &str, destino: &Path, opciones: OpcionesDeshacer) -> Res
         },
     )?;
     let de_vuelta = los_que_volvieron(&registro, &r);
+    let carpetas = carpetas_que_volvieron(&registro, &r);
     let este = mem::take(&mut r.pendientes);
     resto.splice(i..i, este.iter().cloned());
     r.pendientes = resto;
@@ -380,7 +385,7 @@ pub fn devolver_uno(id: &str, destino: &Path, opciones: OpcionesDeshacer) -> Res
         res.error_historial = Some(e.to_string());
     }
     r.pendientes = este;
-    res.sumar(id.to_string(), r);
+    res.sumar(id.to_string(), carpetas, r);
     res.carpetas_borradas
         .extend(quitar_restos(&HashSet::from([registro.raiz])));
     automatico::respetar(&de_vuelta, &bloqueo);
@@ -403,6 +408,13 @@ fn los_que_volvieron(registro: &Registro, r: &Reversion) -> Vec<PathBuf> {
         .chain(&r.renombrados)
         .map(|m| PathBuf::from(&m.origen))
         .collect()
+}
+
+/// De lo que volvió, cuántas son carpetas enteras.
+fn carpetas_que_volvieron(registro: &Registro, r: &Reversion) -> usize {
+    let cuantas = |v: &[Movido]| v.iter().filter(|m| m.carpeta).count();
+    let siguen = cuantas(&r.pendientes) + cuantas(&r.no_encontrados);
+    cuantas(&registro.movimientos).saturating_sub(siguen)
 }
 
 /// Si se deshace primero la operación que creó una carpeta y después otra que también la

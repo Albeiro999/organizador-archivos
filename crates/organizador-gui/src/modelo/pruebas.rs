@@ -378,18 +378,23 @@ fn cada_carpeta_sabe_lo_que_paso_con_las_que_se_ordenaron_con_ella() {
     b.quieto();
     let ids: Vec<u64> = b.m().pestanas().iter().map(|p| p.id).collect();
     let primera = hecho(b.m(), 0);
+    // En la que tocaba cuando se detuvo no se llegó a mover nada.
+    let detenida = Hecho {
+        corte: Some((Corte::Detenida, 3)),
+        ..Hecho::default()
+    };
     for p in &mut b.m().pestanas {
         p.hecho = None;
     }
     b.m().mostrar(Some(2));
     b.m().termino_de_ordenar(Some(vec![
         (ids[0], primera),
-        (ids[1], None),
+        (ids[1], Some(detenida)),
         (ids[2], None),
     ]));
     let c = b.m().carteles().last().unwrap().clone();
     assert_eq!(c.texto, "Se ordenó Uno: 3 archivos en total.");
-    assert_eq!(c.detalles, ["Se detuvo antes de llegar a Dos y Tres."]);
+    assert_eq!(c.detalles, ["Se detuvo antes de llegar a Tres."]);
     assert!(matches!(&c.botones[0].1, Accion::Deshacer(v) if v.len() == 1));
     b.quieto();
 }
@@ -1451,4 +1456,89 @@ fn abrir_lugares_raros() {
         assert!(matches!(e, Estado::Rechazada(_)), "{r}: {e:?}");
         assert!(!b.m().pestana().unwrap().se_puede_ordenar());
     }
+}
+
+/// Si la de afuera se llevó todo lo que había en la de adentro, nadie detuvo nada.
+#[test]
+fn a_la_de_adentro_no_le_quedo_nada() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "sub/b.jpg", "sub/c.pdf"]);
+    b.arrancar();
+    b.abrir(&d);
+    b.m().cambiar_preferencias(|p| p.recursivo = true);
+    b.quieto();
+    b.abrir(&d.join("sub"));
+    b.m().ordenar(true);
+    b.quieto();
+    assert!(hay(&d, "Imágenes/b.jpg") && hay(&d, "PDF/c.pdf"));
+    let h = b.m().pestanas()[0].hecho.clone().unwrap();
+    assert_eq!((h.archivos, h.otras.len()), (3, 1));
+    assert_eq!(crate::textos::sin_llegar(&h.otras), None);
+    assert_eq!(crate::textos::otras_ordenadas(Some(&h), &h.otras), None);
+    // Desde la de adentro se cuenta en un aviso.
+    let c = b.m().carteles().last().unwrap();
+    assert_eq!(c.texto, "Se ordenó d: 3 archivos en total.");
+    assert!(c.detalles.is_empty(), "{c:?}");
+}
+
+/// Lo que se sacó de la lista y lo que se dejó a propósito también se quedó.
+#[test]
+fn las_cuentas_cierran_con_algunos_afuera() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta(
+        "d",
+        &["a.jpg", "b.jpg", "c.pdf", "juego.lnk", "Mapa/.git/HEAD"],
+    );
+    b.arrancar();
+    b.abrir(&d);
+    b.m().cambiar_preferencias(|p| p.juntar_carpetas = true);
+    b.quieto();
+    let a = indice(b.m(), "a.jpg");
+    b.m().pestana_mut().unwrap().alternar(a);
+    b.m().ordenar(false);
+    b.quieto();
+    let h = b.m().pestana().unwrap().hecho.clone().unwrap();
+    let t = crate::textos::hecho(&h, "d");
+    assert_eq!(t.titulo, "Listo, 2 archivos ordenados");
+    assert_eq!(
+        t.bajada,
+        "Quedaron en 2 carpetas dentro de d. 1 que sacaste de la lista sigue donde estaba."
+    );
+    assert_eq!(
+        crate::textos::se_quedaron(&h.quietos, h.sacados),
+        "1 archivo y 1 carpeta también se quedaron donde estaban"
+    );
+    assert_eq!(
+        crate::textos::se_quedaron(&h.quietos[..1], 0),
+        "1 carpeta se quedó donde estaba"
+    );
+}
+
+/// Las carpetas que se movieron enteras vuelven como carpetas, no como archivos.
+#[test]
+fn deshacer_cuenta_las_carpetas_enteras() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["Viaje/b.jpg", "Tesis/c.pdf", "a.jpg"]);
+    b.arrancar();
+    b.abrir(&d);
+    b.m().cambiar_preferencias(|p| p.juntar_carpetas = true);
+    b.quieto();
+    b.m().ordenar(false);
+    b.quieto();
+    let ids = b.m().pestana().unwrap().hecho.clone().unwrap().ids;
+    fs::write(d.join("a.jpg"), "otro").unwrap();
+    b.m().pedir_deshacer(ids.clone());
+    b.hasta("preguntar", |m| m.dialogo().is_some());
+    let t = crate::textos::dialogo(b.m().dialogo().unwrap(), None);
+    assert_eq!(t.parrafos[0], "Vuelven 2 carpetas a donde estaban.");
+    b.m().confirmar_deshacer(false);
+    b.quieto();
+    let c = b.m().carteles().last().unwrap().clone();
+    assert_eq!(c.texto, "2 carpetas volvieron a donde estaban");
+    // Lo que faltaba, que es un archivo.
+    b.m().hacer(c.botones[0].1.clone());
+    b.quieto();
+    let c = b.m().carteles().last().unwrap();
+    assert_eq!(c.texto, "1 archivo volvió a donde estaba");
+    assert!(hay(&d, "Viaje/b.jpg") && hay(&d, "a (1).jpg") && !hay(&d, "Carpetas"));
 }

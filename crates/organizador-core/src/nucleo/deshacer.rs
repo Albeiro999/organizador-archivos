@@ -228,6 +228,8 @@ pub struct Ensayo {
     pub disponible: bool,
     /// Los que vuelven a su lugar.
     pub vuelven: usize,
+    /// De esos, cuántas son carpetas enteras.
+    pub carpetas: usize,
     /// Los que ya están de vuelta.
     pub ya_estaban: usize,
     /// Los que ya no están donde se guardaron.
@@ -256,6 +258,7 @@ pub fn ensayar_deshacer(registro: &Registro) -> Ensayo {
                     e.ocupados += 1;
                 } else {
                     e.vuelven += 1;
+                    e.carpetas += usize::from(m.carpeta);
                     e.cambiados += usize::from(m.huella().is_some_and(|x| !x.coincide(&h)));
                 }
             }
