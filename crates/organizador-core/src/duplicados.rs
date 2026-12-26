@@ -132,9 +132,9 @@ pub struct Criterio {
 impl Criterio {
     /// El de siempre: Descargas y el Escritorio son de paso.
     pub fn nuevo() -> Criterio {
-        let conocidas = lugares::como_sea_que_se_llegue().into_iter();
         Criterio {
-            de_paso: conocidas
+            de_paso: lugares::conocidos()
+                .into_iter()
                 .filter(|l| matches!(l.nombre, "Descargas" | "Escritorio"))
                 .map(|l| l.ruta)
                 .collect(),
@@ -164,15 +164,15 @@ pub fn buscar_con(
     avance: &mut dyn FnMut(Avance),
     detener: &dyn Fn() -> bool,
 ) -> Resultado<Hallazgos> {
-    let clave = |r: &Path| PathBuf::from(norm(r));
+    // Lo que se encuentra tiene la ruta de verdad, y a estas se pudo llegar por un enlace.
+    let clave = |r: &Path| PathBuf::from(norm(&resolver(r)));
     let mut b = Busqueda {
         de_paso: criterio.de_paso.iter().map(|r| clave(r)).collect(),
-        // Lo que se encuentra tiene la ruta de verdad, y a la carpeta se pudo llegar por un enlace.
         no_mover: criterio
             .no_mover
             .iter()
             .filter(|(_, p)| !p.is_empty())
-            .map(|(r, p)| (clave(&resolver(r)), p.as_slice()))
+            .map(|(r, p)| (clave(r), p.as_slice()))
             .collect(),
         reglas: &criterio.reglas,
         avisar: avance,
