@@ -144,7 +144,13 @@ pub(super) fn un_archivo(
                 ui.add(Nombre::nuevo(&a.nombre).letra(Letra::Fuerte));
                 let carpeta = m.ruta_legible(a.ruta.parent().unwrap_or(&a.ruta));
                 let donde = textos::donde_quedo(x, &carpeta, ahora);
-                ui.add(chica(donde).una_linea());
+                // Buscándolo, dónde está es la respuesta: se lee entera aunque ocupe más renglones.
+                let donde = chica(donde);
+                ui.add(if ahora.is_some() {
+                    donde
+                } else {
+                    donde.una_linea()
+                });
             });
         },
         |ui| {
