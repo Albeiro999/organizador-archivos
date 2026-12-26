@@ -11,7 +11,7 @@ antes de mover nada, y siempre lo podés deshacer.
 
 Para Windows 10 y 11 de 64 bits. Gratis, sin cuenta y sin publicidad.
 
-[![Pruebas](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
+[![Pruebas](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg?branch=main&event=push)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
 [![Última versión](https://img.shields.io/github/v/release/Albeiro999/organizador-archivos?label=versi%C3%B3n&color=ffc531)](https://github.com/Albeiro999/organizador-archivos/releases/latest)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5c6b80)](LICENSE)
 

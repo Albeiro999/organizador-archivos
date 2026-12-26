@@ -1,15 +1,18 @@
 name: Pruebas
 
+# Siempre en Linux y Windows. En macOS, en las propuestas de cambio y cuando se pide a mano: no se
+# publica para ahí, y cuando GitHub no tiene una Mac libre da todo por fallado.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
     inputs:
-      sin_mac:
-        description: No probar en macOS.
+      con_mac:
+        description: Probar también en macOS
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -31,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sistema: ${{ fromJSON(inputs.sin_mac && '["Linux","Windows"]' || '["Linux","Windows","macOS"]') }}
+        sistema: ${{ fromJSON((inputs.con_mac || github.event_name == 'pull_request') && '["Linux","Windows","macOS"]' || '["Linux","Windows"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

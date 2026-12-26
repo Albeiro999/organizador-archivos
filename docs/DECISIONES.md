@@ -85,7 +85,7 @@ Consequences: Si algún día hay firma, solo cambia `empaquetado/`.
 Status: accepted (2026-12-25)
 Context: Publicar a mano permite subir algo sin probar.
 Decision: Cuando llega a `main` una versión que no está publicada, GitHub corre las pruebas en Linux y Windows, arma el instalador, lo prueba en un Windows limpio (instala, ordena, deshace, actualiza y desinstala) y recién entonces publica.
-Consequences: Por ese camino no se publica nada que no haya pasado las pruebas en Linux y Windows, y la del instalador. En macOS se prueba aparte, porque para ahí no se publica.
+Consequences: Por ese camino no se publica nada que no haya pasado las pruebas en Linux y Windows, y la del instalador. En macOS se prueba en las propuestas de cambio y a pedido, porque para ahí no se publica y GitHub no siempre tiene una Mac libre.
 
 ## ADR-015: Una carpeta que ya es de un tipo no se repite adentro
 Status: accepted (2026-12-26)
