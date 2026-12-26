@@ -118,8 +118,10 @@ struct Recolector<'a> {
 
 /// Si `patron`, uno de los de [`Opciones::excluir`], alcanza a un archivo con ese nombre.
 pub fn excluye(patron: &str, nombre: &str) -> bool {
-    // Primero tal cual: en `foto [1].jpg` los corchetes son parte del nombre.
-    casefold(patron) == casefold(nombre) || fnmatch(nombre, patron)
+    let (p, n) = (casefold(patron), casefold(nombre));
+    // Primero tal cual: en `foto [1].jpg` los corchetes son parte del nombre. Y en ningún
+    // sistema importan las mayúsculas: quien escribe `.iso` también habla de `DISCO.ISO`.
+    p == n || fnmatch(nombre, patron) || fnmatch(&n, &p)
 }
 
 impl Recolector<'_> {
