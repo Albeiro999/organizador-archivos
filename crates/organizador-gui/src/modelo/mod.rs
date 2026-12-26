@@ -1101,8 +1101,10 @@ impl Modelo {
         self.contar_otra_vez = self.contando;
         self.contar_conocidas();
         self.leer_historial();
-        if self.seccion == Seccion::Copias {
-            self.leer_apartadas();
+        match self.seccion {
+            Seccion::Copias => self.leer_apartadas(),
+            Seccion::Automatico => self.leer_automatico(),
+            _ => {}
         }
         if matches!(self.copias.etapa, Etapa::Lista(_) | Etapa::Buscando { .. }) {
             self.copias.vencida = true;

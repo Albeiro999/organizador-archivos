@@ -1283,6 +1283,33 @@ fn lo_que_hay_en_cada_carpeta_se_cuenta_solo() {
     );
 }
 
+/// En la pantalla del automático se puede deshacer: lo que se ve ahí cambia en el momento.
+#[test]
+fn al_deshacer_se_cuenta_de_nuevo_lo_que_hay() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.jpg", "b.jpg"]);
+    b.arrancar();
+    b.m().mantener_ordenada(&d);
+    b.abrir(&d);
+    b.m().ordenar(false);
+    b.quieto();
+    let ids = b.m().pestanas()[0].hecho.clone().unwrap().ids;
+    b.m().ir_a(Seccion::Automatico);
+    let cuantos = |m: &Modelo, devueltos| {
+        let s = m.automatico().situacion(&d);
+        s.is_some_and(|s| (s.sueltos, s.devueltos) == (0, devueltos))
+    };
+    // Lo de recién cambiado ya se volvió a mirar: la próxima falta.
+    b.hasta("contar", |m| {
+        let falta = m.revisar_automatico_a;
+        cuantos(m, 0) && falta.is_some_and(|t| t > Instant::now() + Duration::from_secs(10))
+    });
+    b.m().pedir_deshacer(ids);
+    let antes = Instant::now();
+    b.hasta("contar lo devuelto", |m| cuantos(m, 2));
+    assert!(antes.elapsed() < CONTAR_CADA / 2, "no espera a la próxima");
+}
+
 /// Un disco lleno no hace perder lo que se cambió: se intenta de nuevo al cerrar.
 #[test]
 fn guardar_los_ajustes_cuando_no_se_puede() {
