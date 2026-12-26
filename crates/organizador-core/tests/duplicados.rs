@@ -11,13 +11,14 @@ use common::*;
 use organizador_core::categorias::COPIAS;
 use organizador_core::controlador::{self as ctl, Aplicacion};
 use organizador_core::duplicados::{
-    buscar, buscar_con, planes, Avance, Copia, Hallazgos, Repetido, Ventaja,
+    buscar, buscar_con, planes, Avance, Copia, Criterio, Hallazgos, Repetido, Ventaja,
 };
 use organizador_core::historial::{self, TipoOperacion};
 use organizador_core::nucleo::{
     planificar, validar_carpeta, Modo, Opciones, OpcionesDeshacer, Plan, Seguimiento,
 };
 use organizador_core::protegidos::Motivo;
+use organizador_core::reglas::{Accion, Regla};
 use organizador_core::textos::ClaseFallo;
 use organizador_core::Error;
 
@@ -428,6 +429,65 @@ fn cual_conviene_conservar() {
     );
 }
 
+fn de_paso(carpeta: &Path) -> Criterio {
+    Criterio {
+        de_paso: vec![carpeta.to_path_buf()],
+        ..Criterio::default()
+    }
+}
+
+/// Lo que la persona pidió no mover nunca tampoco se aparta, esté donde esté y por más que haya
+/// otra copia mejor guardada.
+#[test]
+fn lo_que_no_se_mueve_nunca_no_se_aparta() {
+    let env = Entorno::nuevo();
+    let base = env.tmp.path();
+    for (n, contenido) in [
+        ("Descargas/Presupuesto.xlsx", "a"),
+        ("Fotos/Casa/Presupuesto.xlsx", "a"),
+        ("Descargas/Fijo/b.pdf", "b"),
+        ("Descargas/b.pdf", "b"),
+        ("Fotos/Casa/b.pdf", "b"),
+        ("Descargas/c.psd", "c"),
+        ("Fotos/c.psd", "c"),
+        ("Descargas/d.zip", "d"),
+        ("Fotos/d.zip", "d"),
+    ] {
+        crear(&base.join(n), contenido, None);
+    }
+    let raices = ["Descargas", "Fotos"].map(|n| base.join(n));
+    let no_mover = |n: &str, p: &[&str]| (base.join(n), p.iter().map(|p| p.to_string()).collect());
+    let criterio = Criterio {
+        no_mover: vec![
+            no_mover("Descargas", &["presupuesto", "fijo"]),
+            no_mover("Fotos/Casa", &["d.zip"]), // no es la carpeta donde está
+        ],
+        reglas: vec![Regla {
+            extension: Some(".psd".into()),
+            contiene: None,
+            accion: Accion::NoMover,
+        }],
+        ..de_paso(&raices[0])
+    };
+    let h = buscar_con(&raices, &criterio, &mut |_| {}, &|| false).unwrap();
+    // De los .psd no se aparta ninguno: no aparecen.
+    assert_eq!(
+        grupos(&h, base),
+        [
+            &[
+                "Descargas/Fijo/b.pdf",
+                "Fotos/Casa/b.pdf",
+                "Descargas/b.pdf"
+            ][..],
+            &["Descargas/Presupuesto.xlsx", "Fotos/Casa/Presupuesto.xlsx"],
+            &["Fotos/d.zip", "Descargas/d.zip"],
+        ]
+    );
+    let porque: Vec<_> = h.grupos.iter().map(|g| g.ventaja).collect();
+    let esperado = [Ventaja::NoSeMueve, Ventaja::NoSeMueve, Ventaja::FueraDePaso];
+    assert_eq!(porque, esperado);
+}
+
 /// Descargas y el Escritorio son de paso: lo que está en otro lado está mejor guardado, salvo
 /// que ahí la persona le haya hecho una carpeta.
 #[test]
@@ -444,8 +504,7 @@ fn lo_que_esta_en_descargas_se_aparta_primero() {
         crear(&base.join(n), "igual", Some(ts(anio, 1, 1)));
     }
     let raices = ["Downloads", "Pictures"].map(|n| validar_carpeta(&base.join(n)).unwrap());
-    let de_paso = [raices[0].clone()];
-    let h = buscar_con(&raices, &de_paso, &mut |_| {}, &|| false).unwrap();
+    let h = buscar_con(&raices, &de_paso(&raices[0]), &mut |_| {}, &|| false).unwrap();
     assert_eq!(
         grupos(&h, base),
         [[
@@ -471,8 +530,7 @@ fn por_que_conviene_conservar_una() {
             crear(&c.join(n), "igual", Some(ts(*anio, 1, 1)));
         }
         let raices = raices.map(|r| validar_carpeta(&r).unwrap());
-        let de_paso = [raices[0].clone()];
-        let h = buscar_con(&raices, &de_paso, &mut |_| {}, &|| false).unwrap();
+        let h = buscar_con(&raices, &de_paso(&raices[0]), &mut |_| {}, &|| false).unwrap();
         assert_eq!(h.grupos.len(), 1, "{archivos:?}");
         h.grupos[0].ventaja
     };

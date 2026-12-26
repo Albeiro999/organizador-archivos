@@ -121,6 +121,13 @@ pub fn problema_de_extension(extension: &str) -> Option<String> {
     })
 }
 
+/// El nombre de carpeta que alguien escribió, como lo usa el programa: `Casa \ Recibos` es
+/// `Casa/Recibos`.
+pub fn carpeta_escrita(escrita: &str) -> String {
+    let partes: Vec<&str> = escrita.split(['/', '\\']).map(str::trim).collect();
+    partes.join("/")
+}
+
 /// Qué impide usar `carpeta` como nombre de destino en Windows, o `None` si sirve.
 /// Acepta subcarpetas separadas por `/` o `\`.
 pub fn problema_de_carpeta(carpeta: &str) -> Option<String> {
@@ -147,10 +154,11 @@ pub fn problema_de_carpeta(carpeta: &str) -> Option<String> {
         {
             return Some(format!("Windows no permite «{c}» en un nombre de carpeta."));
         }
-        if parte.ends_with(['.', ' ']) || parte.starts_with(' ') {
-            return Some(
-                "El nombre no puede empezar con espacio ni terminar con espacio o punto.".into(),
-            );
+        if parte.ends_with('.') {
+            return Some("El nombre no puede terminar con un punto.".into());
+        }
+        if parte.trim() != parte {
+            return Some("El nombre no puede empezar ni terminar con un espacio.".into());
         }
         let base = casefold(parte.split('.').next().unwrap_or_default());
         let reservado = matches!(base.as_str(), "con" | "prn" | "aux" | "nul")
@@ -262,6 +270,8 @@ mod tests {
             assert!(problema_de_carpeta(mal).is_some(), "{mal:?}");
         }
         assert_eq!(problema_de_carpeta("com0"), None);
+        assert_eq!(carpeta_escrita(" Casa \\ Recibos "), "Casa/Recibos");
+        assert_eq!(carpeta_escrita(" / "), "/");
     }
 
     #[test]

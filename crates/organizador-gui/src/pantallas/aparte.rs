@@ -10,7 +10,7 @@ use organizador_core::apartadas::Apartada;
 use organizador_core::categorias::{nombres_de_categorias, nombres_simples, CARPETAS, COPIAS};
 use organizador_core::nucleo::{EstadoSubcarpeta, Movimiento, Reacomodar};
 use organizador_core::reglas::{
-    problema_de_carpeta, problema_de_extension, sin_tildes, Accion, Regla,
+    carpeta_escrita, problema_de_carpeta, problema_de_extension, sin_tildes, Accion, Regla,
 };
 use organizador_core::textos::plural;
 
@@ -294,7 +294,7 @@ fn elegir_carpeta(
         });
     ui.add_space(16.0);
     let error = (!otra.trim().is_empty())
-        .then(|| problema_de_carpeta(otra))
+        .then(|| problema_de_carpeta(&carpeta_escrita(otra)))
         .flatten();
     let con_error = error.is_some();
     let donde = textos::carpeta_escrita(otra, en);
@@ -318,9 +318,10 @@ fn destino(
     enfocada: &mut bool,
     luego: &Luego,
 ) -> bool {
-    let vale = match otra.trim() {
+    let escrita = carpeta_escrita(otra);
+    let vale = match escrita.as_str() {
         "" => elegida.clone(),
-        t if problema_de_carpeta(t).is_none() => Some(t.replace('\\', "/")),
+        t if problema_de_carpeta(t).is_none() => Some(escrita),
         _ => None,
     };
     let boton = match &vale {
@@ -531,7 +532,7 @@ impl UnaRegla {
             accion: if self.no_mover {
                 Accion::NoMover
             } else {
-                Accion::Carpeta(self.carpeta.trim().replace('\\', "/"))
+                Accion::Carpeta(carpeta_escrita(&self.carpeta))
             },
         }
     }
@@ -629,12 +630,8 @@ fn que_archivos(ui: &mut Ui, m: &Modelo, r: &mut UnaRegla, armada: &Regla, mal: 
 /// A qué carpeta van, y dónde va a estar.
 fn adonde(ui: &mut Ui, m: &Modelo, r: &mut UnaRegla, accion: &Accion) {
     let posibles = carpetas_posibles(m);
-    let primera = r
-        .carpeta
-        .trim()
-        .split(['/', '\\'])
-        .next()
-        .unwrap_or_default();
+    let escrita = carpeta_escrita(&r.carpeta);
+    let primera = escrita.split('/').next().unwrap_or_default();
     let conocida = posibles
         .iter()
         .any(|c| c.to_lowercase() == primera.to_lowercase());
@@ -644,7 +641,7 @@ fn adonde(ui: &mut Ui, m: &Modelo, r: &mut UnaRegla, accion: &Accion) {
         return;
     }
     let error = (!r.carpeta.trim().is_empty())
-        .then(|| problema_de_carpeta(&r.carpeta))
+        .then(|| problema_de_carpeta(&escrita))
         .flatten();
     let con_error = error.is_some();
     // El botón va al lado del campo. Cuánto mide se sabe después de la primera vez.

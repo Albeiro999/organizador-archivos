@@ -11,7 +11,7 @@ use organizador_core::fechas::{Fecha, Fuente};
 use organizador_core::historial::{Corte, Estado as EstadoDeOperacion, Resumen, TipoOperacion};
 use organizador_core::nucleo::Movimiento;
 use organizador_core::protegidos::Motivo;
-use organizador_core::reglas::{Accion, Regla};
+use organizador_core::reglas::{self, Accion, Regla};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles, plural, segun};
 use organizador_core::unicode::casefold;
 
@@ -730,6 +730,11 @@ pub fn fila(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Fila {
     }
 }
 
+/// Volver atrás de una vez lo que se hizo de una vez, como ordenar varias carpetas.
+pub fn deshacer_juntas(n: usize) -> String {
+    format!("Deshacer las {} que se hicieron juntas", miles(n))
+}
+
 /// La cabecera de los archivos de una operación.
 pub fn detalle(r: &Resumen, nombre: &str, ahora: NaiveDateTime) -> Titulo {
     let f = fila(r, nombre, ahora);
@@ -987,6 +992,7 @@ pub fn se_queda(r: &Resultado, grupo: usize, ya_dice: bool) -> String {
     }
     let por_que = match r.hallazgos.grupos[grupo].ventaja {
         _ if r.se_queda[grupo] != 0 => "la elegiste vos",
+        Ventaja::NoSeMueve => "pediste que no se mueva",
         Ventaja::CarpetaPropia => "está en una carpeta tuya",
         Ventaja::FueraDePaso => "no está en Descargas ni en el Escritorio",
         Ventaja::Guardado => "ya está en su carpeta",
@@ -1178,9 +1184,9 @@ pub fn regla(r: &Regla) -> (String, String) {
 
 /// Dónde queda la carpeta que se está escribiendo para un archivo de `en`.
 pub fn carpeta_escrita(carpeta: &str, en: &str) -> String {
-    match carpeta.trim() {
+    match reglas::carpeta_escrita(carpeta).as_str() {
         "" => format!("Si no existe, se crea dentro de {en}."),
-        c => format!("Queda en {en} › {}.", en_camino(&c.replace('\\', "/"))),
+        c => format!("Queda en {en} › {}.", en_camino(c)),
     }
 }
 

@@ -37,7 +37,9 @@ use organizador_core::nucleo::{
     self, norm, Ensayo, Opciones, OpcionesDeshacer, Reacomodar, Seguimiento,
 };
 use organizador_core::protegidos::Motivo;
-use organizador_core::reglas::{problema_de_carpeta, Accion as AccionDeRegla, Regla};
+use organizador_core::reglas::{
+    carpeta_escrita, problema_de_carpeta, Accion as AccionDeRegla, Regla,
+};
 use organizador_core::textos::{archivos_y_carpetas, enumerar, miles};
 use organizador_core::{Error, Resultado};
 
@@ -803,6 +805,9 @@ impl Modelo {
             return;
         }
         p.cambio(self.ahora, PRONTO);
+        if p.preferencias.no_mover != antes.no_mover {
+            self.copias.vencer();
+        }
         self.ajustes.poner_preferencias(p.preferencias.clone());
         // El inicio cuenta lo que se ordenaría, y eso cambió.
         self.contadas = None;
@@ -813,6 +818,8 @@ impl Modelo {
     /// Elige a qué carpeta va un archivo (`None`: la que le toque). Si el nombre no sirve,
     /// devuelve por qué.
     pub fn elegir_destino(&mut self, i: u32, carpeta: Option<&str>) -> Result<(), String> {
+        let escrita = carpeta.map(carpeta_escrita);
+        let carpeta = escrita.as_deref();
         if let Some(problema) = carpeta.and_then(problema_de_carpeta) {
             return Err(problema);
         }
@@ -1112,11 +1119,9 @@ impl Modelo {
         if self.seccion == Seccion::Copias {
             self.leer_apartadas();
         }
-        if matches!(self.copias.etapa, Etapa::Lista(_) | Etapa::Buscando { .. }) {
-            self.copias.vencida = true;
-            if self.seccion == Seccion::Copias {
-                self.buscar_copias();
-            }
+        self.copias.vencer();
+        if self.copias.vencida && self.seccion == Seccion::Copias {
+            self.buscar_copias();
         }
         if self.dialogo == Some(Dialogo::Cerrar) {
             self.dialogo = None;
@@ -1526,6 +1531,7 @@ impl Modelo {
             avance: avance.clone(),
             cancelar: cancelar.clone(),
         };
+        let ajustes = self.ajustes.clone();
         self.lanzar(
             "copias",
             move || {
@@ -1534,7 +1540,9 @@ impl Modelo {
                         *x = a;
                     }
                 };
-                duplicados::buscar(&raices, &mut contar, &|| cancelar.load(Ordering::Relaxed))
+                duplicados::buscar_con(&raices, &ajustes.para_copias(), &mut contar, &|| {
+                    cancelar.load(Ordering::Relaxed)
+                })
             },
             move |m, r| {
                 if m.copias.version != version {
@@ -1809,6 +1817,9 @@ impl Modelo {
             return;
         }
         self.guardar_pronto();
+        if antes.reglas != self.ajustes.reglas {
+            self.copias.vencer();
+        }
         if (antes.simples, &antes.reglas) != (self.ajustes.simples, &self.ajustes.reglas) {
             for p in &mut self.pestanas {
                 p.cambio(self.ahora, PRONTO);

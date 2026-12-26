@@ -199,6 +199,23 @@ fn excluir_patrones() {
     assert_eq!(origenes(&plan(&c, Modo::Tipo, &o)), ["a.jpg"]);
 }
 
+/// Windows esconde las terminaciones, así que se escribe el nombre como se lo ve.
+#[test]
+fn excluir_por_el_nombre_que_se_ve() {
+    for (patron, si, no) in [
+        ("presupuesto", "Presupuesto.xlsx", "Presupuesto 2024.xlsx"),
+        ("iso", "DISCO.iso", "isometrico.dwg"),
+        ("gz", "copia.tar.gz", "copia.tgz"),
+        ("copia", "copia.tar.gz", "copia.vieja.gz"),
+        ("informe.v2", "Informe.V2.pdf", "informe.v2.1.pdf"),
+        ("foto [1]", "foto [1].jpg", "foto 1.jpg"),
+        ("foto [1].jpg", "foto [1].jpg", "foto [1].png"),
+    ] {
+        assert!(nucleo::excluye(patron, si), "{patron} y {si}");
+        assert!(!nucleo::excluye(patron, no), "{patron} y {no}");
+    }
+}
+
 #[test]
 fn excluir_carpeta_en_recursivo() {
     let env = Entorno::nuevo();

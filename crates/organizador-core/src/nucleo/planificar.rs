@@ -14,7 +14,7 @@ use super::{
     a_texto, norm, strerror, validar_carpeta, Entrada, Huella, Modo, Movimiento, Omitido, Opciones,
     Plan, Razon, Reacomodar, MESES,
 };
-use crate::categorias::{self, CARPETAS, COPIAS, OTROS, SIN_FECHA};
+use crate::categorias::{self, separar_extension, CARPETAS, COPIAS, OTROS, SIN_FECHA};
 use crate::clasificar::{clasificar, Decision};
 use crate::error::{Error, Resultado};
 use crate::fechas::{fecha_para_ordenar, Fecha, Fuente};
@@ -119,9 +119,13 @@ struct Recolector<'a> {
 /// Si `patron`, uno de los de [`Opciones::excluir`], alcanza a un archivo con ese nombre.
 pub fn excluye(patron: &str, nombre: &str) -> bool {
     let (p, n) = (casefold(patron), casefold(nombre));
+    // Windows esconde las terminaciones: quien escribe `presupuesto` habla de
+    // `presupuesto.xlsx`, y con `iso`, de `disco.iso`. Ante la duda, mejor que se quede.
+    let sin_terminacion = separar_extension(&n).0 == p;
+    let es_la_terminacion = n.strip_suffix(p.as_str()).is_some_and(|r| r.ends_with('.'));
     // Primero tal cual: en `foto [1].jpg` los corchetes son parte del nombre. Y en ningún
     // sistema importan las mayúsculas: quien escribe `.iso` también habla de `DISCO.ISO`.
-    p == n || fnmatch(nombre, patron) || fnmatch(&n, &p)
+    p == n || sin_terminacion || es_la_terminacion || fnmatch(nombre, patron) || fnmatch(&n, &p)
 }
 
 impl Recolector<'_> {

@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use tempfile::TempDir;
 
+use organizador_core::duplicados::Ventaja;
 use organizador_sistema::escritorio::residente::{Evento, Siguiente};
 
 use super::*;
@@ -1118,6 +1119,34 @@ fn las_copias_se_vuelven_a_buscar_si_se_movieron() {
     b.m().apartar_copias();
     b.quieto();
     assert!(matches!(&b.m().copias().etapa, Etapa::Hecho(h) if h.completo() && h.total() == 2));
+}
+
+/// «No mover nunca» vale también para las copias, y si se cambia después de buscar se busca otra
+/// vez.
+#[test]
+fn las_copias_respetan_lo_que_no_se_mueve_nunca() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["Viaje/playa.jpg"]);
+    fs::copy(d.join("Viaje/playa.jpg"), d.join("costa.jpg")).unwrap();
+    b.arrancar();
+    b.abrir(&d);
+    b.m().ir_a(Seccion::Copias);
+    b.m().buscar_copias();
+    let se_queda = |m: &Modelo| {
+        let r = m.copias().resultado()?;
+        let g = &r.hallazgos.grupos[0];
+        let madre = g.copias[0].ruta.parent()?.file_name()?;
+        Some((madre.to_str()?.to_string(), g.ventaja))
+    };
+    b.hasta("encontrarlas", |m| se_queda(m).is_some());
+    let suya = ("Viaje".to_string(), Ventaja::CarpetaPropia);
+    assert_eq!(se_queda(b.m()), Some(suya));
+    b.m().ir_a(Seccion::Ordenar);
+    b.m().dejar_siempre("costa.jpg");
+    b.m().ir_a(Seccion::Copias);
+    b.hasta("buscarlas de nuevo", |m| se_queda(m).is_some());
+    let quieta = ("d".to_string(), Ventaja::NoSeMueve);
+    assert_eq!(se_queda(b.m()), Some(quieta));
 }
 
 /// Se cerró el proceso que cuida las carpetas: al abrir la ventana vuelve a andar, una vez.

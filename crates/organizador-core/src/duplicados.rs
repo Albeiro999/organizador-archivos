@@ -20,12 +20,12 @@ use crate::grupos::{Grupo, Miembro};
 use crate::historial::{listar, TipoOperacion};
 use crate::lugares;
 use crate::nucleo::{
-    a_texto, es_anio, es_mes, largo, nombres_de_destino, norm, propios, raiz_disponible,
-    sigue_igual, validar_carpeta, Huella, Modo, Movimiento, Ocupados, Omitido, Opciones, Plan,
-    Razon, LARGO_MAXIMO,
+    a_texto, es_anio, es_mes, excluye, largo, nombres_de_destino, norm, propios, raiz_disponible,
+    resolver, sigue_igual, validar_carpeta, Huella, Modo, Movimiento, Ocupados, Omitido, Opciones,
+    Plan, Razon, LARGO_MAXIMO,
 };
 use crate::protegidos::{self, Motivo, Vecinos};
-use crate::reglas::sin_tildes;
+use crate::reglas::{self, sin_tildes, Accion, Regla};
 use crate::textos::{clase_de, ClaseFallo, Problema};
 use crate::unicode::casefold;
 
@@ -70,6 +70,8 @@ impl Repetido {
 /// Por qué conviene conservar un archivo y no otro igual: lo primero que lo distingue de alguno.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Ventaja {
+    /// La persona pidió que no se mueva nunca.
+    NoSeMueve,
     /// Está en una carpeta que hizo la persona.
     CarpetaPropia,
     /// No está en Descargas ni en el Escritorio.
@@ -115,6 +117,32 @@ pub struct Avance {
     pub total: u64,
 }
 
+/// Con qué se elige cuál de las copias se queda.
+#[derive(Debug, Clone, Default)]
+pub struct Criterio {
+    /// Carpetas de paso: entre dos copias, la que está ahí es la que se propone apartar.
+    pub de_paso: Vec<PathBuf>,
+    /// Lo que no se mueve nunca en cada carpeta, como en [`Opciones::excluir`]. No se propone
+    /// apartarlo.
+    pub no_mover: Vec<(PathBuf, Vec<String>)>,
+    /// Las reglas de la persona. Las que dicen que algo no se mueve valen también acá.
+    pub reglas: Vec<Regla>,
+}
+
+impl Criterio {
+    /// El de siempre: Descargas y el Escritorio son de paso.
+    pub fn nuevo() -> Criterio {
+        let conocidas = lugares::como_sea_que_se_llegue().into_iter();
+        Criterio {
+            de_paso: conocidas
+                .filter(|l| matches!(l.nombre, "Descargas" | "Escritorio"))
+                .map(|l| l.ruta)
+                .collect(),
+            ..Criterio::default()
+        }
+    }
+}
+
 /// Busca repetidos en `raices` y sus subcarpetas. No abre proyectos, programas, archivos
 /// ocultos ni los que están solo en la nube, y no cuenta los vacíos. Si `detener` devuelve
 /// `true`, corta con [`crate::Error::Cancelado`], incluso en medio de un archivo.
@@ -126,24 +154,27 @@ pub fn buscar(
     avance: &mut dyn FnMut(Avance),
     detener: &dyn Fn() -> bool,
 ) -> Resultado<Hallazgos> {
-    let de_paso: Vec<PathBuf> = lugares::como_sea_que_se_llegue()
-        .into_iter()
-        .filter(|l| matches!(l.nombre, "Descargas" | "Escritorio"))
-        .map(|l| l.ruta)
-        .collect();
-    buscar_con(raices, &de_paso, avance, detener)
+    buscar_con(raices, &Criterio::nuevo(), avance, detener)
 }
 
-/// Como [`buscar`], diciendo qué carpetas son de paso: entre dos copias, la que está ahí es
-/// la que se propone apartar.
+/// Como [`buscar`], diciendo con qué se elige la que se queda.
 pub fn buscar_con(
     raices: &[PathBuf],
-    de_paso: &[PathBuf],
+    criterio: &Criterio,
     avance: &mut dyn FnMut(Avance),
     detener: &dyn Fn() -> bool,
 ) -> Resultado<Hallazgos> {
+    let clave = |r: &Path| PathBuf::from(norm(r));
     let mut b = Busqueda {
-        de_paso: de_paso.iter().map(|r| PathBuf::from(norm(r))).collect(),
+        de_paso: criterio.de_paso.iter().map(|r| clave(r)).collect(),
+        // Lo que se encuentra tiene la ruta de verdad, y a la carpeta se pudo llegar por un enlace.
+        no_mover: criterio
+            .no_mover
+            .iter()
+            .filter(|(_, p)| !p.is_empty())
+            .map(|(r, p)| (clave(&resolver(r)), p.as_slice()))
+            .collect(),
+        reglas: &criterio.reglas,
         avisar: avance,
         detener,
         avance: Avance::default(),
@@ -247,6 +278,9 @@ struct Busqueda<'a> {
     propios: HashSet<String>,
     /// Descargas y el Escritorio, para comparar.
     de_paso: Vec<PathBuf>,
+    /// Lo que no se mueve nunca en cada carpeta.
+    no_mover: Vec<(PathBuf, &'a [String])>,
+    reglas: &'a [Regla],
     carpetas: Vec<Carpeta>,
     ramas: Vec<Rama>,
     archivos: Vec<Archivo>,
@@ -686,6 +720,12 @@ impl Busqueda<'_> {
             let categoria = categoria_de(&self.archivos[g[0]].nombre);
             // Con archivos grandes pasó un rato: que no aparezcan los que ya no están.
             g.retain(|&i| sigue_igual(&self.ruta(i), &self.archivos[i].huella));
+            // Los que no se mueven nunca están primeros. Con el primero alcanza para conservar, y
+            // apartar los demás no se propone.
+            let quietos = g.iter().take_while(|&&i| self.no_se_mueve(i)).count();
+            if quietos > 1 {
+                g.drain(1..quietos);
+            }
             if g.len() > 1 {
                 let copia = |&i: &usize| Copia {
                     ruta: self.ruta(i),
@@ -708,13 +748,30 @@ impl Busqueda<'_> {
         Ok(h)
     }
 
-    /// Orden para elegir cuál se conserva: primero lo que la persona guardó en una carpeta
-    /// suya; después, lo que no está en Descargas ni en el Escritorio; y a igualdad, el de
-    /// nombre original y el más viejo.
+    /// Si un archivo no se mueve nunca: lo pide una regla o una de las carpetas en las que está.
+    /// Una carpeta que no se mueve se deja entera, igual que al ordenar.
+    fn no_se_mueve(&self, i: usize) -> bool {
+        let regla = reglas::elegir(self.reglas, &self.archivos[i].nombre);
+        if regla.is_some_and(|r| r.accion == Accion::NoMover) {
+            return true;
+        }
+        let ruta = PathBuf::from(norm(&self.ruta(i)));
+        self.no_mover.iter().any(|(carpeta, patrones)| {
+            let adentro = ruta.strip_prefix(carpeta).unwrap_or(Path::new(""));
+            adentro
+                .iter()
+                .any(|n| patrones.iter().any(|p| excluye(p, &n.to_string_lossy())))
+        })
+    }
+
+    /// Orden para elegir cuál se conserva: primero lo que no se mueve nunca y lo que la persona
+    /// guardó en una carpeta suya; después, lo que no está en Descargas ni en el Escritorio; y a
+    /// igualdad, el de nombre original y el más viejo.
     fn preferencia(&self, i: usize) -> impl Ord {
         let a = &self.archivos[i];
         let (ajena, de_paso, guardado, es_copia) = self.donde_esta(i);
         (
+            !self.no_se_mueve(i),
             ajena,
             de_paso,
             guardado,
@@ -742,7 +799,9 @@ impl Busqueda<'_> {
         let primero = self.donde_esta(g[0]);
         let otros: Vec<_> = g[1..].iter().map(|&i| self.donde_esta(i)).collect();
         let fecha = |i: usize| self.archivos[i].huella.mtime_ms;
-        if otros.iter().any(|o| o.0 != primero.0) {
+        if self.no_se_mueve(g[0]) {
+            Ventaja::NoSeMueve
+        } else if otros.iter().any(|o| o.0 != primero.0) {
             Ventaja::CarpetaPropia
         } else if otros.iter().any(|o| o.1 != primero.1) {
             Ventaja::FueraDePaso

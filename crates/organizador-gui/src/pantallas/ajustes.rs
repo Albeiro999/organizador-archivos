@@ -115,10 +115,15 @@ fn reglas(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, luego: &Luego) {
     ui.add(Texto::subtitulo("Tus reglas"));
     ui.add_space(6.0);
     let reglas = &m.ajustes().reglas;
-    let texto = if reglas.is_empty() {
-        "Decidí adónde va cada cosa: que los .xml vayan a Facturas, o que los .blend no se muevan."
-    } else {
-        "Valen para todas las carpetas."
+    let texto = match reglas.len() {
+        0 => {
+            "Decidí adónde va cada cosa: que los .xml vayan a Facturas, o que los .blend no se \
+             muevan."
+        }
+        1 => "Vale para todas las carpetas.",
+        _ => {
+            "Valen para todas las carpetas. Si dos alcanzan al mismo archivo, gana la más precisa."
+        }
     };
     ui.add(Texto::parrafo(texto).suave());
     ui.add_space(8.0);

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use organizador_core::disco::escribir_seguro;
+use organizador_core::duplicados::Criterio;
 use organizador_core::lugares::{self, Nombres};
 use organizador_core::nucleo::{norm, Modo, Opciones};
 use organizador_core::reglas::{Accion, Regla};
@@ -388,6 +389,19 @@ impl Ajustes {
             ..self.opciones(&p)
         };
         (p.modo, o)
+    }
+
+    /// Con qué se elige cuál de varias copias se queda. Lo que no se mueve nunca tampoco se
+    /// aparta. Mira el disco para saber cuáles son las carpetas de siempre.
+    pub fn para_copias(&self) -> Criterio {
+        let no_mover = self.preferencias.iter();
+        Criterio {
+            no_mover: no_mover
+                .map(|p| (p.ruta.clone(), p.no_mover.clone()))
+                .collect(),
+            reglas: self.reglas.clone(),
+            ..Criterio::nuevo()
+        }
     }
 
     /// Agrega una regla. Si ya había una para los mismos archivos, la reemplaza.

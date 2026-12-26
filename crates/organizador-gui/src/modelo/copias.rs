@@ -105,7 +105,8 @@ pub struct Copias {
     pub(super) version: u64,
     /// Qué lectura de las apartadas es la última que se pidió.
     pub(super) lectura: u64,
-    /// Después de buscar se movieron archivos: lo encontrado puede no estar donde dice.
+    /// Después de buscar se movieron archivos o cambió qué no se mueve nunca: hay que buscar
+    /// otra vez.
     pub(super) vencida: bool,
 }
 
@@ -173,6 +174,11 @@ impl Copias {
         self.version += 1;
         self.vencida = false;
         self.etapa = Etapa::Elegir;
+    }
+
+    /// Lo que se encontró, o se está buscando, ya no vale.
+    pub(super) fn vencer(&mut self) {
+        self.vencida |= matches!(self.etapa, Etapa::Lista(_) | Etapa::Buscando { .. });
     }
 
     pub(super) fn poner(&mut self, h: Hallazgos) {

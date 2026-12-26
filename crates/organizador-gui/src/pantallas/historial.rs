@@ -276,6 +276,14 @@ fn una_operacion(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, luego: &Lu
                     let raiz = raiz.clone();
                     luego.hacer(move |m| m.abrir_afuera(&raiz));
                 }
+                let juntas = m.historial().lote(&r.id);
+                if t.se_puede_deshacer && juntas.len() > 1 {
+                    let texto = textos::deshacer_juntas(juntas.len());
+                    let deshacer = ItemMenu::nuevo(texto).icono(Icono::Deshacer);
+                    if ui.add_enabled(!ocupada, deshacer).clicked() {
+                        luego.hacer(move |m| m.pedir_deshacer(juntas));
+                    }
+                }
                 ItemMenu::separador(ui);
                 let quitar = ItemMenu::nuevo("Quitar del historial").icono(Icono::Papelera);
                 if ui.add(quitar.peligro()).clicked() {

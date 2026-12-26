@@ -930,9 +930,39 @@ fn una_regla_se_hace_y_se_cambia() {
     assert_eq!(al_lado(&x, "Los que tienen en el nombre"), antes);
     let antes = al_lado(&x, "Usar una de las de siempre");
     x.boton("Nombre de la carpeta").focus();
-    x.boton("Nombre de la carpeta").type_text("fin.");
-    x.esperar("El nombre no puede empezar con espacio ni terminar con espacio o punto.");
+    x.boton("Nombre de la carpeta").type_text("C:");
+    x.esperar("Escribí solo el nombre: la carpeta se crea dentro de la que ordenás.");
     assert_eq!(al_lado(&x, "Usar una de las de siempre"), antes);
+}
+
+/// Lo que se ordenó junto se puede deshacer junto aunque ya no esté la pantalla del resultado.
+#[test]
+fn desde_el_historial_se_deshacen_juntas() {
+    let b = Banco::nuevo();
+    let d = ["Descargas", "Escritorio", "Fotos"].map(|n| b.carpeta(n, &["a.jpg", "b.pdf"]));
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d[2]);
+    x.quieta();
+    x.tocar("Ordenar 2 archivos");
+    x.esperar("Listo, 2 archivos");
+    x.m().cerrar_pestana(0);
+    x.m().abrir_varias(d[..2].to_vec());
+    x.hasta("abrir las dos", |x| x.m().pestanas().len() == 2);
+    x.quieta();
+    x.tocar("Ordenar las 2 carpetas");
+    x.esperar("Listo, ");
+    x.m().ir_a(Seccion::Historial);
+    x.quieta();
+    // La que se ordenó sola no tiene con quién.
+    x.tocar("Más opciones para 2 archivos de Fotos");
+    x.esperar("Abrir la carpeta");
+    assert!(!x.dice("que se hicieron juntas"));
+    x.tecla(Modifiers::NONE, Key::Escape);
+    x.tocar("Más opciones para 2 archivos de Escritorio");
+    x.tocar("Deshacer las 2 que se hicieron juntas");
+    x.esperar("4 archivos volvieron a donde estaban");
+    assert!(d[..2].iter().all(|d| hay(d, "a.jpg") && hay(d, "b.pdf")));
+    assert!(hay(&d[2], "Imágenes/a.jpg"));
 }
 
 /// Una regla que manda a Documentos, en Documentos no arma otra adentro: el ejemplo es con otra.
@@ -947,7 +977,8 @@ fn el_ejemplo_de_una_regla_es_cierto() {
     x.quieta();
     x.tocar("Agregar regla");
     x.boton("Nombre de la carpeta").focus();
-    x.boton("Nombre de la carpeta").type_text("documentos/Casa");
+    x.boton("Nombre de la carpeta")
+        .type_text("documentos / Casa");
     x.esperar("Por ejemplo, Descargas › documentos › Casa.");
 }
 

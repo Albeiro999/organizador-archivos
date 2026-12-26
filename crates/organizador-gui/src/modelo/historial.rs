@@ -125,7 +125,8 @@ impl Historial {
             .collect()
     }
 
-    /// Las operaciones que se hicieron junto con `id`, contándola.
+    /// Lo que se hizo junto con `id`, como ordenar varias carpetas a la vez: lo que todavía se
+    /// puede deshacer, contándola.
     pub fn lote(&self, id: &str) -> Vec<String> {
         let filas: &[Resumen] = self.filas.as_deref().map_or(&[], |f| f);
         let Some(lote) = filas
@@ -137,7 +138,7 @@ impl Historial {
         };
         filas
             .iter()
-            .filter(|r| r.lote.as_ref() == Some(lote))
+            .filter(|r| r.lote.as_ref() == Some(lote) && r.quedan > 0)
             .map(|r| r.id.clone())
             .collect()
     }
@@ -190,6 +191,10 @@ mod tests {
                 fila("d", "2026-12-25T09:00:00", TipoOperacion::Automatico, None),
                 fila("c", "2026-12-24T09:00:00", TipoOperacion::Orden, Some("l")),
                 fila("b", "2026-12-24T09:00:00", TipoOperacion::Orden, Some("l")),
+                Resumen {
+                    quedan: 0, // ya se deshizo
+                    ..fila("e", "2026-12-24T09:00:00", TipoOperacion::Orden, Some("l"))
+                },
                 fila("a", "2026-12-01T09:00:00", TipoOperacion::Automatico, None),
             ],
             ilegibles: Vec::new(),
