@@ -38,8 +38,9 @@ empaquetado\empaquetar.ps1 -Salida dist
 ```
 
 `empaquetado\probar-instalador.ps1` lo prueba entero: instala, abre, ordena,
-actualiza y desinstala. Es para una máquina virtual o una PC de pruebas. En cada
-cambio lo hace GitHub, y deja capturas de cada pantalla.
+actualiza y desinstala. Es para una máquina virtual o una PC de pruebas. GitHub lo hace
+antes de publicar y en cada pull request que toque el empaquetado, y deja capturas de
+cada pantalla.
 
 El ícono y las imágenes salen de `empaquetado/arte`; no se editan a mano.
 
