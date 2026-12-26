@@ -883,6 +883,7 @@ mod tests {
     #[test]
     fn una_lista_danada_se_rehace_si_se_sabe_que_decia() {
         let (mut c, s, _t, d) = con(&["a.pdf"], Espera::UnDia);
+        c.config.carpetas[0].desde = Some(1_000);
         let danar = || {
             fs::write(datos().join("automatico.json"), "{ roto").unwrap();
             assert!(matches!(Configuracion::leer(), Leida::Danada(_)));
@@ -900,6 +901,8 @@ mod tests {
         );
         assert_eq!(Configuracion::cargar().carpetas[0].ruta, d);
         assert!(Configuracion::cargar().pausado_hasta.is_some());
+        // Si no, la ventana diría que los archivos cuentan de nuevo y acá se irían antes.
+        assert_eq!(Configuracion::cargar(), c.config);
         assert!(s.tomar().contains(&"ventana Novedades".to_string()));
         // Al arrancar no hay de dónde sacarla: no se cuida ninguna hasta que se elija otra vez.
         danar();

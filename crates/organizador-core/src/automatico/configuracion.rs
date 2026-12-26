@@ -212,6 +212,8 @@ impl Configuracion {
             let anterior = antes.carpetas.iter().find(|a| norm(&a.ruta) == clave);
             v.desde = match anterior {
                 Some(a) if a.activa || !v.activa => a.desde,
+                // Se está rehaciendo una lista dañada: lo suelto sigue contando igual.
+                None if v.desde.is_some() => v.desde,
                 _ => v.activa.then(|| segundos(SystemTime::now())),
             };
         }
