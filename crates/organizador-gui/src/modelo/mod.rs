@@ -1806,6 +1806,7 @@ impl Modelo {
                 p.cambio(self.ahora, PRONTO);
             }
             self.contadas = None;
+            self.contar_otra_vez |= self.contando;
         }
     }
 

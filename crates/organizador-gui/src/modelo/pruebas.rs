@@ -825,6 +825,27 @@ fn cambiar_una_regla_respeta_lo_elegido_a_mano() {
     assert_eq!(adonde(&mut b), ["b.xml: Banco", "c.xml: Documentos"]);
 }
 
+/// El inicio dice cuántos hay para ordenar: si la regla llega mientras se cuenta, se cuenta otra vez.
+#[test]
+fn una_regla_nueva_mientras_se_cuenta() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.xml", "b.pdf"]);
+    b.conocida("Descargas", &d);
+    b.arrancar();
+    assert!(b.m().contando);
+    b.m().cambiar_ajustes(|a| {
+        a.agregar_regla(Regla {
+            extension: Some(".xml".into()),
+            contiene: None,
+            accion: AccionDeRegla::NoMover,
+        });
+    });
+    b.quieto();
+    b.m().ir_a(Seccion::Ordenar);
+    b.quieto();
+    assert!(matches!(&b.m().conocidas[0].cuanto, Cuanto::Lista(v) if v.len() == 1));
+}
+
 #[test]
 fn apartar_copias_y_volver_atras() {
     let mut b = Banco::nuevo();
