@@ -72,7 +72,7 @@ Consequences: Usa el mismo motor, el mismo historial y los mismos bloqueos, así
 ## ADR-012: Las copias se apartan, no se borran
 Status: accepted (2026-12-25)
 Context: Un buscador de repetidos que borra puede equivocarse una sola vez.
-Decision: Compara el contenido entero, vuelve a comprobar antes de mover y lleva las que sobran a «Copias para revisar». Desde ahí, si la persona lo pide, van a la Papelera de Windows: antes de mandar cada una se la compara otra vez con la que se conserva. Si una no entra en la Papelera, Windows lo pregunta; si se le dice que no, queda donde está.
+Decision: Compara el contenido entero, vuelve a comprobar antes de mover y lleva las que sobran a «Copias para revisar». Desde ahí, si la persona lo pide, van a la Papelera de Windows: antes de mandar cada una se la compara otra vez con la que se conserva, que queda abierta para que nadie la cambie ni la mueva hasta que la otra se fue. Si una no entra en la Papelera, Windows lo pregunta; si se le dice que no, queda donde está.
 Consequences: No libera espacio por sí solo, y la ventana lo dice. El motor no sabe borrar: recibe la función que manda a la Papelera, así que la decisión de qué sobra se prueba sin Windows.
 
 ## ADR-013: Instalador por persona y sin firma digital
@@ -86,3 +86,15 @@ Status: accepted (2026-12-25)
 Context: Publicar a mano permite subir algo sin probar.
 Decision: Cuando llega a `main` una versión que no está publicada, GitHub corre las pruebas en los tres sistemas, arma el instalador, lo prueba en un Windows limpio (instala, ordena, deshace, actualiza y desinstala) y recién entonces publica.
 Consequences: No hay forma de publicar salteándose una prueba.
+
+## ADR-015: Una carpeta que ya es de un tipo no se repite adentro
+Status: accepted (2026-12-26)
+Context: Al ordenar Imágenes por tipo proponía crear `Imágenes/Imágenes`. Fue lo que más desconfianza dio a quien lo probó por primera vez.
+Decision: Si la carpeta ya es la de un tipo, por su nombre conocido o por el que tiene en el disco, los archivos de ese tipo se quedan donde están y los demás van a su subcarpeta. Una regla que manda a la carpeta en la que ya se está se cumple sin mover nada. Imágenes se propone por fecha.
+Consequences: Lo que una versión anterior dejó en `Imágenes/Imágenes` no se toca: ante la duda, no se mueve.
+
+## ADR-016: Qué fecha vale para ordenar
+Status: accepted (2026-12-26)
+Context: Lo que sale de un `.zip` que no guardó las fechas dice 1980, y una foto copiada de un disco a otro dice el día en que se copió.
+Decision: Para fotos y videos, la que guardó la cámara; si no está, la del nombre. Para todo lo demás, la de modificación. Si es imposible, la de creación, y como último recurso la del último cambio que anota el disco. La ventana dice cuál se usó.
+Consequences: Mover un archivo también cambia esa última: lo que ya se ordenó por ella se queda en el mes en que está.

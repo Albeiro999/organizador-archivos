@@ -72,6 +72,22 @@ fn variable_vacia_cuenta_como_ausente() {
     );
 }
 
+/// A la segunda operación del mismo milisegundo se le agrega un número.
+#[test]
+fn dos_en_el_mismo_instante_quedan_en_orden() {
+    let env = Entorno::nuevo();
+    let ids = ["20260101-100000-001", "20260101-100000-001-2"];
+    for id in ids {
+        guardar(&env, id, "2026-01-01T10:00:00");
+    }
+    let id = |r: Registro| r.id.unwrap();
+    assert_eq!(id(historial::ultimo().unwrap().unwrap()), ids[1]);
+    let v: Vec<String> = historial::listar().unwrap().into_iter().map(id).collect();
+    assert_eq!(v, ids);
+    let filas = historial::resumenes().unwrap().filas;
+    assert_eq!(filas[0].id, ids[1]);
+}
+
 #[test]
 fn cargar_ultimo_y_prefijo() {
     let env = Entorno::nuevo();

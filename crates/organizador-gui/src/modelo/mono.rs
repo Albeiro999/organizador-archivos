@@ -392,6 +392,31 @@ impl Mono {
         }
     }
 
+    /// Lo encontrado antes se sigue viendo hasta que llega lo nuevo.
+    #[track_caller]
+    fn lo_que_encontro_es_lo_que_hay(&mut self) {
+        let limite = Instant::now() + Duration::from_secs(20);
+        while self.m().seccion == Seccion::Historial {
+            self.tick(1);
+            let h = &self.b.m().historial;
+            let i = Indice::leer().unwrap();
+            let (hay, total) = i.buscar(h.busqueda(), historial::LIMITE);
+            let vistos = h.hallados.iter().flatten().map(|h| &h.archivo);
+            if vistos.clone().eq(hay.iter().copied()) && h.coinciden == total {
+                break;
+            }
+            if Instant::now() > limite {
+                let que = format!(
+                    "se encontraron {} y hay {total}\nse ve {:?}\nhay {hay:?}",
+                    h.coinciden,
+                    vistos.collect::<Vec<_>>()
+                );
+                self.mal(&que);
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// Con todo quieto, la pantalla dice lo que hay en el disco.
     #[track_caller]
     fn la_pantalla_dice_la_verdad(&mut self) {
@@ -406,6 +431,7 @@ impl Mono {
         self.quieto();
         self.nada_se_perdio();
         self.el_historial_es_el_que_hay();
+        self.lo_que_encontro_es_lo_que_hay();
         let m = self.b.m();
         for p in &m.pestanas {
             let opciones = Opciones {
@@ -443,22 +469,6 @@ impl Mono {
                 };
                 if !mismos(&r, &v.plan) {
                     let que = format!("{} dice {}", c.lugar.nombre, v.plan.len());
-                    self.mal(&que);
-                }
-            }
-        }
-        if m.seccion == Seccion::Historial {
-            // Lo que se busca, también.
-            if let Some(h) = &m.historial.hallados {
-                let i = Indice::leer().unwrap();
-                let (v, total) = i.buscar(m.historial.busqueda(), historial::LIMITE);
-                let v: Vec<_> = v.into_iter().cloned().collect();
-                let vistos: Vec<_> = h.iter().map(|h| h.archivo.clone()).collect();
-                if vistos != v || m.historial.coinciden != total {
-                    let que = format!(
-                        "lo que encontró no es lo que hay: {} de {total}\nse ve {vistos:?}\nhay {v:?}",
-                        m.historial.coinciden
-                    );
                     self.mal(&que);
                 }
             }

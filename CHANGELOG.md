@@ -10,19 +10,22 @@ instalarlo.
 - **Instalador.** Queda en el menú Inicio, se actualiza encima y se desinstala como
   cualquier programa. Sin permisos de administrador.
 - **Modo automático.** Mantiene ordenadas las carpetas que elijas aunque la ventana esté
-  cerrada: al momento, después de unos días, o solo avisando.
+  cerrada: al momento, después de unos días, o solo avisando. Dice cuándo le toca a lo que
+  está suelto, y si son muchos pregunta antes.
 - **Copias repetidas.** Encuentra archivos idénticos por dentro y aparta los que sobran
   para que los revises. Después se pueden mandar a la Papelera desde ahí mismo.
 - **Buscador.** Escribís el nombre de un archivo y te dice a qué carpeta fue. Se puede
   devolver uno solo, sin deshacer lo demás.
 - **Historial con detalle.** Al tocar una operación se ve cada archivo que movió.
 - **Reglas propias.** Por extensión o por lo que diga el nombre: a qué carpeta va, o que
-  no se mueva.
+  no se mueva. Mientras la escribís te dice qué archivos entran y dónde van a quedar.
 - **Clic derecho** en una carpeta para ordenarla desde el Explorador.
 - **Ventana nueva**, con tema claro y oscuro, letra más grande si hace falta y manejo
   completo con el teclado. Antes de ordenar se puede cambiar el destino de cada archivo.
 - **Reconoce más cosas:** cinco categorías nuevas, muchas más extensiones, archivos sin
   extensión por su contenido y la fecha en que se sacó cada foto.
+- **Las fotos, por fecha.** Es lo que propone para Imágenes, y al lado de cada archivo dice
+  qué fecha usó y de dónde salió.
 - **Mantiene juntas las cosas que van juntas:** una película y sus subtítulos, un
   instalador en partes, una página guardada y su carpeta.
 
@@ -44,6 +47,8 @@ instalarlo.
 - La ventana abre en computadoras y máquinas virtuales sin una placa de video moderna.
 - Ya no necesita que estén instaladas las bibliotecas de Visual C++.
 - Entra en pantallas chicas.
+- Al ordenar Imágenes o Documentos no aparece otra carpeta igual adentro.
+- Lo que sale de un `.zip` sin fechas va al mes en que llegó, y no a 1980.
 
 ### Cambió
 

@@ -221,7 +221,8 @@ fn archivos(directorio: &Path) -> Vec<PathBuf> {
                     .is_some_and(|n| n.to_string_lossy().starts_with('.'))
         })
         .collect();
-    v.sort();
+    // Sin la extensión: si no, `…-123-2.json` queda antes que `…-123.json`, que es de antes.
+    v.sort_by(|a, b| a.file_stem().cmp(&b.file_stem()));
     v
 }
 

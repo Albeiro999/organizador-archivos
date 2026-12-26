@@ -46,7 +46,7 @@ mismo historial, así que lo que ordenaste con la anterior también se puede des
 
 Elegís una carpeta y ves cuántos archivos van a cada lugar. Podés buscar uno, sacar
 los que no quieras mover o mandarlos a otra carpeta. Se ordena por tipo, por fecha o
-por tipo y año.
+por tipo y año. Para Imágenes propone por fecha.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/ordenar-oscuro.png">
@@ -54,18 +54,19 @@ por tipo y año.
 </picture></p>
 
 No se guía solo por el final del nombre. Reconoce por dentro un archivo sin extensión,
-usa la fecha en que se sacó la foto, y mantiene juntas las cosas que van juntas, como
-una película y sus subtítulos.
+usa la fecha en que se sacó cada foto y te la muestra, y mantiene juntas las cosas que
+van juntas, como una película y sus subtítulos.
 
 ### Mantiene la carpeta ordenada
 
 Elegí Descargas, o la que quieras, y se ocupa aunque la ventana esté cerrada. Vos
-decidís si guarda cada archivo al momento, después de unos días, o si solo te avisa
-cuando se juntaron varios. Lo que devolvés a su lugar no lo vuelve a tocar.
+decidís si ordena cada archivo al momento, después de unos días, o si solo te avisa
+cuando se juntaron varios. Siempre dice cuándo le toca a lo que está suelto, y si son
+muchos pregunta antes. Lo que devolvés a su lugar no lo vuelve a tocar.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/automatico-oscuro.png">
-  <img src="docs/automatico-claro.png" alt="Tres carpetas que se mantienen ordenadas solas y la lista de lo que se guardó" width="860">
+  <img src="docs/automatico-claro.png" alt="Tres carpetas que se mantienen ordenadas solas y la lista de lo que se ordenó" width="860">
 </picture></p>
 
 ### Encuentra lo que está repetido
@@ -123,6 +124,9 @@ Quedan adentro de la misma carpeta que ordenaste, en subcarpetas: si ordenás De
 las fotos van a `Descargas\Imágenes`. Las tuyas que ya estaban no se tocan, salvo que
 lo pidas en «Más opciones para esta carpeta».
 
+Si la carpeta ya es la de un tipo, como Imágenes o Documentos, los archivos de ese tipo
+se quedan donde están: no aparece otra igual adentro.
+
 | Carpeta | Por ejemplo |
 |---|---|
 | Imágenes | fotos, capturas, dibujos |
@@ -169,8 +173,8 @@ para esta carpeta» podés pedir que mueva también algunos de esos.
 <summary><b>¿Cómo hago para que no arranque con la computadora?</b></summary>
 <br>
 
-Solo arranca si le pediste que cuide alguna carpeta. Se apaga en **Automático**, donde
-dice «Arrancar al iniciar Windows».
+Solo arranca si le pediste que cuide alguna carpeta. Se apaga en **Ajustes** o en
+**Automático**, donde dice «Arrancar al iniciar Windows».
 
 </details>
 
