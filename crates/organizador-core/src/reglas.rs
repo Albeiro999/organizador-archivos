@@ -37,13 +37,18 @@ impl Regla {
             return false;
         }
         let (base, ext) = separar_extension(nombre);
-        self.extension
-            .as_deref()
-            .is_none_or(|e| casefold(e) == casefold(ext))
-            && self
-                .contiene
-                .as_deref()
-                .is_none_or(|t| sin_tildes(base).contains(&sin_tildes(t.trim())))
+        // `copia.tar.gz` también termina en `.gz`.
+        let termina = |e: &str| {
+            let e = casefold(e);
+            e == casefold(ext) || e == casefold(&ext[ext.rfind('.').unwrap_or(0)..])
+        };
+        // Sin un punto en el texto, la terminación no cuenta: «pdf» no son todos los `.pdf`.
+        let contiene = |t: &str| {
+            let t = sin_tildes(t.trim());
+            sin_tildes(if t.contains('.') { nombre } else { base }).contains(&t)
+        };
+        self.extension.as_deref().is_none_or(termina)
+            && self.contiene.as_deref().is_none_or(contiene)
     }
 
     /// Si las dos hablan de los mismos archivos, aunque hagan otra cosa con ellos.
@@ -188,6 +193,21 @@ mod tests {
         assert!(!r.coincide("Recibo luz.jpg"));
         assert!(!r.coincide("Luz.pdf"));
         assert!(!regla(None, None, Accion::NoMover).coincide("a.txt"));
+    }
+
+    /// Lo que se lee al escribirla: «los que terminen en», «los que tengan en el nombre».
+    #[test]
+    fn hace_lo_que_dice() {
+        let r = |e: &str| regla(Some(e), None, a("x"));
+        assert!(r(".gz").coincide("copia.TAR.GZ") && r(".gz").coincide("copia.gz"));
+        assert!(r(".tar.gz").coincide("copia.tar.gz") && !r(".tar.gz").coincide("copia.gz"));
+        assert!(!r(".tar").coincide("copia.tar.gz") && !r(".gz").coincide("gz"));
+        let dos = [r(".tar.gz"), regla(Some(".gz"), None, a("y"))];
+        assert_eq!(elegir(&dos, "copia.tar.gz").unwrap().accion, a("x"));
+        let t = |t: &str| regla(None, Some(t), a("x"));
+        assert!(t("Presupuesto.xlsx").coincide("presupuesto.XLSX"));
+        assert!(!t("presupuesto.xlsx").coincide("presupuesto.pdf"));
+        assert!(!t("pdf").coincide("luz.pdf") && t("v1.2").coincide("plano v1.2.dwg"));
     }
 
     #[test]
