@@ -1,4 +1,4 @@
-//! Pruebas del CLI (port de la parte CLI de `tests/test_historial_cli.py`).
+//! Pruebas del comando de terminal.
 //! Se ejecuta el binario real, cada prueba con su propio historial.
 
 use std::fs;
@@ -337,7 +337,6 @@ fn avisa_proyectos_saltados() {
 
 #[test]
 fn ayuda_del_binario() {
-    // Equivale a `python -m organizador --help`.
     let t = Caso::nuevo();
     let r = t.ordenar(&["--help"]);
     assert!(r.codigo == 0 && r.out.contains("ordenar"));

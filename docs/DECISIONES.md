@@ -4,7 +4,7 @@ Por qué el programa se hizo así. Cada decisión queda escrita aunque después 
 reemplace. Las seis primeras son del port de Python a Rust (1.0.0); el resto, de la 2.0.0.
 
 ## ADR-001: Port completo, con el original como referencia
-Status: accepted (2026-12-02)
+Status: accepted (2026-12-02), menos la carpeta de referencia: ver ADR-018
 Context: El pedido fue pasar todo el programa a Rust. El original eran unas 1300 líneas de Python sin dependencias.
 Decision: Se reescriben el núcleo, el comando de terminal y la interfaz. El Python queda en `referencia-python/`, sin publicarse.
 Consequences: Los ejecutables ya no incluyen un intérprete de Python.
@@ -104,3 +104,9 @@ Status: accepted (2026-12-26)
 Context: El historial se ordena por la hora local. Con un viaje, el cambio de hora o un reloj que se corrige, lo último que se hizo figuraba como anterior, y «deshacer la última» elegía la que no era.
 Decision: Si el reloj marca menos que la última operación, la nueva lleva la hora de esa más una milésima de segundo. Si la diferencia es de un día o más, el que estaba mal era el reloj de antes: vale el de ahora.
 Consequences: Hasta que el reloj la alcance, el historial puede mostrar una hora algo adelantada.
+
+## ADR-018: El original en Python sale del repositorio
+Status: accepted (2026-12-26)
+Context: `referencia-python/` había quedado para comparar durante el port (ADR-001). Desde la 2.0.0 ya no es la vara (ADR-007) y ninguna prueba la usa.
+Decision: Se borra la carpeta. El código sigue en la etiqueta `v0.3.0`, la última versión publicada en Python.
+Consequences: En el repositorio queda un solo programa. Las pruebas que abren historiales guardados por la versión en Python siguen, porque leen archivos de `crates/organizador-core/tests/fixtures/`.

@@ -1,4 +1,4 @@
-//! Utilidades compartidas por las pruebas de integración (equivalen a `conftest.py`).
+//! Utilidades compartidas por las pruebas de integración.
 #![allow(dead_code)]
 
 use std::fs;
@@ -69,7 +69,7 @@ impl Drop for Entorno {
     }
 }
 
-/// Segundos Unix de `anio-mes-dia 12:00` en hora local (`ts` de `conftest.py`).
+/// Segundos Unix de `anio-mes-dia 12:00` en hora local.
 pub fn ts(anio: i32, mes: u32, dia: u32) -> i64 {
     Local
         .with_ymd_and_hms(anio, mes, dia, 12, 0, 0)

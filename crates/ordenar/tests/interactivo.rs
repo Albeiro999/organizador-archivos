@@ -1,5 +1,5 @@
 //! Modo interactivo (sin argumentos y con terminal), probado en proceso con
-//! entrada simulada. Port de `test_interactivo_*`.
+//! entrada simulada.
 
 use std::fs;
 use std::io::Cursor;

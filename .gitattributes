@@ -2,3 +2,5 @@
 * text=auto eol=lf
 *.png binary
 *.ico binary
+# Los archivos de los casos son de mentira: GitHub no los cuenta como lenguajes del proyecto.
+crates/ordenar/tests/casos/** linguist-vendored
