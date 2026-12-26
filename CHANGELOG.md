@@ -22,7 +22,7 @@ instalarlo.
 - **Clic derecho** en una carpeta para ordenarla desde el Explorador.
 - **Ventana nueva**, con tema claro y oscuro, letra más grande si hace falta y manejo
   completo con el teclado. Antes de ordenar se puede cambiar el destino de cada archivo.
-- **Reconoce más cosas:** cinco categorías nuevas, muchas más extensiones, archivos sin
+- **Reconoce más cosas:** seis categorías nuevas, muchas más extensiones, archivos sin
   extensión por su contenido y la fecha en que se sacó cada foto.
 - **Las fotos, por fecha.** Es lo que propone para Imágenes, y al lado de cada archivo dice
   qué fecha usó y de dónde salió.
@@ -37,8 +37,8 @@ instalarlo.
   repetido en los dos lugares.
 - No desarma programas, juegos ni proyectos, y no deja elegir carpetas de Windows ni de
   otros usuarios.
-- No mueve accesos directos, descargas sin terminar, archivos ocultos ni temporales, salvo
-  que lo pidas.
+- No mueve descargas sin terminar. Tampoco accesos directos, archivos ocultos ni temporales,
+  salvo que lo pidas.
 - Deshacer avisa si algo cambió, sigue con lo demás y se puede volver a intentar.
 - Dos programas abiertos a la vez ya no se pisan.
 
@@ -52,8 +52,8 @@ instalarlo.
 
 ### Cambió
 
-- Los accesos directos, los archivos ocultos de Windows y las descargas a medias ya no se
-  mueven por defecto.
+- Las descargas sin terminar ya no se mueven. Los accesos directos y los archivos ocultos de
+  Windows, solo si lo pedís.
 - El historial de la versión 1 sigue sirviendo.
 
 ## 1.0.0
