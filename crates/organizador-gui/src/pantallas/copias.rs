@@ -20,8 +20,8 @@ use crate::modelo::operacion::Que;
 use crate::modelo::Modelo;
 use crate::textos;
 use crate::ui::{
-    flechas, menu, Aviso, Boton, BotonIcono, BotonPrincipal, Casilla, Icono, ItemMenu, Letra,
-    Nombre, Opcion, Pasos, Texto, Tono,
+    flechas, llevar, menu, Aviso, Boton, BotonIcono, BotonPrincipal, Casilla, Icono, ItemMenu,
+    Letra, Nombre, Opcion, Pasos, Texto, Tono,
 };
 use crate::vista::nombre_de;
 
@@ -371,7 +371,7 @@ fn un_grupo(
             pagina: 1,
         };
         if let Some(k) = flechas(ui, opciones[queda], queda, opciones.len(), pasos) {
-            ui.memory_mut(|m| m.request_focus(opciones[k]));
+            llevar(ui, opciones[k]);
             luego.hacer(move |m| m.copias_mut().elegir(i, k));
         }
     });

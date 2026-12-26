@@ -321,6 +321,10 @@ impl Pestana {
     /// tiene sentido, prepara la pregunta de si hacer siempre lo mismo.
     pub(super) fn elegir_destino(&mut self, i: u32, carpeta: Option<&str>) {
         let Some(v) = self.vista.clone() else { return };
+        // Elegir la carpeta a la que ya iba no cambia nada: tampoco hay regla que ofrecer.
+        if carpeta.is_some_and(|c| self.ya_va_a(&v, i, c)) {
+            return;
+        }
         self.sugerencia = None;
         for j in v.juntos(i) {
             let m = v.movimiento(j);
@@ -351,6 +355,17 @@ impl Pestana {
                 carpeta: c.trim().to_string(),
                 otros,
             });
+        }
+    }
+
+    /// Si `carpeta` es adonde este archivo iba a ir de todos modos. Lo elegido a mano manda: la
+    /// vista puede ser todavía la de antes.
+    fn ya_va_a(&self, v: &Vista, i: u32, carpeta: &str) -> bool {
+        let m = v.movimiento(i);
+        let carpeta = carpeta.trim().replace('\\', "/");
+        match self.elegidas.get(&m.origen) {
+            Some(elegida) => *elegida == carpeta,
+            None => m.destino.parent() == Some(&v.plan.raiz.join(carpeta)),
         }
     }
 
@@ -618,6 +633,14 @@ mod tests {
         assert_eq!((s.extension.as_str(), s.otros), (".xml", 2));
         p.elegir_destino(x, None);
         assert!(p.elegida(x).is_none() && p.sugerencia.is_none());
+        // Confirmar la carpeta a la que ya iba no cambia nada ni pregunta por una regla.
+        p.elegir_destino(x, Some("Documentos"));
+        assert!(p.elegida(x).is_none() && p.sugerencia.is_none());
+        // Salvo que antes se hubiera elegido otra: ahí es volver atrás.
+        p.elegir_destino(x, Some("Facturas"));
+        p.elegir_destino(x, Some("Documentos"));
+        assert_eq!(p.elegida(x), Some("Documentos"));
+        p.elegir_destino(x, None);
         // Una carpeta entera no tiene extensión que valga.
         p.elegir_destino(posicion(&p, "Viaje"), Some("Fotos"));
         assert!(p.sugerencia.is_none());

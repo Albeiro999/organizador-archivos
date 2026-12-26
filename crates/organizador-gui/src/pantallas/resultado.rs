@@ -35,8 +35,16 @@ pub(super) fn mostrar(
 ) {
     let Some(h) = &p.hecho else { return };
     let hoja = lugar.hoja;
-    let zona = Rect::from_min_max(hoja.min + vec2(26.0, 22.0), hoja.max - vec2(26.0, 0.0));
-    let titulo = textos::hecho(h, &p.nombre);
+    // En una ventana baja con la letra grande, lo que importa es que se vea qué se puede hacer.
+    let baja = hoja.height() < 300.0;
+    let zona = Rect::from_min_max(
+        hoja.min + vec2(26.0, if baja { 14.0 } else { 22.0 }),
+        hoja.max - vec2(26.0, 0.0),
+    );
+    let mut titulo = textos::hecho(h, &p.nombre);
+    if baja && h.completo() {
+        titulo.bajada.clear();
+    }
     let fin = cabecera(ui, zona, &titulo, |ui| {
         if h.ids.is_empty() {
             return;
@@ -54,7 +62,11 @@ pub(super) fn mostrar(
             luego.hacer(move |m| m.pedir_deshacer(ids));
         }
     });
-    let cuerpo = hoja.with_min_y((fin + 20.0).max(hoja.top() + 98.0));
+    let cuerpo = if baja {
+        hoja.with_min_y(fin + 10.0)
+    } else {
+        hoja.with_min_y((fin + 20.0).max(hoja.top() + 98.0))
+    };
     if h.destinos.is_empty() {
         let zona = cuerpo.shrink2(vec2(26.0, 0.0));
         let zona = zona.with_max_x(zona.right().min(zona.left() + RENGLON));
@@ -86,9 +98,10 @@ pub(super) fn mostrar(
         let zona = cuerpo.shrink2(vec2(26.0, 0.0));
         let mut alto = 0.0;
         en(ui, zona, abajo(), |ui| {
-            // En la ventana más chica no siempre entra.
+            // En la ventana más chica no siempre entra, y no puede taparle los botones de abajo.
             let r = ScrollArea::vertical()
                 .id_salt(("bloques", p.id))
+                .min_scrolled_height(0.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     bloques(ui, v, m, p, Some(h), &h.quietos, luego);

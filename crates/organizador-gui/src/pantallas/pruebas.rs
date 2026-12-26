@@ -696,6 +696,18 @@ fn llegar(x: &mut Mesa, que: &str) {
     panic!("con Tab no se llega a «{que}»: {camino:#?}");
 }
 
+/// Lo que tiene el foco se ve entero.
+#[track_caller]
+fn se_ve(x: &Mesa) {
+    let id = x.0.ctx.memory(|m| m.focused()).expect("nada tiene el foco");
+    let r = x.0.ctx.read_response(id).unwrap();
+    assert!(
+        r.interact_rect.contains_rect(r.rect),
+        "{:?} no se ve",
+        x.foco()
+    );
+}
+
 #[test]
 fn en_las_listas_se_anda_con_las_flechas() {
     let mut b = Banco::nuevo();
@@ -708,15 +720,6 @@ fn en_las_listas_se_anda_con_las_flechas() {
     x.m().abrir(&d);
     x.quieta();
     let ninguna = Modifiers::NONE;
-    let se_ve = |x: &Mesa| {
-        let id = x.0.ctx.memory(|m| m.focused()).expect("nada tiene el foco");
-        let r = x.0.ctx.read_response(id).unwrap();
-        assert!(
-            r.interact_rect.contains_rect(r.rect),
-            "{:?} no se ve",
-            x.foco()
-        );
-    };
     // En los archivos: el que sigue, los de más abajo, el último y otra vez el primero.
     let primero = x.boton("10.jpg").accesskit_node().id();
     x.0.ctx
@@ -797,6 +800,31 @@ fn la_carpeta_de_destino_se_elige_con_las_flechas() {
     assert!(hay(&d, &format!("{destino}/c.pdf")), "{destino}");
 }
 
+/// En una ventana baja las listas no entran: lo que se elige con las flechas se trae a la vista.
+#[test]
+fn lo_que_se_elige_con_las_flechas_siempre_se_ve() {
+    let mut b = Banco::nuevo();
+    let archivos = [
+        "a.jpg", "b.pdf", "c.docx", "d.xlsx", "e.pptx", "f.mp4", "g.mp3", "h.zip", "i.exe", "j.jpg",
+    ];
+    let d = b.carpeta("d", &archivos);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 480.0);
+    x.m().abrir(&d);
+    x.quieta();
+    llegar(&mut x, "Imágenes");
+    x.tecla(Modifiers::NONE, Key::End);
+    se_ve(&x);
+
+    x.tecla(Modifiers::NONE, Key::Home);
+    se_ve(&x);
+    x.tocar("Más opciones para a.jpg");
+    x.0.get_by_label_contains("Mandar a otra carpeta").click();
+    x.quieta();
+    x.tecla(Modifiers::NONE, Key::End);
+    se_ve(&x);
+}
+
 /// Los anchos en que se revisa cada pantalla. Con la letra más grande entra menos: agrandarla es
 /// lo mismo que achicar la ventana.
 fn anchos(letra: Letra) -> [f32; 5] {
@@ -853,6 +881,53 @@ fn nada_se_encima_con_letra_grande() {
 #[test]
 fn nada_se_encima_con_letra_mas_grande() {
     revisar_lugares(Letra::MasGrande);
+}
+
+/// En la ventana más chica y con la letra más grande, lo que se desplaza termina antes de los
+/// botones de abajo.
+#[test]
+fn el_resultado_no_tapa_los_botones() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("Descargas", &["a.jpg", "b.pdf", "c.mp3", "d.zip"]);
+    let e = Letra::MasGrande.escala();
+    let mut x = Mesa::nueva(b, (720.0 / e).floor(), (480.0 / e).floor());
+    x.m().cambiar_ajustes(|a| a.letra = Letra::MasGrande);
+    x.m().abrir(&d);
+    x.quieta();
+    x.m().ordenar(false);
+    x.quieta();
+    x.esperar("Listo, 4 archivos ordenados");
+    assert!(x.dice("Que no se vuelva a desordenar"));
+    let barra = x.boton("Barra de desplazamiento").rect();
+    let abrir = x.boton("Abrir Descargas").rect();
+    assert!(barra.bottom() <= abrir.top(), "{barra:?} {abrir:?}");
+}
+
+/// Ofrecer una regla no puede tapar los archivos: si no hay lugar, no se ofrece.
+#[test]
+fn ofrecer_una_regla_no_tapa_los_archivos() {
+    for (letra, se_ofrece) in [
+        (Letra::Normal, true),
+        (Letra::Grande, false),
+        (Letra::MasGrande, false),
+    ] {
+        let b = Banco::nuevo();
+        let d = b.carpeta("Descargas", &["a.pdf", "b.pdf", "c.jpg"]);
+        let e = letra.escala();
+        let mut x = Mesa::nueva(b, (720.0 / e).floor(), (480.0 / e).floor());
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        x.m().abrir(&d);
+        x.quieta();
+        x.0.get_by_label_contains("PDF, 2 archivos").click();
+        x.quieta();
+        let programas = "Programas e instaladores";
+        x.m().elegir_destino(0, Some(programas)).unwrap();
+        x.quieta();
+        assert_eq!(x.dice("Siempre así"), se_ofrece, "{letra:?}");
+        let pie = x.0.get_by_label("Ordenar 3 archivos").rect();
+        let buscar = x.boton("Buscar un archivo").rect();
+        assert!(buscar.bottom() < pie.top(), "{letra:?}: {buscar:?} {pie:?}");
+    }
 }
 
 /// Escribir una regla va diciendo qué falta y qué va a pasar; al volver, la carpeta abierta ya la
