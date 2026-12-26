@@ -4,12 +4,12 @@
 
 # Organizador de archivos
 
-Guarda cada archivo suelto en su carpeta. Te muestra cómo va a quedar<br>
-antes de mover nada, y siempre podés volver atrás.
+Ordena los archivos sueltos de tus carpetas. Te muestra cómo va a quedar<br>
+antes de mover nada, y siempre lo podés deshacer.
 
 <a href="https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-Setup.exe"><img src="docs/descargar.png" alt="Descargar para Windows" height="60"></a>
 
-Para Windows 10 y 11. Gratis, sin cuenta y sin publicidad.
+Para Windows 10 y 11 de 64 bits. Gratis, sin cuenta y sin publicidad.
 
 [![Pruebas](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Albeiro999/organizador-archivos/actions/workflows/tests.yml)
 [![Última versión](https://img.shields.io/github/v/release/Albeiro999/organizador-archivos?label=versi%C3%B3n&color=ffc531)](https://github.com/Albeiro999/organizador-archivos/releases/latest)
@@ -214,8 +214,9 @@ Queda en tu computadora y lo podés vaciar desde la ventana.
 <summary><b>¿Anda en Mac o en Linux?</b></summary>
 <br>
 
-La ventana y el comando compilan y pasan las mismas pruebas en los tres sistemas, pero
-solo hay instalador para Windows. En los otros hay que compilarlo (más abajo).
+La ventana y el comando se prueban en los tres sistemas, pero solo hay instalador para
+Windows. En los otros hay que compilarlo (más abajo) y falta lo que es propio de Windows:
+el modo automático, el clic derecho y mandar las copias a la Papelera.
 
 </details>
 
@@ -224,7 +225,6 @@ solo hay instalador para Windows. En los otros hay que compilarlo (más abajo).
 ## Desde la terminal
 
 `ordenar` viene con el programa y usa el mismo motor y el mismo historial que la ventana.
-Al instalarlo en Windows queda en `%LOCALAPPDATA%\Programs\Organizador de archivos`.
 
 ```bash
 ordenar ~/Descargas                       # muestra qué haría, sin mover nada
@@ -232,6 +232,13 @@ ordenar ~/Descargas --aplicar             # ordena por tipo
 ordenar ~/Fotos --por fecha --aplicar     # ordena en 2026/03-Marzo
 ordenar historial                         # lista lo que se hizo
 ordenar deshacer                          # revierte lo último
+```
+
+Si lo instalaste en Windows, hay que llamarlo con la ruta entera. Y la carpeta Descargas se
+escribe `Downloads`, aunque el Explorador la muestre en español:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Organizador de archivos\ordenar.exe" "$HOME\Downloads"
 ```
 
 `ordenar --help` muestra el resto. Los códigos de salida son `0` si salió todo bien, `1`

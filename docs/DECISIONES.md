@@ -7,19 +7,19 @@ reemplace. Las seis primeras son del port de Python a Rust (1.0.0); el resto, de
 Status: accepted (2026-12-02)
 Context: El pedido fue pasar todo el programa a Rust. El original eran unas 1300 líneas de Python sin dependencias.
 Decision: Se reescriben el núcleo, el comando de terminal y la interfaz. El Python queda en `referencia-python/`, sin publicarse.
-Consequences: Los ejecutables ya no incluyen un intérprete de Python. Borrar la referencia es decisión del dueño del repositorio.
+Consequences: Los ejecutables ya no incluyen un intérprete de Python.
 
 ## ADR-002: Equivalencia byte a byte para el comando de terminal
 Status: superseded by ADR-007
 Context: El programa mueve archivos de otras personas; un cambio de comportamiento silencioso es un riesgo.
-Decision: El comportamiento del original se grabó con `rust-anything app record` en 32 casos (argumentos, salida, errores, código de salida y archivos resultantes). `ordenar` en Rust debe reproducirlos todos; `crates/ordenar/tests/casos.rs` lo comprueba en cada `cargo test`.
+Decision: El comportamiento del original se grabó en 32 casos (argumentos, salida, errores, código de salida y archivos resultantes). `ordenar` en Rust debe reproducirlos todos; `crates/ordenar/tests/casos.rs` lo comprueba en cada `cargo test`.
 Consequences: Los textos de ayuda y error se mantienen idénticos, incluidos los comportamientos discutibles del original (ver ADR-005). Los identificadores de operación se normalizan porque dependen de la hora.
 
 ## ADR-003: Sin puerta de entrada con recaída al original
 Status: accepted (2026-12-02)
-Context: El flujo de rust-anything para aplicaciones completas propone un binario Rust que delega en el original lo que falta portar.
+Context: Una forma de portar de a poco es un binario en Rust que delega en el original lo que falta.
 Decision: No se usa. El programa se distribuye como un `.exe` único y era lo bastante chico para portarlo de una vez, verificado contra los casos grabados y contra los tests del original portados a Rust.
-Consequences: No hay unidades con bindings ni `gate` por unidad; la prueba es la repetición de los casos y la suite de tests.
+Consequences: No hay versiones a mitad de camino; la prueba es la repetición de los casos y los tests.
 
 ## ADR-004: Interfaz nueva con egui, no una traducción de tkinter
 Status: accepted (2026-12-02)
@@ -85,7 +85,7 @@ Consequences: Si algún día hay firma, solo cambia `empaquetado/`.
 Status: accepted (2026-12-25)
 Context: Publicar a mano permite subir algo sin probar.
 Decision: Cuando llega a `main` una versión que no está publicada, GitHub corre las pruebas en los tres sistemas, arma el instalador, lo prueba en un Windows limpio (instala, ordena, deshace, actualiza y desinstala) y recién entonces publica.
-Consequences: No hay forma de publicar salteándose una prueba.
+Consequences: Por ese camino no se publica nada que no haya pasado todas las pruebas.
 
 ## ADR-015: Una carpeta que ya es de un tipo no se repite adentro
 Status: accepted (2026-12-26)

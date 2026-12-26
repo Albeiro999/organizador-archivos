@@ -125,7 +125,7 @@ pub fn motivo_rechazo(ruta: &str, estilo: EstiloRuta, lugares: &Lugares) -> Opti
     let datos = lugar(&lugares.datos);
     if datos.is_some_and(|d| dentro(&partes, &d)) {
         return Some(format!(
-            "'{texto}' es donde Organizador guarda el historial; no se puede organizar."
+            "'{texto}' es donde Organizador guarda el historial; no se puede ordenar."
         ));
     }
     let en_temporales = lugar(&lugares.temporales).is_some_and(|t| dentro(&partes, &t));
@@ -162,7 +162,7 @@ pub fn motivo_rechazo(ruta: &str, estilo: EstiloRuta, lugares: &Lugares) -> Opti
                 || (cfg!(target_os = "macos") && primera == "library");
             if interna {
                 return Some(format!(
-                    "'{texto}' guarda datos de tus programas; no se puede organizar."
+                    "'{texto}' guarda datos de tus programas; no se puede ordenar."
                 ));
             }
         }
@@ -173,7 +173,7 @@ pub fn motivo_rechazo(ruta: &str, estilo: EstiloRuta, lugares: &Lugares) -> Opti
         .any(|p| DIRS_DE_PROGRAMAS.contains(&p.as_str()))
     {
         return Some(format!(
-            "'{texto}' guarda programas o juegos instalados; no se puede organizar."
+            "'{texto}' guarda programas o juegos instalados; no se puede ordenar."
         ));
     }
     let del_sistema = match estilo {
@@ -187,7 +187,7 @@ pub fn motivo_rechazo(ruta: &str, estilo: EstiloRuta, lugares: &Lugares) -> Opti
                     .any(|d| dentro(&partes, &componentes(d, estilo)))
         }
     };
-    del_sistema.then(|| format!("'{texto}' es una carpeta del sistema; no se puede organizar."))
+    del_sistema.then(|| format!("'{texto}' es una carpeta del sistema; no se puede ordenar."))
 }
 
 /// `os.path.expanduser` (solo `~` y `~/...`; `~usuario` en Unix lee `/etc/passwd`).

@@ -19,7 +19,8 @@ opciones:
                         que queden vacías.
   --juntar-carpetas     Lleva las carpetas sueltas, enteras, a 'Carpetas'. Las
                         de programas y proyectos se quedan.
-  --incluir-ocultos     Incluye archivos y carpetas que empiezan con '.'.
+  --incluir-ocultos     Incluye archivos y carpetas ocultos, como los que
+                        empiezan con '.'.
   --excluir PATRON      Ignora nombres que coincidan con el patrón (fnmatch).
                         Se puede repetir.
   --igual               Ordena aunque la carpeta parezca un programa o un
