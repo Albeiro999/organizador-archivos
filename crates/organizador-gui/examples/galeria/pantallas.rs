@@ -103,7 +103,7 @@ impl Galeria {
             Pestana::nueva("Escritorio", false)
                 .cantidad("38")
                 .mostrar(ui);
-            Pestana::agregar(ui, "Agregar carpeta");
+            ui.add(Pestana::agregar("Agregar carpeta"));
         });
         let cabeza = cabeza(hoja);
         en(ui, cabeza, abajo(), |ui| {

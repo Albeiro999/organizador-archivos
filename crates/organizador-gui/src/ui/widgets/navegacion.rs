@@ -324,22 +324,46 @@ impl<'a> Pestana<'a> {
 
 impl Pestana<'_> {
     /// La última de la fila: agregar una carpeta.
-    pub fn agregar(ui: &mut Ui, texto: &str) -> Response {
-        ui.add(Agregar { texto })
+    pub fn agregar(texto: &str) -> Agregar<'_> {
+        Agregar {
+            texto,
+            chico: false,
+        }
     }
 }
 
-struct Agregar<'a> {
+/// El botón de agregar una carpeta. Ver [`Pestana::agregar`].
+#[must_use = "hay que agregarlo con ui.add(…)"]
+pub struct Agregar<'a> {
     texto: &'a str,
+    chico: bool,
+}
+
+impl Agregar<'_> {
+    const MARGEN: f32 = 18.0;
+    const ICONO: f32 = 16.0;
+    const AIRE: f32 = 9.0;
+
+    /// Solo el ícono. El texto se ve al pasar por encima.
+    pub fn chico(mut self) -> Self {
+        self.chico = true;
+        self
+    }
+
+    /// Cuánto ocupa.
+    pub fn ancho(&self, ui: &Ui) -> f32 {
+        let texto = if self.chico {
+            0.0
+        } else {
+            Self::AIRE + renglon(ui, self.texto, Letra::CuerpoMedio).size().x
+        };
+        2.0 * Self::MARGEN + Self::ICONO + texto
+    }
 }
 
 impl Widget for Agregar<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        const MARGEN: f32 = 18.0;
-        const ICONO: f32 = 16.0;
-        const AIRE: f32 = 9.0;
-        let galley = renglon(ui, self.texto, Letra::CuerpoMedio);
-        let ancho = 2.0 * MARGEN + ICONO + AIRE + galley.size().x;
+        let ancho = self.ancho(ui);
         let (lugar, r) = ui.allocate_exact_size(vec2(ancho, Pestana::ALTO), Sense::click());
         foco::traer(ui, &r, lugar);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), self.texto));
@@ -357,18 +381,20 @@ impl Widget for Agregar<'_> {
             };
             p.rect_filled(rect, radio, t.tab.gamma_multiply(0.6 * q.encima));
             let centro = rect.center().y;
-            let x = rect.left() + MARGEN;
-            iconos::pintar_en(p, pos2(x + ICONO / 2.0, centro), ICONO, Icono::Mas, color);
-            pintar_renglon(
-                p,
-                &galley,
-                x + ICONO + AIRE,
-                centro,
-                Letra::CuerpoMedio,
-                color,
-            );
+            let x = rect.left() + Self::MARGEN;
+            let medio = pos2(x + Self::ICONO / 2.0, centro);
+            iconos::pintar_en(p, medio, Self::ICONO, Icono::Mas, color);
+            if !self.chico {
+                let galley = renglon(ui, self.texto, Letra::CuerpoMedio);
+                let x = x + Self::ICONO + Self::AIRE;
+                pintar_renglon(p, &galley, x, centro, Letra::CuerpoMedio, color);
+            }
             foco::anillo_adentro(ui, &r, rect.shrink(3.0), 9);
         }
-        r
+        if self.chico {
+            r.on_hover_text(self.texto)
+        } else {
+            r
+        }
     }
 }

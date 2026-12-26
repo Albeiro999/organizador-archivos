@@ -1010,6 +1010,34 @@ fn una_regla_se_hace_y_se_cambia() {
     assert_eq!(al_lado(&x, "Usar una de las de siempre"), antes);
 }
 
+/// Con varias carpetas en una ventana angosta, agregar otra sigue a mano.
+#[test]
+fn agregar_una_carpeta_siempre_se_ve() {
+    for ancho in [720.0, 1180.0] {
+        let b = Banco::nuevo();
+        let nombres = ["Descargas", "Escritorio", "Documentos", "Imágenes"];
+        let d = nombres.map(|n| b.carpeta(n, &["a.jpg"]));
+        let mut x = Mesa::nueva(b, ancho, 480.0);
+        x.m().abrir_varias(d.to_vec());
+        x.hasta("abrir las cuatro", |x| x.m().pestanas().len() == 4);
+        x.quieta();
+        for i in 0..4 {
+            x.m().mostrar(Some(i));
+            x.quieta();
+            let r = x.boton("Agregar carpeta").rect();
+            assert!(r.right() <= ancho && r.left() >= 0.0, "{ancho}: {r:?}");
+            let suya = format!("{}, 1", nombres[i]);
+            let suya = x.boton(&suya).rect();
+            assert!(suya.right() <= r.left(), "{ancho}: {suya:?} {r:?}");
+        }
+        x.boton("Agregar carpeta").click();
+        x.quieta();
+        assert_eq!(x.m().actual(), None);
+        let r = x.boton("Agregar carpeta").rect();
+        assert!(r.right() <= ancho && r.left() >= 0.0, "{ancho}: {r:?}");
+    }
+}
+
 /// Escape borra lo que se buscaba y deja seguir escribiendo; otra vez, sale del buscador.
 #[test]
 fn escape_borra_lo_que_se_buscaba() {

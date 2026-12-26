@@ -260,6 +260,13 @@ pub mod prueba {
                 .unwrap_or_default()
         }
 
+        /// Lo primero que se le pidió que empiece así. Lo que vino después queda para la próxima.
+        pub fn tomar_uno(&self, que: &str) -> Option<String> {
+            let mut p = self.pedidos.lock().ok()?;
+            let i = p.iter().position(|p| p.starts_with(que))?;
+            p.drain(..=i).last()
+        }
+
         fn estado(&self) -> (bool, bool, bool) {
             self.encendidos.lock().map(|e| *e).unwrap_or_default()
         }

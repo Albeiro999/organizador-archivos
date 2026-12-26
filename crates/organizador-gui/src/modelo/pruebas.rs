@@ -107,12 +107,7 @@ impl Banco {
     pub(crate) fn pedido(&mut self, que: &str) -> String {
         let limite = Instant::now() + Duration::from_secs(10);
         loop {
-            let hallado = self
-                .sistema
-                .tomar()
-                .into_iter()
-                .find(|p| p.starts_with(que));
-            if let Some(p) = hallado {
+            if let Some(p) = self.sistema.tomar_uno(que) {
                 return p;
             }
             assert!(Instant::now() < limite, "nadie pidió: {que}");
@@ -789,6 +784,7 @@ fn mantener_ordenada_una_carpeta() {
 
     // Al apagarla, el otro proceso termina solo.
     b.m().cambiar_automatico(&d, |v| v.activa = false);
+    b.quieto(); // ya se guardó: el aviso puede ser de otro cambio
     b.pedido("avisar Configuracion");
     let aviso = Evento::Mensaje(Pedido::Configuracion.a_texto());
     assert_eq!(c.al(aviso, hora(201)).1, Siguiente::Salir);

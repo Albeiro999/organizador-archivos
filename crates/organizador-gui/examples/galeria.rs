@@ -366,7 +366,7 @@ impl Galeria {
                     self.pestana = i;
                 }
             }
-            Pestana::agregar(ui, "Agregar carpeta");
+            ui.add(Pestana::agregar("Agregar carpeta"));
         });
 
         let cabeza = cabeza(hoja);

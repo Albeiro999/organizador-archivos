@@ -72,6 +72,8 @@ pub(super) struct Memoria {
     cursor: Option<Cursor>,
     /// La última pestaña que se mostró: al cambiar, la tira la trae a la vista.
     mostrada: Option<u64>,
+    /// Las carpetas abiertas no entran en la tira.
+    no_entran: bool,
     /// Todos los archivos en orden alfabético, para la vista «Ahora».
     sueltos: Option<(Arc<Vista>, Vec<Renglon>)>,
     /// Lo que se queda en su lugar, en renglones.
@@ -214,8 +216,16 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
 // ------------------------------------------------------------------- pestañas
 
 fn tira(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, luego: &Luego) {
+    const ENTRE: f32 = 4.0;
     let t = Tema::de(ui);
-    en(ui, zona, Layout::left_to_right(Align::Max), |ui| {
+    let agregar = || ui::Pestana::agregar("Agregar carpeta");
+    // Si no entran todas, agregar otra queda fijo a la derecha: al final de la tira no se vería.
+    let fijo = v.ordenar.no_entran && m.actual().is_some();
+    let mut carpetas = zona;
+    if fijo {
+        carpetas.max.x -= agregar().chico().ancho(ui) + ENTRE;
+    }
+    en(ui, carpetas, Layout::left_to_right(Align::Max), |ui| {
         // La rueda del mouse también mueve la tira, que solo va de costado.
         ui.style_mut().always_scroll_the_only_direction = true;
         ScrollArea::horizontal()
@@ -225,11 +235,13 @@ fn tira(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, luego: &Luego) {
                 eframe::egui::containers::scroll_area::ScrollBarVisibility::AlwaysHidden,
             )
             .show(ui, |ui| {
-                ui::conjunto(ui, zona, Role::TabList, "Carpetas abiertas");
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui::conjunto(ui, carpetas, Role::TabList, "Carpetas abiertas");
+                ui.spacing_mut().item_spacing.x = ENTRE;
+                let mut ocupan = agregar().ancho(ui);
                 for (i, p) in m.pestanas().iter().enumerate() {
                     let elegida = m.actual() == Some(i);
                     let r = una_pestana(p, elegida, t).mostrar(ui);
+                    ocupan += r.respuesta.rect.width() + ENTRE;
                     if elegida && v.ordenar.mostrada != Some(p.id) {
                         v.ordenar.mostrada = Some(p.id);
                         r.respuesta.scroll_to_me(None);
@@ -241,14 +253,30 @@ fn tira(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, zona: Rect, luego: &Luego) {
                     }
                     r.respuesta.on_hover_text(p.ruta.display().to_string());
                 }
+                let no_entran = ocupan > zona.width();
+                if v.ordenar.no_entran != no_entran {
+                    v.ordenar.no_entran = no_entran;
+                    ui.ctx()
+                        .request_discard("cambió cuántas carpetas entran en la tira");
+                }
                 if m.actual().is_none() {
-                    v.ordenar.mostrada = None;
-                    let _ = ui::Pestana::nueva("Agregar carpeta", true).mostrar(ui);
-                } else if ui::Pestana::agregar(ui, "Agregar carpeta").clicked() {
+                    let r = ui::Pestana::nueva("Agregar carpeta", true).mostrar(ui);
+                    if v.ordenar.mostrada.take().is_some() {
+                        r.respuesta.scroll_to_me(None);
+                    }
+                } else if !fijo && ui.add(agregar()).clicked() {
                     luego.hacer(|m| m.mostrar(None));
                 }
             });
     });
+    if fijo {
+        let resto = zona.with_min_x(carpetas.right() + ENTRE);
+        en(ui, resto, Layout::left_to_right(Align::Max), |ui| {
+            if ui.add(agregar().chico()).clicked() {
+                luego.hacer(|m| m.mostrar(None));
+            }
+        });
+    }
 }
 
 fn una_pestana<'a>(p: &'a Pestana, elegida: bool, t: &Tema) -> ui::Pestana<'a> {
