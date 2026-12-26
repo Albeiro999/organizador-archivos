@@ -196,7 +196,13 @@ pub(super) fn mostrar(ui: &mut Ui, v: &mut Pantallas, m: &Modelo, ventana: Rect,
     };
     match vista {
         Some(x) if hay => {
-            let cuerpo = avisos(ui, p, cuerpo, luego);
+            // En la ventana más chica con la letra grande, un aviso taparía los archivos. Lo mismo se
+            // puede hacer desde los ajustes y las opciones de la carpeta.
+            let cuerpo = if lugar.hoja.height() < 300.0 {
+                cuerpo
+            } else {
+                avisos(ui, p, cuerpo, luego)
+            };
             columnas(ui, v, m, p, x, suya, cuerpo, luego);
         }
         Some(_) if advertencia.is_none() => resultado::en_orden(ui, v, m, p, cuerpo, luego),

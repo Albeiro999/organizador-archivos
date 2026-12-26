@@ -901,6 +901,33 @@ fn el_resultado_no_tapa_los_botones() {
     assert!(barra.bottom() <= abrir.top(), "{barra:?} {abrir:?}");
 }
 
+/// Ofrecer una regla no puede tapar los archivos: si no hay lugar, no se ofrece.
+#[test]
+fn ofrecer_una_regla_no_tapa_los_archivos() {
+    for (letra, se_ofrece) in [
+        (Letra::Normal, true),
+        (Letra::Grande, false),
+        (Letra::MasGrande, false),
+    ] {
+        let b = Banco::nuevo();
+        let d = b.carpeta("Descargas", &["a.pdf", "b.pdf", "c.jpg"]);
+        let e = letra.escala();
+        let mut x = Mesa::nueva(b, (720.0 / e).floor(), (480.0 / e).floor());
+        x.m().cambiar_ajustes(|a| a.letra = letra);
+        x.m().abrir(&d);
+        x.quieta();
+        x.0.get_by_label_contains("PDF, 2 archivos").click();
+        x.quieta();
+        let programas = "Programas e instaladores";
+        x.m().elegir_destino(0, Some(programas)).unwrap();
+        x.quieta();
+        assert_eq!(x.dice("Siempre así"), se_ofrece, "{letra:?}");
+        let pie = x.0.get_by_label("Ordenar 3 archivos").rect();
+        let buscar = x.boton("Buscar un archivo").rect();
+        assert!(buscar.bottom() < pie.top(), "{letra:?}: {buscar:?} {pie:?}");
+    }
+}
+
 /// Escribir una regla va diciendo qué falta y qué va a pasar; al volver, la carpeta abierta ya la
 /// tiene en cuenta; y se puede cambiar sin hacerla de nuevo.
 #[test]
