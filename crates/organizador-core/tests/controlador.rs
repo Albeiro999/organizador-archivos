@@ -260,3 +260,30 @@ fn devolver_uno_solo_mira_lo_que_paso_con_ese() {
     );
     assert!(c.join("b.jpg").exists());
 }
+
+/// Un viaje o el cambio de hora: lo último que se hizo tiene que seguir siendo lo último.
+#[test]
+fn si_se_atrasa_el_reloj_se_deshace_en_orden() {
+    let env = Entorno::nuevo();
+    let c = carpeta_real(&env);
+    mk(&c.join("a.pdf"));
+    let mut uno = aplicar(&planes(&[&c])).registros.remove(0);
+    historial::olvidar(uno.id.as_deref().unwrap()).unwrap();
+    let tarde = chrono::Local::now().naive_local() + chrono::TimeDelta::hours(3);
+    uno.id = Some(tarde.format("%Y%m%d-%H%M%S-%3f").to_string());
+    uno.fecha = tarde.format("%Y-%m-%dT%H:%M:%S").to_string();
+    historial::actualizar(&uno).unwrap();
+
+    let p = planificar(c.join("PDF"), Modo::Fecha, &Opciones::default()).unwrap();
+    let dos = aplicar(&[p]).ids().remove(0);
+    let ultimo = historial::ultimo().unwrap().unwrap();
+    assert_eq!(ultimo.id.as_ref(), Some(&dos));
+    assert_eq!(
+        ctl::dependientes(&uno.id.unwrap()).unwrap(),
+        std::slice::from_ref(&dos)
+    );
+    assert!(deshacer(&[dos]).completa());
+    let uno = historial::ultimo().unwrap().unwrap();
+    assert!(deshacer(&[uno.id.unwrap()]).completa());
+    assert_eq!(archivos(&c), ["a.pdf"]);
+}

@@ -127,14 +127,14 @@ fn preparar(
     if let Some(b) = tomado.or(propio.as_ref()) {
         historial::recuperar_con(b).map_err(sin_historial)?;
     }
-    // Mientras se esperaba pudo terminar otra, que tiene que figurar como anterior.
-    registro.fecha = historial::ahora_iso();
     let mut previsto = Registro {
         movimientos: plan.iter().map(|m| movido(plan, m, &m.destino)).collect(),
         ..registro.clone()
     };
     let diario = Diario::abrir(&mut previsto, &carpetas_por_crear(plan))?;
     registro.id = previsto.id;
+    // Mientras se esperaba pudo terminar otra, que tiene que figurar como anterior.
+    registro.fecha = previsto.fecha;
     Ok((propio, diario))
 }
 

@@ -17,7 +17,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use chrono::{Local, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
 pub use consultas::{resumenes, Encontrado, Estado, Indice, Resumen, Resumenes};
@@ -142,7 +142,11 @@ impl Registro {
 
 /// Fecha y hora local actuales, `AAAA-MM-DDTHH:MM:SS`.
 pub fn ahora_iso() -> String {
-    Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+    a_fecha(Local::now().naive_local())
+}
+
+fn a_fecha(t: NaiveDateTime) -> String {
+    t.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
 /// Carpeta donde el programa guarda todo lo suyo.
@@ -167,7 +171,13 @@ pub fn directorio_historial() -> Resultado<PathBuf> {
 }
 
 pub(crate) fn nuevo_id() -> String {
-    Local::now().format("%Y%m%d-%H%M%S-%3f").to_string()
+    a_id(Local::now().naive_local())
+}
+
+const FORMATO_ID: &str = "%Y%m%d-%H%M%S-%3f";
+
+fn a_id(t: NaiveDateTime) -> String {
+    t.format(FORMATO_ID).to_string()
 }
 
 fn ruta_de(directorio: &Path, id: &str) -> PathBuf {
