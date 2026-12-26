@@ -133,6 +133,7 @@ pub(crate) fn quieto(m: &Modelo) -> bool {
         && !m.contando
         && !m.historial.leyendo
         && !m.preparando_deshacer
+        && !m.automatico.cambiando // lo que falta guardar pisaría lo que ponga la prueba
         && m.pestanas
             .iter()
             .all(|p| !p.analizando() && p.pendiente.is_none())
@@ -991,7 +992,7 @@ fn deshacer_y_cerrar_enseguida() {
 
     // Si la ventana desaparece sin preguntar, se espera a que termine el archivo en curso.
     b.arrancar();
-    b.quieto();
+    b.hasta("leer el historial", |m| m.historial.filas.is_some());
     let ids = vec![b.m().historial().filas.as_ref().unwrap()[0].id.clone()];
     b.m().pedir_deshacer(ids);
     b.hasta("empezar", |m| m.operacion.is_some());
