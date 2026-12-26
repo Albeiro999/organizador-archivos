@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use eframe::egui;
 use egui::{
     pos2, vec2, CornerRadius, Frame, Id, Key, Margin, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, UiBuilder, Widget,
+    StrokeKind, TextEdit, TextWrapMode, Ui, UiBuilder, Widget,
 };
 
 use super::base::{pintar_renglon, renglon, transicion, RAPIDO};
@@ -142,9 +142,12 @@ impl Widget for Campo<'_> {
             let r = caja.mostrar(ui, self.texto);
             if let Some(error) = &self.error {
                 let mal = Tema::de(ui).mal;
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let (rect, _) = ui.allocate_exact_size(vec2(16.0, 19.0), Sense::hover());
+                    // Si no, un error largo corre lo que está al lado del campo.
+                    ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
+                    let renglon = vec2(16.0, Letra::Chica.renglon().unwrap_or(19.0));
+                    let (rect, _) = ui.allocate_exact_size(renglon, Sense::hover());
                     iconos::pintar(ui.painter(), rect, Icono::Alerta, mal);
                     ui.add(Texto::nuevo(&**error).letra(Letra::Chica).color(mal));
                 });

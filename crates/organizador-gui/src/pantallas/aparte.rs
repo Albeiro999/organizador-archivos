@@ -9,7 +9,9 @@ use eframe::egui::{vec2, Align, Key, Layout, ScrollArea, Ui};
 use organizador_core::apartadas::Apartada;
 use organizador_core::categorias::{nombres_de_categorias, nombres_simples, CARPETAS, COPIAS};
 use organizador_core::nucleo::{EstadoSubcarpeta, Movimiento, Reacomodar};
-use organizador_core::reglas::{problema_de_carpeta, problema_de_extension, Accion, Regla};
+use organizador_core::reglas::{
+    problema_de_carpeta, problema_de_extension, sin_tildes, Accion, Regla,
+};
 use organizador_core::textos::plural;
 
 use super::lugar::{chica, extremos, fuerte, linea, si_o_no};
@@ -335,7 +337,7 @@ fn destino(
             ui.add(Nombre::nuevo(nombre).letra(Letra::Cuerpo).suave());
             ui.add_space(16.0);
             let posibles = carpetas_posibles(m);
-            seguir = elegir_carpeta(ui, &posibles, elegida, otra, enfocada, &de_ejemplo(m));
+            seguir = elegir_carpeta(ui, &posibles, elegida, otra, enfocada, &de_ejemplo(m, ""));
         });
     seguir &= r.is_none();
     if let (true, Some(c)) = (seguir || r == Some(Respuesta::Confirmar), vale) {
@@ -536,14 +538,19 @@ impl UnaRegla {
 }
 
 /// Una carpeta de la persona para dar un ejemplo: la que está mirando o la primera que conoce.
-fn de_ejemplo(m: &Modelo) -> String {
+/// `menos`: una regla que manda a Documentos, en Documentos no arma otra adentro.
+fn de_ejemplo(m: &Modelo, menos: &str) -> String {
     let abiertas = m.pestana().into_iter().chain(m.pestanas());
-    let abierta = abiertas.into_iter().find(|p| p.vista().is_some());
-    let conocida = || Some(m.conocidas().first()?.lugar.nombre.to_string());
-    abierta
-        .map(|p| p.nombre.clone())
-        .or_else(conocida)
-        .unwrap_or_else(|| "Descargas".into())
+    let abiertas = abiertas.filter(|p| p.vista().is_some());
+    let abiertas = abiertas.map(|p| p.nombre.as_str());
+    let conocidas = m.conocidas().iter().map(|c| c.lugar.nombre);
+    let menos = sin_tildes(menos);
+    abiertas
+        .chain(conocidas)
+        .chain(["Descargas", "Escritorio"])
+        .find(|n| sin_tildes(n) != menos)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn regla(ui: &Ui, m: &Modelo, r: &mut UnaRegla, luego: &Luego) -> bool {
@@ -631,7 +638,7 @@ fn adonde(ui: &mut Ui, m: &Modelo, r: &mut UnaRegla, accion: &Accion) {
     let conocida = posibles
         .iter()
         .any(|c| c.to_lowercase() == primera.to_lowercase());
-    let donde = textos::regla_donde(accion, &de_ejemplo(m), conocida);
+    let donde = textos::regla_donde(accion, &de_ejemplo(m, primera), conocida);
     if r.no_mover {
         ui.add(chica(donde));
         return;
