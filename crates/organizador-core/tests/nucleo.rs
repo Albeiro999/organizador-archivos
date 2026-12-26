@@ -190,9 +190,10 @@ fn excluir_patrones() {
     let c = env.carpeta();
     mk(&c.join("a.jpg"));
     mk(&c.join("b.tmp"));
+    mk(&c.join("C.TMP"));
     mk(&c.join("borrador_1.txt"));
     let o = Opciones {
-        excluir: vec!["*.tmp".into(), "borrador*".into()],
+        excluir: vec!["*.tmp".into(), "Borrador*".into()],
         ..Opciones::default()
     };
     assert_eq!(origenes(&plan(&c, Modo::Tipo, &o)), ["a.jpg"]);

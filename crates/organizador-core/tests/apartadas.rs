@@ -219,6 +219,27 @@ fn se_sigue_a_la_que_se_conservo() {
     assert_eq!(archivos(&c), ["Casa/c.pdf"]);
 }
 
+/// Al juntar las carpetas sueltas, la que se conservó se va adentro de la suya.
+#[test]
+fn se_sigue_a_la_que_se_fue_con_su_carpeta() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    crear(&c.join("Viaje/Playa/a.jpg"), "igual", None);
+    crear(&c.join("a.jpg"), "igual", None);
+    apartar(&c);
+    let o = Opciones {
+        juntar_carpetas: true,
+        ..Opciones::default()
+    };
+    let plan = planificar(&c, Modo::Tipo, &o).unwrap();
+    ctl::aplicar_planes(&[plan], TipoOperacion::Orden, None);
+    let v = pendientes().unwrap();
+    assert!(mismo(&v[0].igual_a, c.join("Carpetas/Viaje/Playa/a.jpg")));
+    let e = enviar(&env, &v);
+    assert_eq!((e.enviadas, e.quedaron.len()), (1, 0));
+    assert_eq!(archivos(&c), ["Carpetas/Viaje/Playa/a.jpg"]);
+}
+
 /// Desde la Papelera se puede volver: el nombre de la que se mandó no lo usa otra.
 #[test]
 fn la_que_se_mando_no_se_confunde_con_otra() {

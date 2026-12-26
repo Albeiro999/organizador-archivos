@@ -441,6 +441,8 @@ fn ordenar_todas_y_deshacerlas_juntas() {
         b.conocida("Descargas", &d[0]);
         let mut x = Mesa::nueva(b, ancho, alto);
         x.m().abrir_varias(d.to_vec());
+        // Las rutas se miran en otro hilo: hasta entonces no hay nada abierto.
+        x.hasta("abrir las tres", |x| x.m().pestanas().len() == 3);
         x.quieta();
         x.m().mostrar(Some(0));
         x.quieta();
@@ -919,9 +921,34 @@ fn una_regla_se_hace_y_se_cambia() {
     x.boton("Los que terminan en").type_text(".zip");
     x.esperar("Ya tenés una regla para esos (no se mueven): esta la reemplaza.");
     // Una terminación que no existe se dice al lado del campo.
+    let al_lado = |x: &Mesa, n: &str| x.boton(n).rect().x_range();
+    let antes = al_lado(&x, "Los que tienen en el nombre");
     x.boton("Los que terminan en").type_text(", .rar");
     x.esperar("Va una sola terminación");
     assert!(!guardar(&x));
+    // Un error largo no corre lo que está al lado.
+    assert_eq!(al_lado(&x, "Los que tienen en el nombre"), antes);
+    let antes = al_lado(&x, "Usar una de las de siempre");
+    x.boton("Nombre de la carpeta").focus();
+    x.boton("Nombre de la carpeta").type_text("fin.");
+    x.esperar("El nombre no puede empezar con espacio ni terminar con espacio o punto.");
+    assert_eq!(al_lado(&x, "Usar una de las de siempre"), antes);
+}
+
+/// Una regla que manda a Documentos, en Documentos no arma otra adentro: el ejemplo es con otra.
+#[test]
+fn el_ejemplo_de_una_regla_es_cierto() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.xml"]);
+    b.conocida("Documentos", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 760.0);
+    x.m().abrir(&d);
+    x.m().ir_a(Seccion::Ajustes);
+    x.quieta();
+    x.tocar("Agregar regla");
+    x.boton("Nombre de la carpeta").focus();
+    x.boton("Nombre de la carpeta").type_text("documentos/Casa");
+    x.esperar("Por ejemplo, Descargas › documentos › Casa.");
 }
 
 /// De cada copia se lee en qué carpeta está, aunque la ventana sea angosta y las rutas largas, y

@@ -788,6 +788,65 @@ fn mantener_ordenada_una_carpeta() {
     assert_eq!(c.al(aviso, hora(201)).1, Siguiente::Salir);
 }
 
+/// Cambiar una regla con la carpeta abierta no toca lo que la persona ya decidió a mano.
+#[test]
+fn cambiar_una_regla_respeta_lo_elegido_a_mano() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("Bajadas", &["a.xml", "b.xml", "c.xml"]);
+    b.arrancar();
+    b.abrir(&d);
+    let adonde = |b: &mut Banco| -> Vec<String> {
+        let plan = b.m().pestana().unwrap().plan().unwrap();
+        let mut v: Vec<_> = plan
+            .iter()
+            .map(|m| format!("{}: {}", crate::vista::nombre(m), plan.carpeta_de(m)))
+            .collect();
+        v.sort();
+        v
+    };
+    let a = indice(b.m(), "a.xml");
+    b.m().pestana_mut().unwrap().alternar(a);
+    let mano = indice(b.m(), "b.xml");
+    b.m().elegir_destino(mano, Some("Banco")).unwrap();
+    let regla = |accion| Regla {
+        extension: Some(".xml".into()),
+        contiene: None,
+        accion,
+    };
+    let antes = regla(AccionDeRegla::Carpeta("Facturas".into()));
+    b.m().cambiar_ajustes(|x| x.agregar_regla(antes.clone()));
+    b.quieto();
+    assert_eq!(adonde(&mut b), ["b.xml: Banco", "c.xml: Facturas"]);
+    let nueva = regla(AccionDeRegla::NoMover);
+    b.m().cambiar_ajustes(|x| x.cambiar_regla(&antes, nueva));
+    b.quieto();
+    assert_eq!(adonde(&mut b), ["b.xml: Banco"]);
+    b.m().cambiar_ajustes(|x| x.reglas.clear());
+    b.quieto();
+    assert_eq!(adonde(&mut b), ["b.xml: Banco", "c.xml: Documentos"]);
+}
+
+/// El inicio dice cuántos hay para ordenar: si la regla llega mientras se cuenta, se cuenta otra vez.
+#[test]
+fn una_regla_nueva_mientras_se_cuenta() {
+    let mut b = Banco::nuevo();
+    let d = b.carpeta("d", &["a.xml", "b.pdf"]);
+    b.conocida("Descargas", &d);
+    b.arrancar();
+    assert!(b.m().contando);
+    b.m().cambiar_ajustes(|a| {
+        a.agregar_regla(Regla {
+            extension: Some(".xml".into()),
+            contiene: None,
+            accion: AccionDeRegla::NoMover,
+        });
+    });
+    b.quieto();
+    b.m().ir_a(Seccion::Ordenar);
+    b.quieto();
+    assert!(matches!(&b.m().conocidas[0].cuanto, Cuanto::Lista(v) if v.len() == 1));
+}
+
 #[test]
 fn apartar_copias_y_volver_atras() {
     let mut b = Banco::nuevo();
