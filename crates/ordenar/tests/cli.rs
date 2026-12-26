@@ -203,11 +203,36 @@ fn deshacer_parcial_permite_reintentar() {
     mkc(&c.join("a.jpg"), "ocupante");
     let r = t.ordenar(&["deshacer"]);
     assert!(r.out.contains("ocupada"));
-    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("Queda por devolver: 1 archivo"));
+    assert_eq!(r.codigo, 2);
     fs::rename(c.join("a.jpg"), c.join("movido.txt")).unwrap();
-    t.ordenar(&["deshacer"]);
+    assert_eq!(t.ordenar(&["deshacer"]).codigo, 0);
     assert_eq!(fs::read_to_string(c.join("a.jpg")).unwrap(), "orig");
     assert!(!c.join("Imágenes").exists());
+}
+
+#[test]
+fn deshacer_dice_si_alguno_ya_no_estaba() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a.jpg"));
+    mk(&c.join("b.pdf"));
+    t.ordenar(&[s(&c), "--aplicar"]);
+    fs::rename(c.join("Imágenes"), c.join("Fotos")).unwrap();
+    let r = t.ordenar(&["deshacer"]);
+    assert!(r.out.contains("volvió 1 archivo"), "{}", r.out);
+    assert!(r.out.contains("ya no está"), "{}", r.out);
+    assert_eq!(r.codigo, 2);
+    assert_eq!(archivos(&c), ["Fotos/a.jpg", "b.pdf"]);
+}
+
+/// Si no, `ordenar "$X" --aplicar` con `X` sin valor ordenaría la carpeta actual.
+#[test]
+fn una_carpeta_sin_nombre_no_es_la_actual() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["", "--aplicar"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r.err.contains("vacío"), "{}", r.err);
 }
 
 #[test]
@@ -284,14 +309,15 @@ fn opciones_combinadas() {
 
 #[test]
 fn fallo_devuelve_2() {
-    // "Imágenes" es un archivo excluido: no se puede crear la carpeta de destino.
+    // Son archivos, y se quedan: no se puede crear la carpeta de destino.
     let t = Caso::nuevo();
     let c = t.carpeta();
     mk(&c.join("a.jpg"));
     mk(&c.join("Imágenes"));
-    let r = t.ordenar(&[s(&c), "--excluir", "Imágenes", "--aplicar"]);
+    mk(&c.join("Imágenes (archivos)"));
+    let r = t.ordenar(&[s(&c), "--excluir", "Imágenes*", "--aplicar"]);
     assert_eq!(r.codigo, 2, "{}{}", r.out, r.err);
-    assert!(r.out.contains("No se pudieron mover 1 archivo:"));
+    assert!(r.out.contains("No se pudo mover 1:"), "{}", r.out);
     assert!(r.out.contains("a.jpg: "));
     assert!(t.ids().is_empty()); // nada movido: no se guarda historial
 }
@@ -304,7 +330,9 @@ fn avisa_proyectos_saltados() {
     mk(&c.join("a.jpg"));
     let r = t.ordenar(&[s(&c), "--recursivo"]);
     assert_eq!(r.codigo, 0);
-    assert!(r.out.to_lowercase().contains("salte"));
+    assert!(r
+        .out
+        .contains("Se quedan en su lugar: 1 carpeta de un proyecto."));
 }
 
 #[test]
@@ -323,7 +351,10 @@ fn version_y_abreviaturas() {
     let c = t.carpeta();
     mk(&c.join("a.jpg"));
     let r = t.ordenar(&["--version"]);
-    assert_eq!((r.codigo, r.out.as_str()), (0, "ordenar 1.0.0\n"));
+    assert_eq!(
+        (r.codigo, r.out.as_str()),
+        (0, concat!("ordenar ", env!("CARGO_PKG_VERSION"), "\n"))
+    );
     let r = t.ordenar(&["--apl", s(&c)]);
     assert_eq!(r.codigo, 0);
     assert_eq!(archivos(&c), ["Imágenes/a.jpg"]);
@@ -347,7 +378,7 @@ fn errores_de_uso_con_texto_en_espanol() {
     let r = t.ordenar(&["--aplicar=1"]);
     assert!(r
         .err
-        .ends_with("ordenar: error: argumento --aplicar: ignored explicit argumento '1'\n"));
+        .ends_with("ordenar: error: argumento --aplicar: no lleva ningún valor, y dice '1'\n"));
     let r = t.ordenar(&["deshacer", "--ultimo", "x"]);
     assert!(r
         .err
@@ -456,4 +487,73 @@ fn listado_del_historial_tiene_columnas_fijas() {
     assert!(resto.contains("  aplicada  1 archivo     "), "{linea}");
     let raiz = organizador_core::nucleo::validar_carpeta(&c).unwrap();
     assert!(linea.ends_with(raiz.to_str().unwrap()));
+}
+
+#[test]
+fn pregunta_antes_de_ordenar_un_programa() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    for n in ["Juego.exe", "motor.dll", "leeme.txt"] {
+        mk(&c.join(n));
+    }
+    let r = t.ordenar(&[s(&c)]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("Atención: esta carpeta parece un programa."));
+    let r = t.ordenar(&[s(&c), "--aplicar"]);
+    assert_eq!(r.codigo, 1);
+    assert!(r.err.contains("agregá --igual"), "{}", r.err);
+    assert_eq!(archivos(&c), ["Juego.exe", "leeme.txt", "motor.dll"]);
+    let r = t.ordenar(&[s(&c), "--aplicar", "--igual"]);
+    assert_eq!(r.codigo, 0, "{}{}", r.out, r.err);
+    assert!(c.join("Documentos/leeme.txt").is_file());
+}
+
+#[test]
+fn junta_carpetas_y_las_devuelve() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("Viaje/foto.jpg"));
+    mk(&c.join("nota.txt"));
+    let r = t.ordenar(&[s(&c), "--juntar-carpetas"]);
+    assert!(
+        r.out.contains("Carpetas (1 carpeta)")
+            && r.out.contains("Total: 1 archivo y 1 carpeta para mover."),
+        "{}",
+        r.out
+    );
+    let r = t.ordenar(&[s(&c), "--juntar-carpetas", "--aplicar"]);
+    assert!(
+        r.out.contains("Se movieron 1 archivo y 1 carpeta."),
+        "{}",
+        r.out
+    );
+    assert_eq!(
+        archivos(&c),
+        ["Carpetas/Viaje/foto.jpg", "Documentos/nota.txt"]
+    );
+    let r = t.ordenar(&["historial"]);
+    assert!(r.out.contains("1 archivo y 1 carpeta"), "{}", r.out);
+    let r = t.ordenar(&["deshacer"]);
+    assert_eq!(r.codigo, 0);
+    assert!(r.out.contains("volvieron 2 elementos."), "{}", r.out);
+    assert_eq!(archivos(&c), ["Viaje/foto.jpg", "nota.txt"]);
+}
+
+#[test]
+fn los_errores_de_uso_se_entienden() {
+    let t = Caso::nuevo();
+    let r = t.ordenar(&["d", "--i"]);
+    assert_eq!(r.codigo, 1);
+    let e = "opción ambigua: --i puede ser --incluir-ocultos, --igual";
+    assert!(r.err.contains(e), "{}", r.err);
+}
+
+#[cfg(unix)]
+#[test]
+fn un_nombre_no_puede_darle_ordenes_a_la_terminal() {
+    let t = Caso::nuevo();
+    let c = t.carpeta();
+    mk(&c.join("a\u{1b}[2Jb.txt"));
+    let r = t.ordenar(&[s(&c)]);
+    assert!(r.out.contains("a\u{fffd}[2Jb.txt"), "{:?}", r.out);
 }

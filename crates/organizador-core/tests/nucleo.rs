@@ -1,4 +1,5 @@
-//! Pruebas del núcleo (port de `tests/test_nucleo.py`), con las 7 reglas de seguridad.
+//! Pruebas del núcleo: ordenar, no pisar nada, no tocar lo que no hay que tocar y volver
+//! atrás.
 
 mod common;
 
@@ -8,10 +9,14 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use organizador_core::historial;
+use organizador_core::historial::Registro;
 use organizador_core::nucleo::{
-    self, aplicar, aplicar_con, deshacer, motivo_rechazo, planificar, Modo, Opciones, Plan,
+    self, aplicar, aplicar_con, ejecutar, motivo_rechazo, planificar, Ejecucion, Lugares, Modo,
+    Opciones, Plan, Reversion, Seguimiento,
 };
+use organizador_core::protegidos::Motivo;
 use organizador_core::rutas::EstiloRuta;
+use organizador_core::textos::ClaseFallo;
 use organizador_core::Error;
 
 fn plan(c: &Path, modo: Modo, o: &Opciones) -> Plan {
@@ -27,6 +32,26 @@ fn rec() -> Opciones {
         recursivo: true,
         ..Opciones::default()
     }
+}
+
+fn deshacer(r: &Registro) -> Reversion {
+    nucleo::deshacer(r).expect("deshacer")
+}
+
+fn guardando<'a>() -> Ejecucion<'a> {
+    Ejecucion {
+        guardar: true,
+        ..Ejecucion::default()
+    }
+}
+
+/// Nombre y motivo de lo que no se toca, sin lo que está en todas las carpetas.
+fn omitidos(p: &Plan) -> Vec<(String, Motivo)> {
+    p.omitidos
+        .iter()
+        .filter(|o| !o.motivo.discreto())
+        .map(|o| (nombre(&o.ruta), o.motivo))
+        .collect()
 }
 
 fn origenes(p: &Plan) -> Vec<String> {
@@ -165,12 +190,30 @@ fn excluir_patrones() {
     let c = env.carpeta();
     mk(&c.join("a.jpg"));
     mk(&c.join("b.tmp"));
+    mk(&c.join("C.TMP"));
     mk(&c.join("borrador_1.txt"));
     let o = Opciones {
-        excluir: vec!["*.tmp".into(), "borrador*".into()],
+        excluir: vec!["*.tmp".into(), "Borrador*".into()],
         ..Opciones::default()
     };
     assert_eq!(origenes(&plan(&c, Modo::Tipo, &o)), ["a.jpg"]);
+}
+
+/// Windows esconde las terminaciones, así que se escribe el nombre como se lo ve.
+#[test]
+fn excluir_por_el_nombre_que_se_ve() {
+    for (patron, si, no) in [
+        ("presupuesto", "Presupuesto.xlsx", "Presupuesto 2024.xlsx"),
+        ("iso", "DISCO.iso", "isometrico.dwg"),
+        ("gz", "copia.tar.gz", "copia.tgz"),
+        ("copia", "copia.tar.gz", "copia.vieja.gz"),
+        ("informe.v2", "Informe.V2.pdf", "informe.v2.1.pdf"),
+        ("foto [1]", "foto [1].jpg", "foto 1.jpg"),
+        ("foto [1].jpg", "foto [1].jpg", "foto [1].png"),
+    ] {
+        assert!(nucleo::excluye(patron, si), "{patron} y {si}");
+        assert!(!nucleo::excluye(patron, no), "{patron} y {no}");
+    }
 }
 
 #[test]
@@ -401,14 +444,24 @@ fn motivo(ruta: &str) -> Option<String> {
     } else {
         EstiloRuta::Posix
     };
-    motivo_rechazo(ruta, estilo, None)
+    motivo_rechazo(ruta, estilo, &Lugares::default())
+}
+
+fn con_personal(personal: &str) -> Lugares {
+    Lugares {
+        personal: Some(personal.to_string()),
+        ..Lugares::default()
+    }
 }
 
 #[test]
 fn rechaza_raiz_posix() {
     let m = motivo("/").expect("rechazada");
     assert!(m.contains("raíz"));
-    assert_eq!(m, "'/' es la raíz del sistema; no se puede organizar.");
+    assert_eq!(
+        m,
+        "'/' es la raíz del sistema: elegí una carpeta de adentro."
+    );
 }
 
 #[test]
@@ -419,7 +472,7 @@ fn rechaza_raiz_windows() {
     }
     assert_eq!(
         motivo("c:/").unwrap(),
-        "'c:\\' es la raíz del sistema; no se puede organizar."
+        "'c:\\' es la raíz del sistema: elegí una carpeta de adentro."
     );
 }
 
@@ -472,19 +525,71 @@ fn acepta_rutas_normales() {
 
 #[test]
 fn rechaza_home_en_ambos_estilos() {
-    let m = motivo_rechazo("/home/ana", EstiloRuta::Posix, Some("/home/ana/")).unwrap();
-    assert!(m.contains("personal"));
-    assert!(motivo_rechazo("/home/ana/Descargas", EstiloRuta::Posix, Some("/home/ana")).is_none());
-    let m = motivo_rechazo("c:\\users\\ANA", EstiloRuta::Windows, Some("C:/Users/ana")).unwrap();
-    assert!(m.contains("personal"));
+    let posix = |r| motivo_rechazo(r, EstiloRuta::Posix, &con_personal("/home/ana/"));
+    assert!(posix("/home/ana").unwrap().contains("personal"));
+    assert_eq!(posix("/home/ana/Descargas"), None);
+    let win = |r| motivo_rechazo(r, EstiloRuta::Windows, &con_personal("C:/Users/ana"));
+    assert!(win("c:\\users\\ANA").unwrap().contains("personal"));
+    assert_eq!(win("C:\\Users\\ana\\Downloads"), None);
+}
+
+#[test]
+fn rechaza_lo_que_contiene_a_la_carpeta_personal_y_la_de_otros() {
+    let win = |r| motivo_rechazo(r, EstiloRuta::Windows, &con_personal("C:\\Users\\Ana"));
+    assert!(win("C:\\Users").unwrap().contains("personales"));
+    assert!(win("c:\\users\\Beto").unwrap().contains("otra persona"));
+    // `Ana2` no es `Ana`, pero también es de alguien; `Public` es de todos.
+    assert!(win("C:\\Users\\Ana2").unwrap().contains("otra persona"));
+    assert_eq!(win("C:\\Users\\Public"), None);
+    assert_eq!(win("C:\\Users\\Public\\Documents"), None);
+    let posix = |r| motivo_rechazo(r, EstiloRuta::Posix, &con_personal("/home/ana"));
+    assert!(posix("/home").unwrap().contains("personales"));
+    assert!(posix("/home/beto").unwrap().contains("otra persona"));
+}
+
+#[test]
+fn rechaza_donde_los_programas_guardan_lo_suyo() {
+    let mut l = con_personal("C:\\Users\\Ana");
+    l.temporales = Some("C:\\Users\\Ana\\AppData\\Local\\Temp".to_string());
+    l.datos = Some("C:\\Users\\Ana\\.organizador".to_string());
+    let win = |r| motivo_rechazo(r, EstiloRuta::Windows, &l);
+    for r in [
+        "C:\\Users\\Ana\\AppData",
+        "C:\\users\\ana\\appdata\\Roaming\\Zoom",
+        "C:\\Users\\Ana\\.ssh",
+        "C:\\Users\\Ana\\.organizador",
+        "C:\\Users\\Ana\\.organizador\\historial",
+        "D:\\SteamLibrary\\steamapps\\common\\Juego",
+        "D:\\XboxGames",
+        "C:\\Windows.old\\Users",
+        "C:\\ProgramData\\App",
+    ] {
+        assert!(win(r).is_some(), "{r}");
+    }
+    for r in [
+        // Adentro de los temporales sí: ahí se descomprimen cosas.
+        "C:\\Users\\Ana\\AppData\\Local\\Temp\\cosas",
+        "C:\\Users\\Ana\\Desktop",
+        "D:\\",
+        "E:\\Fotos",
+        "\\\\nas\\fotos\\",
+    ] {
+        assert_eq!(win(r), None, "{r}");
+    }
+    let posix = |r| motivo_rechazo(r, EstiloRuta::Posix, &con_personal("/home/ana"));
+    assert!(posix("/home/ana/.config/x").is_some());
+    assert_eq!(posix("/home/ana/Proyectos/.x"), None);
 }
 
 #[test]
 fn rechaza_raiz_real() {
     let env = Entorno::nuevo();
     let _ = &env;
-    let cwd = std::env::current_dir().unwrap();
-    let raiz = cwd.ancestors().last().unwrap().to_path_buf();
+    let raiz = if cfg!(windows) {
+        PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap()))
+    } else {
+        PathBuf::from("/")
+    };
     let e = planificar(&raiz, Modo::Tipo, &Opciones::default()).unwrap_err();
     assert!(e.to_string().contains("raíz"), "{e}");
 }
@@ -556,10 +661,12 @@ fn recursivo_saltea_proyectos_y_avisa() {
     };
     let p = plan(&c, Modo::Tipo, &o);
     assert_eq!(origenes(&p), ["a.jpg"]);
-    assert_eq!(p.avisos.len(), 3);
-    assert!(p.avisos.iter().any(|a| a.contains("proyecto")));
-    assert!(p.avisos[0].starts_with("Se salteó '"));
-    assert!(p.avisos[0].ends_with("': parece un proyecto (contiene .git o node_modules)."));
+    let esperado = |n: &str| (n.to_string(), Motivo::Proyecto);
+    assert_eq!(
+        omitidos(&p),
+        [esperado("proyecto"), esperado("vendor"), esperado("web")]
+    );
+    assert!(p.omitidos.iter().all(|o| o.es_carpeta));
 }
 
 #[test]
@@ -570,7 +677,7 @@ fn no_recursivo_no_mira_proyectos() {
     mk(&c.join("a.jpg"));
     let p = tipo(&c);
     assert_eq!(p.len(), 1);
-    assert!(p.avisos.is_empty());
+    assert!(p.avisos.is_empty() && omitidos(&p).is_empty());
 }
 
 #[test]
@@ -581,7 +688,8 @@ fn recursivo_rechaza_raiz_que_es_proyecto() {
     mk(&c.join("a.jpg"));
     let e = planificar(&c, Modo::Tipo, &rec()).unwrap_err();
     assert!(e.to_string().contains("proyecto"));
-    assert!(e.to_string().ends_with("; no se organiza con --recursivo."));
+    // Los sueltos de esa carpeta sí se pueden ordenar.
+    assert_eq!(origenes(&tipo(&c)), ["a.jpg"]);
 }
 
 // ---------------------------------------- regla 5: fallos a mitad
@@ -604,7 +712,7 @@ fn fallo_a_mitad_sigue_y_registra_solo_lo_movido() {
     mk(&c.join("b.jpg"));
     mk(&c.join("c.jpg"));
     let p = tipo(&c);
-    let reg = aplicar_con(&p, true, &mut falla_con_b, &mut |_, _| {}).unwrap();
+    let reg = aplicar_con(&p, guardando(), &mut falla_con_b).unwrap();
     let movidos: Vec<String> = reg
         .movimientos
         .iter()
@@ -623,6 +731,29 @@ fn fallo_a_mitad_sigue_y_registra_solo_lo_movido() {
         .all(|m| !m.origen.contains("b.jpg")));
 }
 
+/// Si uno del grupo no se puede mover y el que ya se había movido no puede volver, ese figura
+/// solo entre los que se movieron.
+#[test]
+fn lo_que_no_pudo_volver_con_su_grupo_se_cuenta_una_vez() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("peli.mkv"));
+    mk(&c.join("peli.srt"));
+    let p = tipo(&c);
+    assert_eq!(p.len(), 2);
+    let mut vueltas = 0;
+    let mut mover = |o: &Path, d: &Path| -> io::Result<()> {
+        vueltas += 1;
+        match vueltas {
+            1 => nucleo::mover_archivo(o, d),
+            _ => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+        }
+    };
+    let reg = aplicar_con(&p, guardando(), &mut mover).unwrap();
+    assert_eq!((reg.movimientos.len(), reg.fallos.len()), (1, 1));
+    assert_ne!(reg.movimientos[0].origen, reg.fallos[0].origen);
+}
+
 #[test]
 fn si_todo_falla_no_se_guarda_historial_ni_quedan_carpetas() {
     let env = Entorno::nuevo();
@@ -631,7 +762,7 @@ fn si_todo_falla_no_se_guarda_historial_ni_quedan_carpetas() {
     let p = tipo(&c);
     let mut siempre_falla =
         |_: &Path, _: &Path| -> io::Result<()> { Err(io::Error::other("archivo en uso")) };
-    let reg = aplicar_con(&p, true, &mut siempre_falla, &mut |_, _| {}).unwrap();
+    let reg = aplicar_con(&p, guardando(), &mut siempre_falla).unwrap();
     assert!(reg.movimientos.is_empty());
     assert_eq!(reg.fallos.len(), 1);
     assert_eq!(reg.fallos[0].error, "archivo en uso");
@@ -640,9 +771,8 @@ fn si_todo_falla_no_se_guarda_historial_ni_quedan_carpetas() {
 }
 
 #[test]
-fn fallo_real_destino_bloqueado_por_un_archivo() {
-    // Sin simulaciones: "Imágenes" es un archivo (excluido del plan), así que no se
-    // puede crear la carpeta de destino y el movimiento falla de verdad.
+fn un_archivo_con_el_nombre_de_la_carpeta_no_la_bloquea() {
+    // "Imágenes" es un archivo que se queda: los demás van a otra carpeta parecida.
     let env = Entorno::nuevo();
     let c = env.carpeta();
     mk(&c.join("a.jpg"));
@@ -651,17 +781,62 @@ fn fallo_real_destino_bloqueado_por_un_archivo() {
         excluir: vec!["Imágenes".into()],
         ..Opciones::default()
     };
-    let p = plan(&c, Modo::Tipo, &o);
-    let reg = aplicar(&p, true).unwrap();
-    assert!(reg.movimientos.is_empty());
-    assert_eq!(reg.fallos.len(), 1);
-    assert!(c.join("a.jpg").exists());
-    assert!(c.join("Imágenes").is_file());
-    assert!(historial::listar().unwrap().is_empty());
+    let reg = aplicar(&plan(&c, Modo::Tipo, &o), true).unwrap();
+    assert!(reg.fallos.is_empty());
+    assert_eq!(archivos(&c), ["Imágenes", "Imágenes (archivos)/a.jpg"]);
+    assert!(plan(&c, Modo::Tipo, &o).is_empty());
+    assert!(deshacer(&reg).fallos.is_empty());
+    assert_eq!(archivos(&c), ["Imágenes", "a.jpg"]);
+
+    // Si él también se va, sale primero y la carpeta se llama como siempre.
+    for (n, contenido) in [("PDF", "%PDF-1.4 x"), ("2024", "x"), ("x.pdf", "x")] {
+        crear(&c.join(n), contenido, Some(ts(2024, 5, 1)));
+    }
+    let antes = archivos(&c);
+    let reg = aplicar(&tipo(&c), true).unwrap();
+    assert!(reg.fallos.is_empty(), "{:?}", reg.fallos);
+    assert!(c.join("PDF").is_dir() && c.join("PDF/x.pdf").is_file());
+    // Es un PDF, pero no puede ir adentro de una carpeta con su mismo nombre.
+    assert!(c.join("PDF (archivos)/PDF").is_file());
+    assert!(c.join("Imágenes").is_dir());
+    let e = nucleo::ensayar_deshacer(&reg);
+    assert_eq!((e.vuelven, e.ocupados), (antes.len(), 0));
+    let r = deshacer(&reg);
+    assert!(r.fallos.is_empty() && r.saltados.is_empty(), "{r:?}");
+    assert_eq!(archivos(&c), antes);
+    assert_eq!(nombres(&c).len(), antes.len(), "sin carpetas de más");
+    // Lo mismo por fecha, con un archivo que se llama como un año.
+    let reg = aplicar(&plan(&c, Modo::Fecha, &Opciones::default()), true).unwrap();
+    assert!(reg.fallos.is_empty(), "{:?}", reg.fallos);
+    assert_eq!(archivos(&c).len(), antes.len());
+    assert!(deshacer(&reg).fallos.is_empty());
+    assert_eq!(archivos(&c), antes);
+    // «PDF (archivos)» es del programa: al ordenar de nuevo no se desarma.
+    for modo in [Modo::Tipo, Modo::Fecha] {
+        let reg = aplicar(&plan(&c, modo, &rec()), true).unwrap();
+        assert!(plan(&c, modo, &rec()).is_empty(), "{modo}");
+        deshacer(&reg);
+    }
 }
 
 #[test]
-fn origen_desaparecido_es_fallo() {
+fn una_carpeta_con_nombre_de_anio_se_recorre_una_sola_vez() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("2024/05-Mayo/a.pdf"));
+    let o = Opciones {
+        reacomodar: organizador_core::nucleo::Reacomodar::Todo,
+        ..rec()
+    };
+    for modo in Modo::todos() {
+        assert!(plan(&c, modo, &o).iter().count() <= 1, "{modo}");
+    }
+    assert_eq!(origenes(&plan(&c, Modo::Tipo, &o)), ["a.pdf"]);
+}
+
+/// La persona movió o borró uno entre la vista previa y ordenar: se anota, pero no es una falla.
+#[test]
+fn origen_desaparecido_se_anota_aparte() {
     let env = Entorno::nuevo();
     let c = env.carpeta();
     let a = mk(&c.join("a.jpg"));
@@ -671,10 +846,70 @@ fn origen_desaparecido_es_fallo() {
     let reg = aplicar(&p, true).unwrap();
     assert_eq!(reg.movimientos.len(), 1);
     assert_eq!(reg.fallos.len(), 1);
-    assert_eq!(
-        reg.fallos[0].error,
-        "el archivo ya no existe o no es un archivo regular"
-    );
+    assert_eq!(reg.fallos[0].error, "ya no está en su lugar");
+    assert!(reg.fallos[0].ya_no_estaba() && reg.corte.is_none());
+    let filas = historial::resumenes().unwrap().filas;
+    assert_eq!((filas[0].total, filas[0].fallos), (1, 0));
+}
+
+/// Los que iban con él y siguen ahí no se fueron: esos sí quedaron sin mover.
+#[test]
+fn el_que_iba_con_uno_que_ya_no_esta() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    let video = mk(&c.join("peli.mkv"));
+    mk(&c.join("peli.srt"));
+    mk(&c.join("otra.jpg"));
+    let p = tipo(&c);
+    assert!(p.iter().filter(|m| m.grupo.is_some()).count() == 2);
+    fs::remove_file(video).unwrap();
+    let reg = aplicar(&p, true).unwrap();
+    assert_eq!(archivos(&c), ["Imágenes/otra.jpg", "peli.srt"]);
+    let (idos, fallas): (Vec<_>, Vec<_>) = reg.fallos.iter().partition(|f| f.ya_no_estaba());
+    assert_eq!((idos.len(), fallas.len()), (1, 1));
+    assert!(idos[0].origen.ends_with("peli.mkv"));
+    assert_eq!(fallas[0].clase, Some(ClaseFallo::Cambio));
+    assert_eq!(fallas[0].error, "va junto con otro que ya no está");
+    assert_eq!(historial::resumenes().unwrap().filas[0].fallos, 1);
+}
+
+/// Con el disco desconectado tampoco están los archivos, pero eso sí hay que decirlo.
+#[test]
+fn si_falta_la_carpeta_entera_se_desconecto_el_disco() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    for n in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"] {
+        mk(&c.join(n));
+    }
+    let otro = c.with_file_name("desconectado");
+    let mut n = 0;
+    let mut mover = |o: &Path, d: &Path| -> io::Result<()> {
+        nucleo::mover_archivo(o, d)?;
+        n += 1;
+        if n == 2 {
+            fs::rename(&c, &otro).unwrap();
+        }
+        Ok(())
+    };
+    let reg = aplicar_con(&tipo(&c), guardando(), &mut mover).unwrap();
+    assert_eq!((reg.movimientos.len(), reg.fallos.len()), (2, 1));
+    assert_eq!(reg.corte, Some(historial::Corte::Interrumpida));
+    assert!(!reg.fallos[0].ya_no_estaba());
+    assert_eq!(reg.fallos[0].clase, Some(ClaseFallo::Desconectado));
+    assert_eq!(reg.fallos[0].error, "se desconectó el disco o la red");
+    fs::rename(&otro, &c).unwrap();
+}
+
+/// Si el archivo está y lo que no aparece es otra cosa, no se puede decir que ya no estaba.
+#[test]
+fn no_encontrar_adonde_moverlo_es_una_falla() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    mk(&c.join("a.jpg"));
+    let mut mover = |_: &Path, _: &Path| -> io::Result<()> { Err(io::ErrorKind::NotFound.into()) };
+    let reg = aplicar_con(&tipo(&c), guardando(), &mut mover).unwrap();
+    assert_eq!(reg.fallos[0].clase, Some(ClaseFallo::Otro));
+    assert_eq!(reg.fallos[0].error, "no se encontró adónde moverlo");
 }
 
 // ------------------------------------------------ regla 6: deshacer
@@ -778,10 +1013,7 @@ fn deshacer_destino_reemplazado_por_carpeta() {
     fs::remove_file(c.join("Imágenes/a.jpg")).unwrap();
     fs::create_dir(c.join("Imágenes/a.jpg")).unwrap();
     let res = deshacer(&reg);
-    assert_eq!(
-        res.saltados[0].motivo,
-        "el destino ya no es un archivo regular"
-    );
+    assert_eq!(res.saltados[0].motivo, "en su lugar hay otra cosa");
     assert!(res.restaurados.is_empty());
 }
 
@@ -819,7 +1051,7 @@ fn usa_el_mover_una_vez_por_archivo() {
         llamadas.push((s.to_path_buf(), d.to_path_buf()));
         nucleo::mover_archivo(s, d)
     };
-    aplicar_con(&p, true, &mut mover, &mut |_, _| {}).unwrap();
+    aplicar_con(&p, guardando(), &mut mover).unwrap();
     assert_eq!(llamadas.len(), 1);
     assert!(llamadas[0].0.ends_with("a.jpg"));
 }
@@ -835,7 +1067,17 @@ fn progreso_se_informa_por_cada_movimiento() {
     mk(&c.join("c.zzz"));
     let p = tipo(&c);
     let mut avances = Vec::new();
-    let reg = nucleo::aplicar_con_progreso(&p, true, &mut |h, t| avances.push((h, t))).unwrap();
+    let reg = ejecutar(
+        &p,
+        Ejecucion {
+            seguimiento: Some(Seguimiento {
+                avance: &mut |h, t| avances.push((h, t)),
+                detener: &|| false,
+            }),
+            ..guardando()
+        },
+    )
+    .unwrap();
     assert_eq!(avances, [(1, 3), (2, 3), (3, 3)]);
     assert_eq!(reg.movimientos.len(), 3);
 }
@@ -889,4 +1131,30 @@ fn registro_trae_los_campos_del_original() {
     );
     assert_eq!(reg.fecha.len(), 19);
     assert_eq!(&reg.fecha[10..11], "T");
+}
+
+/// Con `ORGANIZADOR_HOME` los datos pueden quedar dentro de lo que se ordena: llevarse el
+/// historial a otro lado sería perder el deshacer.
+#[test]
+fn el_historial_no_se_ordena() {
+    let env = Entorno::nuevo();
+    let c = env.carpeta();
+    std::env::set_var("ORGANIZADOR_HOME", c.join("cosas/datos"));
+    mk(&c.join("a.jpg"));
+    aplicar(
+        &planificar(&c, Modo::Tipo, &Opciones::default()).unwrap(),
+        true,
+    )
+    .unwrap();
+    mk(&c.join("cosas/b.pdf"));
+    for (recursivo, juntar_carpetas) in [(true, false), (false, true)] {
+        let o = Opciones {
+            recursivo,
+            juntar_carpetas,
+            ..Opciones::default()
+        };
+        let p = planificar(&c, Modo::Tipo, &o).unwrap();
+        let movidos: Vec<String> = p.iter().map(|m| nombre(&m.origen)).collect();
+        assert_eq!(movidos, if recursivo { vec!["b.pdf"] } else { vec![] });
+    }
 }

@@ -1,0 +1,5 @@
+bin.name = "ordenar"
+args = ["~/Descargas", "--aplicar"]
+env.add.ORGANIZADOR_HOME = "h"
+status.code = 1
+fs.sandbox = true

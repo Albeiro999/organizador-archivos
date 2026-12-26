@@ -1,706 +1,336 @@
-//! La aplicación egui: ventana, barra lateral, diálogos de confirmación.
-//!
-//! Las pantallas están en [`crate::ordenar`] y [`crate::historial`]; el estado
-//! y los hilos, en [`crate::modelo`].
-//!
-//! # Variables de entorno de depuración (solo para sacar capturas)
-//!
-//! - `ORGANIZADOR_DEMO_VISTA=historial`: abre en el historial.
-//! - `ORGANIZADOR_DEMO_TEMA=claro|oscuro`: fuerza el tema (no se guarda).
-//! - `ORGANIZADOR_DEMO_MODAL=confirmar|deshacer`: abre ese diálogo al iniciar.
-//! - `ORGANIZADOR_DEMO_BUSCAR=texto`: escribe ese texto en el buscador.
-//! - `ORGANIZADOR_DEMO_ARRASTRE=1`: muestra el realce de "soltar carpetas".
-//! - `ORGANIZADOR_DEMO_ORDENAR=1`: ordena solo apenas está lista la vista previa.
-//! - `ORGANIZADOR_DEMO_TAM=900x600`: tamaño inicial de la ventana (lo lee `main`).
+//! La ventana: une el modelo con lo que se dibuja.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
-use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Id, Layout, Margin, Order, Pos2, Rect,
-    Sense, Stroke, Theme, ThemePreference, Vec2,
-};
+use eframe::egui::accesskit::Action;
+use eframe::egui::{self, vec2, Color32, Theme, ThemePreference, ViewportCommand};
+use organizador_sistema::escritorio::instancia::Instancia;
+use organizador_sistema::escritorio::pantalla;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::config::{Config, PrefTema};
-use crate::iconos::{self, Icono};
-use crate::modelo::{Despertar, Fase, Modelo};
-use crate::resumen::{ClaveGrupo, Listado, Vista};
-use crate::tema;
-use crate::widgets::{self, paleta};
+use crate::ajustes::{Ajustes, Colores, Lectura, Ventana};
+use crate::fallos;
+use crate::modelo::Modelo;
+use crate::pantallas::{Pantallas, Para};
+use crate::pedidos::Pedido;
+use crate::sistema::Sistema;
+use crate::ui::{self, Tema};
 
-/// Pantalla visible.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pantalla {
-    /// Carpetas, opciones y vista previa.
-    Ordenar,
-    /// Operaciones anteriores.
-    Historial,
-}
+/// La ventana más chica en la que se puede trabajar cómodo.
+pub const MINIMO: [f32; 2] = [720.0, 480.0];
 
-/// Diálogo de confirmación abierto.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Dialogo {
-    /// Confirmar "Ordenar N archivos".
-    Ordenar,
-    /// Confirmar deshacer una operación del historial.
-    Deshacer {
-        /// ID de la operación.
-        id: String,
-        /// Carpeta que se había ordenado.
-        carpeta: String,
-        /// Archivos que se devuelven.
-        cantidad: usize,
-        /// Fecha legible.
-        fecha: String,
-    },
-}
-
-/// Lista ya filtrada, guardada hasta que cambie algo.
-pub(crate) struct CacheListado {
-    pub vista: Arc<Vista>,
-    pub consulta: String,
-    pub categoria: Option<String>,
-    pub colapsados: u32,
-    pub listado: Listado,
-}
-
-/// La aplicación.
+/// La ventana.
 pub struct App {
-    pub(crate) m: Modelo,
-    pub(crate) pantalla: Pantalla,
-    pub(crate) busqueda: String,
-    pub(crate) filtro_cat: Option<String>,
-    pub(crate) colapsados: HashSet<ClaveGrupo>,
-    pub(crate) version_colapsados: u32,
-    pub(crate) cache: Option<CacheListado>,
-    pub(crate) dialogo: Option<Dialogo>,
-    pub(crate) accesos: Vec<(&'static str, PathBuf)>,
-    pub(crate) arrastrando: bool,
-    pub(crate) chips_abiertos: bool,
-    tema_aplicado: Option<(PrefTema, Option<Theme>)>,
-    tema_demo: Option<Theme>,
-    demo_ordenar: bool,
-}
-
-fn entorno(nombre: &str) -> Option<String> {
-    std::env::var(nombre).ok().filter(|v| !v.is_empty())
+    /// `None` solo mientras se cierra.
+    modelo: Option<Modelo>,
+    pantallas: Pantallas,
+    instancia: Option<Arc<Instancia>>,
+    con_foco: bool,
+    /// Había algo moviéndose: si termina con la ventana tapada, se avisa.
+    ocupada: bool,
+    /// El selector de carpetas del sistema está abierto.
+    eligiendo: Arc<AtomicBool>,
+    /// Los colores con que se pintó la barra de título.
+    barra: Option<Theme>,
 }
 
 impl App {
-    /// Crea la app; `carpetas` son las que llegaron como argumentos del programa.
-    pub fn nueva(cc: &eframe::CreationContext<'_>, carpetas: Vec<PathBuf>) -> App {
-        tema::aplicar(&cc.egui_ctx);
+    /// Prepara la ventana. `pedido`: lo que se pidió al abrir el programa.
+    pub fn nueva(
+        cc: &eframe::CreationContext,
+        datos: PathBuf,
+        lectura: Lectura,
+        sistema: Arc<dyn Sistema>,
+        instancia: Option<Arc<Instancia>>,
+        pedido: Pedido,
+    ) -> App {
+        if let Some(v) = identificador(cc) {
+            pantalla::poner_icono(v);
+        }
+        ui::instalar(&cc.egui_ctx, pantalla::animaciones());
+        // El tamaño de letra es un ajuste: así se recuerda y se cambia de los dos lados.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        vestir(&cc.egui_ctx, &lectura.ajustes);
+
         let ctx = cc.egui_ctx.clone();
-        let despertar: Despertar = Arc::new(move || ctx.request_repaint());
-        let ruta_config = Config::ruta_por_defecto();
-        let config = ruta_config
-            .as_deref()
-            .map(Config::cargar)
-            .unwrap_or_default();
-        let mut m = Modelo::nuevo(config, ruta_config, despertar);
-        let mut rechazadas = Vec::new();
-        for c in carpetas {
-            if let Err(e) = m.agregar_carpeta(c) {
-                if e != "Esa carpeta ya está en la lista." {
-                    rechazadas.push(e);
-                }
-            }
+        let despertar = Arc::new(move || ctx.request_repaint());
+        if let Some(i) = &instancia {
+            let ctx = cc.egui_ctx.clone();
+            i.al_llegar(move || ctx.request_repaint());
         }
-        m.pedir_historial();
-        let mut app = App::con_modelo(m);
-        if !rechazadas.is_empty() {
-            app.m.aviso = Some(crate::modelo::Aviso {
-                tipo: crate::modelo::TipoAviso::Error,
-                titulo: "No se pudieron agregar algunas carpetas.".into(),
-                detalles: rechazadas,
-                deshacer: Vec::new(),
-            });
-        }
-        app.leer_demo();
-        app
-    }
-
-    fn con_modelo(m: Modelo) -> App {
-        let accesos = [
-            ("Descargas", dirs::download_dir()),
-            ("Escritorio", dirs::desktop_dir()),
-            ("Documentos", dirs::document_dir()),
-            ("Imágenes", dirs::picture_dir()),
-        ]
-        .into_iter()
-        .filter_map(|(n, d)| d.filter(|d| d.is_dir()).map(|d| (n, d)))
-        .collect();
+        let mut modelo = Modelo::nuevo(datos, lectura, sistema, despertar);
+        modelo.atender(pedido);
+        modelo.al_frente(); // recién abierta, ya está al frente
         App {
-            m,
-            pantalla: Pantalla::Ordenar,
-            busqueda: String::new(),
-            filtro_cat: None,
-            colapsados: HashSet::new(),
-            version_colapsados: 0,
-            cache: None,
-            dialogo: None,
-            accesos,
-            arrastrando: false,
-            chips_abiertos: false,
-            tema_aplicado: None,
-            tema_demo: None,
-            demo_ordenar: false,
+            modelo: Some(modelo),
+            pantallas: Pantallas::nuevas(equipo(cc)),
+            instancia,
+            con_foco: true,
+            ocupada: false,
+            eligiendo: Arc::default(),
+            barra: None,
         }
     }
 
-    fn leer_demo(&mut self) {
-        if entorno("ORGANIZADOR_DEMO_VISTA").as_deref() == Some("historial") {
-            self.pantalla = Pantalla::Historial;
-        }
-        self.tema_demo = match entorno("ORGANIZADOR_DEMO_TEMA").as_deref() {
-            Some("claro") => Some(Theme::Light),
-            Some("oscuro") => Some(Theme::Dark),
-            _ => None,
-        };
-        match entorno("ORGANIZADOR_DEMO_MODAL").as_deref() {
-            Some("confirmar") => self.dialogo = Some(Dialogo::Ordenar),
-            Some("deshacer") => {
-                self.dialogo = Some(Dialogo::Deshacer {
-                    id: String::new(),
-                    carpeta: "Descargas".into(),
-                    cantidad: 38,
-                    fecha: "02/12/2026 14:30".into(),
-                })
-            }
-            _ => {}
-        }
-        if let Some(t) = entorno("ORGANIZADOR_DEMO_BUSCAR") {
-            self.busqueda = t;
-        }
-        self.arrastrando = entorno("ORGANIZADOR_DEMO_ARRASTRE").is_some();
-        self.demo_ordenar = entorno("ORGANIZADOR_DEMO_ORDENAR").is_some();
-    }
-
-    /// Cambia de pantalla (al abrir el historial lo vuelve a leer).
-    pub(crate) fn ir_a(&mut self, pantalla: Pantalla) {
-        if self.pantalla != pantalla {
-            self.pantalla = pantalla;
-            if pantalla == Pantalla::Historial {
-                self.m.pedir_historial();
+    /// Lo que pasa aunque no se dibuje nada.
+    fn al_dia(&mut self, ctx: &egui::Context) {
+        let Some(m) = &mut self.modelo else { return };
+        // Cerrándose ya no lee: quien lo mandó abre una ventana nueva.
+        if !m.puede_cerrar() {
+            for t in self.instancia.iter().flat_map(|i| i.recibir()) {
+                m.atender(Pedido::leer(&t));
             }
         }
-    }
-
-    /// Lista filtrada actual (la recalcula solo si cambió algo).
-    pub(crate) fn listado(&mut self) -> Option<(Arc<Vista>, &Listado)> {
-        let vista = self.m.vista.clone()?;
-        let valido = self.cache.as_ref().is_some_and(|c| {
-            Arc::ptr_eq(&c.vista, &vista)
-                && c.consulta == self.busqueda
-                && c.categoria == self.filtro_cat
-                && c.colapsados == self.version_colapsados
+        let (foco, cerrar, sueltas, tamano) = ctx.input(|i| {
+            let v = i.viewport();
+            let sueltas: Vec<PathBuf> = i
+                .raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path())
+                .map(Into::into)
+                .collect();
+            (v.focused, v.close_requested(), sueltas, v.clone())
         });
-        if !valido {
-            let listado = Listado::construir(
-                &vista,
-                &self.busqueda,
-                self.filtro_cat.as_deref(),
-                &self.colapsados,
-            );
-            self.cache = Some(CacheListado {
-                vista: vista.clone(),
-                consulta: self.busqueda.clone(),
-                categoria: self.filtro_cat.clone(),
-                colapsados: self.version_colapsados,
-                listado,
-            });
+        if !sueltas.is_empty() {
+            m.abrir_varias(sueltas);
         }
-        self.cache.as_ref().map(|c| (vista, &c.listado))
+        let foco = foco.unwrap_or(true);
+        if foco && !self.con_foco {
+            m.al_volver();
+        }
+        self.con_foco = foco;
+        recordar_tamano(m, &tamano, ctx.zoom_factor());
+        if cerrar && !m.puede_cerrar() {
+            m.cerrar(false);
+            if !m.puede_cerrar() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+        }
+        let espera = m.tick(Instant::now());
+        if m.al_frente() {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+        let ocupada = m.operacion().is_some();
+        if self.ocupada && !ocupada && !foco {
+            let como = egui::UserAttentionType::Informational;
+            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(como));
+        }
+        self.ocupada = ocupada;
+        if m.puede_cerrar() && !cerrar {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if let Some(e) = espera {
+            ctx.request_repaint_after(e);
+        }
+        vestir(ctx, m.ajustes());
     }
 
-    fn entradas(&mut self, ctx: &egui::Context) {
-        let (sobre, soltados) = ctx.input(|i| {
-            (
-                !i.raw.hovered_files.is_empty(),
-                i.raw
-                    .dropped_files
-                    .iter()
-                    .map(|f| f.path().to_path_buf())
-                    .collect::<Vec<_>>(),
-            )
-        });
-        if entorno("ORGANIZADOR_DEMO_ARRASTRE").is_none() {
-            self.arrastrando = sobre;
-        }
-        if !soltados.is_empty() {
-            let mut errores = Vec::new();
-            for ruta in soltados {
-                if let Err(e) = self.m.agregar_carpeta(ruta) {
-                    errores.push(e);
-                }
-            }
-            if !errores.is_empty() {
-                self.m.aviso = Some(crate::modelo::Aviso {
-                    tipo: crate::modelo::TipoAviso::Error,
-                    titulo: "No se pudieron agregar algunas carpetas.".into(),
-                    detalles: errores,
-                    deshacer: Vec::new(),
-                });
-            }
-            self.pantalla = Pantalla::Ordenar;
-        }
-    }
-
-    fn aplicar_tema(&mut self, ctx: &egui::Context) {
-        let clave = (self.m.tema, self.tema_demo);
-        if self.tema_aplicado == Some(clave) {
+    /// Abre el selector de carpetas del sistema. La ventana sigue andando mientras tanto.
+    fn elegir_carpeta(&self, para: Para, frame: &eframe::Frame) {
+        let Some(m) = &self.modelo else { return };
+        if self.eligiendo.swap(true, Ordering::SeqCst) {
             return;
         }
-        self.tema_aplicado = Some(clave);
-        ctx.set_theme(match (self.tema_demo, self.m.tema) {
-            (Some(t), _) => ThemePreference::from(t),
-            (None, PrefTema::Sistema) => ThemePreference::System,
-            (None, PrefTema::Claro) => ThemePreference::Light,
-            (None, PrefTema::Oscuro) => ThemePreference::Dark,
+        let titulo = match para {
+            Para::Ordenar => "Elegí una carpeta para ordenar",
+            Para::Automatico => "Elegí una carpeta para mantenerla ordenada",
+            Para::Copias => "Elegí dónde buscar copias",
+        };
+        let eleccion = rfd::AsyncFileDialog::new()
+            .set_title(titulo)
+            .set_parent(frame)
+            .pick_folders();
+        let (buzon, abierto) = (m.mensajero(), self.eligiendo.clone());
+        let hilo = std::thread::Builder::new().name("elegir carpeta".into());
+        let r = hilo.spawn(move || {
+            let elegidas = pollster::block_on(eleccion).unwrap_or_default();
+            abierto.store(false, Ordering::SeqCst);
+            let rutas: Vec<PathBuf> = elegidas.iter().map(|e| e.path().to_path_buf()).collect();
+            if !rutas.is_empty() {
+                buzon.enviar(Box::new(move |m| para.usar(m, rutas)));
+            }
         });
+        if let Err(e) = r {
+            self.eligiendo.store(false, Ordering::SeqCst);
+            fallos::anotar(&format!("no se pudo abrir el selector de carpetas: {e}"));
+        }
+    }
+
+    /// La barra de título, de los colores de la ventana.
+    fn pintar_barra(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let tema = ctx.theme();
+        if self.barra == Some(tema) {
+            return;
+        }
+        self.barra = Some(tema);
+        if let Some(v) = identificador(frame) {
+            let t = Tema::del_modo(tema == Theme::Dark);
+            let rgb = |c: Color32| [c.r(), c.g(), c.b()];
+            pantalla::pintar_barra(v, rgb(t.mesa), rgb(t.tinta), t.oscuro);
+        }
+    }
+}
+
+/// Pone los colores y el tamaño de letra que eligió la persona.
+fn vestir(ctx: &egui::Context, a: &Ajustes) {
+    let tema = match a.colores {
+        Colores::Sistema => ThemePreference::System,
+        Colores::Claro => ThemePreference::Light,
+        Colores::Oscuro => ThemePreference::Dark,
+    };
+    if ctx.options(|o| o.theme_preference) != tema {
+        ctx.set_theme(tema);
+    }
+    let escala = a.letra.escala();
+    if (ctx.zoom_factor() - escala).abs() > 0.001 {
+        ctx.set_zoom_factor(escala);
+        // Con la letra más grande hace falta más lugar, pero no más que la pantalla.
+        let entra = pantalla::zona_util().map_or(MINIMO, |z| {
+            [z.ancho * 0.94 / escala, z.alto * 0.92 / escala]
+        });
+        let minimo = vec2(MINIMO[0].min(entra[0]), MINIMO[1].min(entra[1]));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(minimo));
+    }
+}
+
+/// Con qué se está dibujando, para cuando alguien pide ayuda.
+fn equipo(cc: &eframe::CreationContext) -> String {
+    let mut t = String::new();
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Some(w) = &cc.wgpu_render_state {
+        let i = w.adapter.get_info();
+        t = format!(
+            "Dibuja con {:?}: {} ({})\n",
+            i.backend, i.name, i.driver_info
+        );
+    }
+    if t.is_empty() && cc.gl.is_some() {
+        t = "Dibuja con OpenGL\n".into();
+    }
+    if let Some(z) = pantalla::zona_util() {
+        let (ancho, alto) = (z.ancho * z.escala, z.alto * z.escala);
+        t += &format!(
+            "Pantalla de {ancho:.0} × {alto:.0} al {:.0} %",
+            z.escala * 100.0
+        );
+    }
+    t.trim_end().to_string()
+}
+
+/// El `HWND` de la ventana.
+fn identificador(donde: &impl HasWindowHandle) -> Option<isize> {
+    match donde.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// Guarda el tamaño para la próxima vez. Maximizada, se conserva el que tenía antes.
+fn recordar_tamano(m: &mut Modelo, v: &egui::ViewportInfo, escala: f32) {
+    let (Some(r), Some(maximizada)) = (v.inner_rect, v.maximized) else {
+        return;
+    };
+    if v.minimized == Some(true) || v.fullscreen == Some(true) || r.width() < 100.0 {
+        return;
+    }
+    let antes = m.ajustes().ventana;
+    let nueva = match antes {
+        Some(a) if maximizada => Ventana { maximizada, ..a },
+        // Sin contar el tamaño de letra: la ventana se crea antes de aplicarlo.
+        _ => Ventana {
+            ancho: (r.width() * escala).round(),
+            alto: (r.height() * escala).round(),
+            maximizada,
+        },
+    };
+    if antes != Some(nueva) {
+        m.cambiar_ajustes(|a| a.ventana = Some(nueva));
     }
 }
 
 impl eframe::App for App {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.aplicar_tema(ctx);
-        self.entradas(ctx);
-        if let Some(espera) = self.m.tick() {
-            ctx.request_repaint_after(espera);
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, entrada: &mut egui::RawInput) {
+        abrir_es_apretar(entrada);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.al_dia(ctx);
+        self.pintar_barra(ctx, frame);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(m) = &mut self.modelo {
+            self.pantallas.mostrar(ui, m);
         }
-        if self.m.calculando || self.m.fase != Fase::Libre {
-            ctx.request_repaint(); // animaciones de espera
-        }
-        if self.demo_ordenar && self.m.puede_ordenar() && !self.m.calculando {
-            self.demo_ordenar = false;
-            self.m.ordenar();
+        if let Some(para) = self.pantallas.elegir_carpeta() {
+            self.elegir_carpeta(para, frame);
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let p = paleta(ui);
-        let compacta = ui.ctx().content_rect().width() < 1000.0;
-        egui::Panel::left("barra")
-            .exact_size(if compacta { 72.0 } else { tema::ANCHO_BARRA })
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(p.barra)
-                    .stroke(Stroke::new(1.0, p.borde))
-                    .inner_margin(Margin::symmetric(if compacta { 12 } else { 14 }, 18)),
-            )
-            .show(ui, |ui| self.barra_lateral(ui, compacta));
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(p.fondo)
-                    .inner_margin(Margin::same(24)),
-            )
-            .show(ui, |ui| match self.pantalla {
-                Pantalla::Ordenar => self.pantalla_ordenar(ui),
-                Pantalla::Historial => self.pantalla_historial(ui),
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(m) = self.modelo.take() {
+            m.terminar();
+        }
+    }
+}
+
+/// Los botones que tienen un menú se le ofrecen a Windows para «desplegar», no para «apretar»,
+/// y egui solo sabe de apretar. Sin esto no los puede abrir quien maneja la computadora con la
+/// voz o con un lector de pantalla.
+fn abrir_es_apretar(entrada: &mut egui::RawInput) {
+    for e in &mut entrada.events {
+        if let egui::Event::AccessKitActionRequest(pedido) = e {
+            if matches!(pedido.action, Action::Expand | Action::Collapse) {
+                pedido.action = Action::Click;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::widgets::Desplegable;
+    use egui::accesskit::{ActionRequest, TreeId};
+
+    #[test]
+    fn un_menu_se_despliega_sin_raton_ni_teclado() {
+        let ctx = egui::Context::default();
+        ui::instalar(&ctx, false);
+        ctx.enable_accesskit();
+        let mut boton = None;
+        let mut cuadro = |accion: Option<Action>| {
+            let mut entrada = egui::RawInput::default();
+            if let (Some(action), Some(id)) = (accion, boton) {
+                let id: egui::Id = id;
+                let pedido = ActionRequest {
+                    action,
+                    target_tree: TreeId::ROOT,
+                    target_node: id.accesskit_id(),
+                    data: None,
+                };
+                entrada
+                    .events
+                    .push(egui::Event::AccessKitActionRequest(pedido));
+            }
+            abrir_es_apretar(&mut entrada);
+            let mut se_ve = false;
+            let mut salida = ctx.run_ui(entrada, |ui| {
+                let r = Desplegable::nuevo("Por tipo").mostrar(ui, |_| se_ve = true);
+                boton = Some(r.id);
             });
-        self.dialogos(ui.ctx());
-        if self.arrastrando {
-            self.realce_arrastre(ui.ctx());
-        }
-    }
-}
-
-// ---------------------------------------------------------------- barra lateral
-
-impl App {
-    fn barra_lateral(&mut self, ui: &mut egui::Ui, compacta: bool) {
-        let p = paleta(ui);
-        // Marca
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(11), p.acento);
-            iconos::dibujar(
-                ui.painter(),
-                Icono::CarpetaLlena,
-                rect.center(),
-                22.0,
-                p.sobre_acento,
-            );
-            if !compacta {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(egui::RichText::new("Organizador").size(17.0).color(p.texto));
-                    ui.label(
-                        egui::RichText::new("de archivos")
-                            .size(13.0)
-                            .color(p.texto_suave),
-                    );
-                });
-            }
-        });
-        ui.add_space(22.0);
-        let pantallas = [
-            (Pantalla::Ordenar, Icono::Cuadricula, "Ordenar"),
-            (Pantalla::Historial, Icono::Reloj, "Historial"),
-        ];
-        for (pant, icono, texto) in pantallas {
-            if item_nav(ui, icono, texto, self.pantalla == pant, compacta).clicked() {
-                self.ir_a(pant);
-            }
-        }
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            self.selector_tema(ui, compacta);
-        });
-    }
-
-    fn selector_tema(&mut self, ui: &mut egui::Ui, compacta: bool) {
-        let p = paleta(ui);
-        let opciones = [
-            (PrefTema::Sistema, Icono::Monitor, "Según el sistema"),
-            (PrefTema::Claro, Icono::Sol, "Tema claro"),
-            (PrefTema::Oscuro, Icono::Luna, "Tema oscuro"),
-        ];
-        if compacta {
-            // un solo botón que va rotando
-            let actual = opciones
-                .iter()
-                .position(|o| o.0 == self.m.tema)
-                .unwrap_or(0);
-            let (icono, ayuda) = (opciones[actual].1, opciones[actual].2);
-            if widgets::boton_icono(ui, icono, 44.0, &format!("{ayuda} (tocá para cambiar)"))
-                .clicked()
-            {
-                self.m.set_tema(opciones[(actual + 1) % 3].0);
-            }
-            return;
-        }
-        let ancho = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(ancho, 38.0), Sense::hover());
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(tema::RADIO_BOTON + 1),
-            p.campo,
-            Stroke::new(1.0, p.borde),
-            egui::StrokeKind::Inside,
-        );
-        let w = (ancho - 8.0) / 3.0;
-        for (i, (valor, icono, ayuda)) in opciones.into_iter().enumerate() {
-            let celda = Rect::from_min_size(
-                Pos2::new(rect.left() + 4.0 + w * i as f32, rect.top() + 4.0),
-                Vec2::new(w, 30.0),
-            );
-            let r = ui
-                .interact(celda, ui.scope_id().with(("tema", i)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(ayuda);
-            let elegido = self.m.tema == valor;
-            if elegido {
-                ui.painter().rect(
-                    celda,
-                    CornerRadius::same(tema::RADIO_BOTON - 3),
-                    p.acento_suave,
-                    Stroke::new(1.0, p.acento),
-                    egui::StrokeKind::Inside,
-                );
-            } else if r.hovered() {
-                ui.painter().rect_filled(
-                    celda,
-                    CornerRadius::same(tema::RADIO_BOTON - 3),
-                    p.tarjeta_suave,
-                );
-            }
-            let color = if elegido {
-                p.acento_texto
-            } else {
-                p.texto_suave
-            };
-            iconos::dibujar(ui.painter(), icono, celda.center(), 17.0, color);
-            if r.clicked() {
-                self.m.set_tema(valor);
-            }
-        }
-        ui.label(egui::RichText::new("Tema").size(13.0).color(p.texto_suave));
-    }
-}
-
-fn item_nav(
-    ui: &mut egui::Ui,
-    icono: Icono,
-    texto: &str,
-    elegido: bool,
-    compacta: bool,
-) -> egui::Response {
-    let p = paleta(ui);
-    let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
-    let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if elegido {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(11), p.acento_suave);
-    } else if r.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(11), p.tarjeta_suave);
-    }
-    let color = if elegido {
-        p.acento_texto
-    } else if r.hovered() {
-        p.texto
-    } else {
-        p.texto_suave
-    };
-    if compacta {
-        iconos::dibujar(ui.painter(), icono, rect.center(), 22.0, color);
-        return r.on_hover_text(texto);
-    }
-    iconos::dibujar(
-        ui.painter(),
-        icono,
-        Pos2::new(rect.left() + 24.0, rect.center().y),
-        21.0,
-        color,
-    );
-    ui.painter().text(
-        Pos2::new(rect.left() + 46.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        texto,
-        FontId::proportional(16.0),
-        color,
-    );
-    r
-}
-
-// ---------------------------------------------------------------------- diálogos
-
-impl App {
-    fn dialogos(&mut self, ctx: &egui::Context) {
-        let Some(dialogo) = self.dialogo.clone() else {
-            return;
+            salida.textures_delta.clear();
+            se_ve
         };
-        let p = tema::paleta(ctx.global_style().visuals.dark_mode);
-        let marco = egui::Frame::new()
-            .fill(p.tarjeta)
-            .stroke(Stroke::new(1.0, p.borde))
-            .corner_radius(CornerRadius::same(18))
-            .inner_margin(Margin::same(26))
-            .shadow(ctx.global_style().visuals.window_shadow);
-        let respuesta = egui::Modal::new(Id::unique("dialogo"))
-            .frame(marco)
-            .backdrop_color(Color32::from_black_alpha(
-                if p.fondo == tema::OSCURO.fondo {
-                    170
-                } else {
-                    90
-                },
-            ))
-            .show(ctx, |ui| {
-                ui.set_width(440.0);
-                match &dialogo {
-                    Dialogo::Ordenar => self.contenido_confirmar_ordenar(ui),
-                    Dialogo::Deshacer {
-                        carpeta,
-                        cantidad,
-                        fecha,
-                        id,
-                    } => self.contenido_confirmar_deshacer(ui, id, carpeta, *cantidad, fecha),
-                }
-            });
-        let (cerrar, confirmar) = respuesta.inner;
-        if confirmar {
-            match dialogo {
-                Dialogo::Ordenar => self.m.ordenar(),
-                Dialogo::Deshacer { id, .. } => {
-                    if id.is_empty() {
-                        self.m.deshacer_ultimo();
-                    } else {
-                        self.m.deshacer_ids(vec![id]);
-                    }
-                }
-            }
-            self.dialogo = None;
-        } else if cerrar || respuesta.should_close() {
-            self.dialogo = None;
-        }
+        assert!(!cuadro(None));
+        cuadro(Some(Action::Expand));
+        assert!(cuadro(None), "no se abrió");
+        cuadro(Some(Action::Collapse));
+        assert!(!cuadro(None), "no se cerró");
     }
-
-    /// Devuelve `(cancelar, confirmar)`.
-    fn contenido_confirmar_ordenar(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
-        let p = paleta(ui);
-        let n = self.m.archivos_a_mover();
-        ui.label(
-            egui::RichText::new(format!(
-                "¿Ordenar {}?",
-                organizador_core::controlador::plural(n, "archivo", "archivos")
-            ))
-            .text_style(tema::titulo())
-            .color(p.texto),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            egui::RichText::new(
-                "Los archivos se mueven a subcarpetas dentro de cada carpeta. No se borra nada y podés deshacerlo cuando quieras.",
-            )
-            .color(p.texto_suave),
-        );
-        ui.add_space(8.0);
-        if let Some(v) = self.m.vista.clone() {
-            egui::Frame::new()
-                .fill(p.campo)
-                .corner_radius(CornerRadius::same(tema::RADIO_BOTON))
-                .inner_margin(Margin::symmetric(14, 10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    for r in v.raices.iter().filter(|r| r.archivos > 0).take(5) {
-                        let nombre = r
-                            .ruta
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| r.ruta.display().to_string());
-                        let (rect, resp) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 24.0),
-                            Sense::hover(),
-                        );
-                        iconos::dibujar(
-                            ui.painter(),
-                            Icono::CarpetaLlena,
-                            Pos2::new(rect.left() + 9.0, rect.center().y),
-                            17.0,
-                            p.acento_texto,
-                        );
-                        let cant = format!(
-                            "{} {}",
-                            r.archivos,
-                            if r.archivos == 1 {
-                                "archivo"
-                            } else {
-                                "archivos"
-                            }
-                        );
-                        let wc = widgets::ancho_texto(ui, &cant, &FontId::proportional(14.0));
-                        ui.painter().text(
-                            Pos2::new(rect.right(), rect.center().y),
-                            Align2::RIGHT_CENTER,
-                            &cant,
-                            FontId::proportional(14.0),
-                            p.texto_suave,
-                        );
-                        widgets::texto_en_fila(
-                            ui.painter(),
-                            rect.left() + 26.0,
-                            rect.center().y,
-                            &nombre,
-                            FontId::proportional(15.0),
-                            p.texto,
-                            rect.width() - wc - 40.0,
-                        );
-                        resp.on_hover_text(r.ruta.display().to_string());
-                    }
-                    if v.raices.iter().filter(|r| r.archivos > 0).count() > 5 {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "… y {} carpetas más",
-                                v.raices.iter().filter(|r| r.archivos > 0).count() - 5
-                            ))
-                            .color(p.texto_suave),
-                        );
-                    }
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} · {}",
-                            organizador_core::controlador::plural(
-                                v.carpetas_destino(),
-                                "carpeta de destino",
-                                "carpetas de destino"
-                            ),
-                            crate::resumen::formatear_bytes(v.bytes)
-                        ))
-                        .size(13.5)
-                        .color(p.texto_suave),
-                    );
-                });
-        }
-        ui.add_space(10.0);
-        botones_dialogo(ui, "Ordenar ahora", true)
-    }
-
-    fn contenido_confirmar_deshacer(
-        &mut self,
-        ui: &mut egui::Ui,
-        id: &str,
-        carpeta: &str,
-        cantidad: usize,
-        fecha: &str,
-    ) -> (bool, bool) {
-        let p = paleta(ui);
-        ui.label(
-            egui::RichText::new("¿Deshacer esta operación?")
-                .text_style(tema::titulo())
-                .color(p.texto),
-        );
-        ui.add_space(4.0);
-        let donde = if id.is_empty() && fecha.is_empty() {
-            String::new()
-        } else {
-            format!(" del {fecha}")
-        };
-        ui.label(
-            egui::RichText::new(format!(
-                "Vas a devolver {} a su lugar original en «{}»{}. Los archivos que hayas cambiado o borrado después se saltean.",
-                organizador_core::controlador::plural(cantidad, "archivo", "archivos"),
-                carpeta,
-                donde
-            ))
-            .color(p.texto_suave),
-        );
-        ui.add_space(14.0);
-        botones_dialogo(ui, "Sí, deshacer", true)
-    }
-
-    fn realce_arrastre(&self, ctx: &egui::Context) {
-        let p = tema::paleta(ctx.global_style().visuals.dark_mode);
-        let pintor = ctx.layer_painter(egui::LayerId::new(
-            Order::Foreground,
-            Id::unique("arrastre"),
-        ));
-        let area = ctx.content_rect();
-        pintor.rect_filled(area, 0.0, p.fondo.gamma_multiply(0.82));
-        let marco = area.shrink(18.0);
-        pintor.rect_filled(
-            marco,
-            CornerRadius::same(20),
-            p.acento_suave.gamma_multiply(0.9),
-        );
-        widgets::borde_punteado(&pintor, marco, 20.0, Stroke::new(2.5, p.acento));
-        iconos::dibujar(
-            &pintor,
-            Icono::CarpetaLlena,
-            marco.center() - Vec2::new(0.0, 36.0),
-            56.0,
-            p.acento_texto,
-        );
-        pintor.text(
-            marco.center() + Vec2::new(0.0, 22.0),
-            Align2::CENTER_CENTER,
-            "Soltá las carpetas para agregarlas",
-            FontId::proportional(22.0),
-            p.acento_texto,
-        );
-    }
-}
-
-/// Fila de botones "Cancelar / Confirmar". Devuelve `(cancelar, confirmar)`.
-fn botones_dialogo(ui: &mut egui::Ui, texto_ok: &str, activo: bool) -> (bool, bool) {
-    let mut res = (false, false);
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if widgets::boton_primario(ui, texto_ok, activo, None).clicked() {
-            res.1 = true;
-        }
-        if widgets::boton(ui, None, "Cancelar", true).clicked() {
-            res.0 = true;
-        }
-    });
-    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        res.1 = activo;
-    }
-    res
 }

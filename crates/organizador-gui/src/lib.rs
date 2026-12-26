@@ -1,15 +1,18 @@
-//! Organizador de archivos: aplicación de escritorio (eframe/egui).
-//!
-//! Los módulos sin dependencia de ventanas (`config`, `resumen`, `modelo`) se
-//! pueden probar sin abrir nada; `app`, `widgets`, `iconos` y `tema` dibujan.
+//! Aplicación de escritorio del organizador de archivos (eframe/egui).
 #![forbid(unsafe_code)]
 
+pub mod ajustes;
 pub mod app;
-pub mod config;
-pub mod historial;
-pub mod iconos;
+pub mod argumentos;
+pub mod fallos;
+pub mod formato;
+pub mod miniaturas;
 pub mod modelo;
-pub mod ordenar;
-pub mod resumen;
-pub mod tema;
-pub mod widgets;
+pub mod pantallas;
+pub mod pedidos;
+pub mod segundo_plano;
+pub mod sistema;
+pub mod textos;
+pub mod trabajos;
+pub mod ui;
+pub mod vista;

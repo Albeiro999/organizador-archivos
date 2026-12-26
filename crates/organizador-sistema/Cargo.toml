@@ -1,0 +1,61 @@
+[package]
+name = "organizador-sistema"
+description = "Lo que depende del sistema operativo: mover sin pisar, atributos de Windows, integración con el escritorio."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "organizador_sistema"
+
+[features]
+# Bandeja, avisos, arranque con la sesión, menú contextual. Solo lo usa la ventana.
+escritorio = [
+    "dep:tray-icon",
+    "dep:windows",
+    "dep:windows-core",
+    "windows-sys/Wdk_System_SystemServices",
+    "windows-sys/Win32_Graphics_Dwm",
+    "windows-sys/Win32_Graphics_Gdi",
+    "windows-sys/Win32_Networking_WinHttp",
+    "windows-sys/Win32_Security",
+    "windows-sys/Win32_System_Com",
+    "windows-sys/Win32_System_LibraryLoader",
+    "windows-sys/Win32_System_Registry",
+    "windows-sys/Win32_System_SystemInformation",
+    "windows-sys/Win32_System_Threading",
+    "windows-sys/Win32_UI_HiDpi",
+    "windows-sys/Win32_UI_Input_KeyboardAndMouse",
+    "windows-sys/Win32_UI_Shell_Common",
+    "windows-sys/Win32_UI_WindowsAndMessaging",
+]
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.29", default-features = false, optional = true }
+# Para los avisos, que no existen en la interfaz clásica de Windows, y para la Papelera, a la
+# que hay que saber decirle que no.
+windows = { version = "0.62", optional = true, features = [
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
+# La que usa `windows`: `implement` la busca por su nombre.
+windows-core = { version = "0.62", optional = true }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemInformation",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true

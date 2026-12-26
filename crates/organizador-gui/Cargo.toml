@@ -3,23 +3,47 @@ name = "organizador-gui"
 description = "Aplicación de escritorio (eframe/egui) del organizador de archivos."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "organizador"
 path = "src/main.rs"
 
 [dependencies]
-dirs = "7.0.0"
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+chrono.workspace = true
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 organizador-core = { path = "../organizador-core" }
+organizador-sistema = { path = "../organizador-sistema", features = ["escritorio"] }
+pollster = "1"
+raw-window-handle = "0.6"
 rfd = "0.18.0"
 serde.workspace = true
 serde_json.workspace = true
 
+# Windows y macOS dibujan con DirectX 12 / Metal; si eso falla se usa OpenGL.
+# DirectX 12 trae un renderizador por software (WARP), así que abre incluso en
+# equipos sin placa de video, máquinas virtuales y escritorio remoto.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wgpu_no_default_features", "glow", "accesskit", "clipboard", "system_fonts"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "accesskit", "clipboard", "system_fonts", "x11", "wayland"] }
+
 [dev-dependencies]
+egui_kittest = "0.38"
 tempfile.workspace = true
 
-[target.'cfg(windows)'.build-dependencies]
-winresource = "0.1"
+[build-dependencies]
+winresource.workspace = true

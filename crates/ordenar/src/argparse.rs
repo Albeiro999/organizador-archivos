@@ -121,7 +121,7 @@ pub struct Salida {
     pub stderr: String,
 }
 
-const TRADUCCIONES: [(&str, &str); 8] = [
+const TRADUCCIONES: [(&str, &str); 10] = [
     (
         "the following arguments are required:",
         "faltan argumentos obligatorios:",
@@ -132,6 +132,8 @@ const TRADUCCIONES: [(&str, &str); 8] = [
     ("choose from", "opciones válidas:"),
     ("not allowed with argument", "no se puede usar junto con"),
     ("ambiguous option:", "opción ambigua:"),
+    (" could match ", " puede ser "),
+    ("ignored explicit argument", "no lleva ningún valor, y dice"),
     ("argument ", "argumento "),
 ];
 
