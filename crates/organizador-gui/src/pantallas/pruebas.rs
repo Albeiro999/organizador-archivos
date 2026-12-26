@@ -853,6 +853,26 @@ fn nada_se_encima_con_letra_mas_grande() {
     revisar_lugares(Letra::MasGrande);
 }
 
+/// En la ventana más chica y con la letra más grande, lo que se desplaza termina antes de los
+/// botones de abajo.
+#[test]
+fn el_resultado_no_tapa_los_botones() {
+    let b = Banco::nuevo();
+    let d = b.carpeta("Descargas", &["a.jpg", "b.pdf", "c.mp3", "d.zip"]);
+    let e = Letra::MasGrande.escala();
+    let mut x = Mesa::nueva(b, (720.0 / e).floor(), (480.0 / e).floor());
+    x.m().cambiar_ajustes(|a| a.letra = Letra::MasGrande);
+    x.m().abrir(&d);
+    x.quieta();
+    x.m().ordenar(false);
+    x.quieta();
+    x.esperar("Listo, 4 archivos ordenados");
+    assert!(x.dice("Que no se vuelva a desordenar"));
+    let barra = x.boton("Barra de desplazamiento").rect();
+    let abrir = x.boton("Abrir Descargas").rect();
+    assert!(barra.bottom() <= abrir.top(), "{barra:?} {abrir:?}");
+}
+
 /// Escribir una regla va diciendo qué falta y qué va a pasar; al volver, la carpeta abierta ya la
 /// tiene en cuenta; y se puede cambiar sin hacerla de nuevo.
 #[test]
