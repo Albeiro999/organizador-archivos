@@ -71,6 +71,15 @@ pub(crate) fn traer(ui: &Ui, r: &Response, rect: Rect) {
     }
 }
 
+/// Lleva el foco a algo que ya se dibujó en este cuadro y lo trae a la vista: para el próximo ya
+/// lo tenía, y [`traer`] no se entera.
+pub(crate) fn llevar(ui: &Ui, id: Id) {
+    ui.memory_mut(|m| m.request_focus(id));
+    if let Some(r) = ui.ctx().read_response(id) {
+        ui.scroll_to_rect(r.rect.expand(6.0), None);
+    }
+}
+
 /// De a cuánto se mueve cada tecla en una lista.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pasos {

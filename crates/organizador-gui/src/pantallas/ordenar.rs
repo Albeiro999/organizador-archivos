@@ -542,7 +542,7 @@ fn carpetas(
                         };
                         if let Some(n) = flechas(ui, *id, actual, filas.len(), pasos) {
                             elegida = Some(n);
-                            ui.memory_mut(|m| m.request_focus(filas[n]));
+                            ui::llevar(ui, filas[n]);
                         }
                     }
                     ui.add_space(12.0);

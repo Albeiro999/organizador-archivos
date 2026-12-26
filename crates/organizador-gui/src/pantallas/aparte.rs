@@ -22,8 +22,8 @@ use crate::modelo::pestana::Pestana;
 use crate::modelo::{self, Modelo};
 use crate::textos;
 use crate::ui::{
-    flechas, Boton, BotonIcono, Campo, Casilla, Desplegable, Dialogo, Icono, ItemMenu, Letra,
-    Nombre, OpcionCarpeta, Pasos, Respuesta, Segmentos, Texto,
+    flechas, llevar, Boton, BotonIcono, Campo, Casilla, Desplegable, Dialogo, Icono, ItemMenu,
+    Letra, Nombre, OpcionCarpeta, Pasos, Respuesta, Segmentos, Texto,
 };
 use crate::vista::{nombre, nombre_de, Quietos, SE_QUEDAN};
 
@@ -275,7 +275,7 @@ fn elegir_carpeta(
                 return;
             };
             if !std::mem::replace(enfocada, true) {
-                ui.memory_mut(|m| m.request_focus(id));
+                llevar(ui, id);
             }
             seguir = ui.memory(|m| m.had_focus_last_frame(id) && m.has_focus(id))
                 && ui.input(|i| i.key_pressed(Key::Enter));
@@ -287,7 +287,7 @@ fn elegir_carpeta(
             if let Some(n) = flechas(ui, id, actual, ids.len(), pasos) {
                 *elegida = Some(posibles[n].clone());
                 otra.clear();
-                ui.memory_mut(|m| m.request_focus(ids[n]));
+                llevar(ui, ids[n]);
             }
         });
     ui.add_space(16.0);

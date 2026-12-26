@@ -694,6 +694,18 @@ fn llegar(x: &mut Mesa, que: &str) {
     panic!("con Tab no se llega a «{que}»: {camino:#?}");
 }
 
+/// Lo que tiene el foco se ve entero.
+#[track_caller]
+fn se_ve(x: &Mesa) {
+    let id = x.0.ctx.memory(|m| m.focused()).expect("nada tiene el foco");
+    let r = x.0.ctx.read_response(id).unwrap();
+    assert!(
+        r.interact_rect.contains_rect(r.rect),
+        "{:?} no se ve",
+        x.foco()
+    );
+}
+
 #[test]
 fn en_las_listas_se_anda_con_las_flechas() {
     let mut b = Banco::nuevo();
@@ -706,15 +718,6 @@ fn en_las_listas_se_anda_con_las_flechas() {
     x.m().abrir(&d);
     x.quieta();
     let ninguna = Modifiers::NONE;
-    let se_ve = |x: &Mesa| {
-        let id = x.0.ctx.memory(|m| m.focused()).expect("nada tiene el foco");
-        let r = x.0.ctx.read_response(id).unwrap();
-        assert!(
-            r.interact_rect.contains_rect(r.rect),
-            "{:?} no se ve",
-            x.foco()
-        );
-    };
     // En los archivos: el que sigue, los de más abajo, el último y otra vez el primero.
     let primero = x.boton("10.jpg").accesskit_node().id();
     x.0.ctx
@@ -793,6 +796,31 @@ fn la_carpeta_de_destino_se_elige_con_las_flechas() {
     x.tocar("Ordenar 2 archivos");
     x.esperar("Listo, 2 archivos");
     assert!(hay(&d, &format!("{destino}/c.pdf")), "{destino}");
+}
+
+/// En una ventana baja las listas no entran: lo que se elige con las flechas se trae a la vista.
+#[test]
+fn lo_que_se_elige_con_las_flechas_siempre_se_ve() {
+    let mut b = Banco::nuevo();
+    let archivos = [
+        "a.jpg", "b.pdf", "c.docx", "d.xlsx", "e.pptx", "f.mp4", "g.mp3", "h.zip", "i.exe", "j.jpg",
+    ];
+    let d = b.carpeta("d", &archivos);
+    b.conocida("Descargas", &d);
+    let mut x = Mesa::nueva(b, 1180.0, 480.0);
+    x.m().abrir(&d);
+    x.quieta();
+    llegar(&mut x, "Imágenes");
+    x.tecla(Modifiers::NONE, Key::End);
+    se_ve(&x);
+
+    x.tecla(Modifiers::NONE, Key::Home);
+    se_ve(&x);
+    x.tocar("Más opciones para a.jpg");
+    x.0.get_by_label_contains("Mandar a otra carpeta").click();
+    x.quieta();
+    x.tecla(Modifiers::NONE, Key::End);
+    se_ve(&x);
 }
 
 /// Los anchos en que se revisa cada pantalla. Con la letra más grande entra menos: agrandarla es
