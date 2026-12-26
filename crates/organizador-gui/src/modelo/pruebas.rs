@@ -133,6 +133,7 @@ pub(crate) fn quieto(m: &Modelo) -> bool {
         && !m.contando
         && !m.historial.leyendo
         && !m.preparando_deshacer
+        && !m.automatico.cambiando
         && m.pestanas
             .iter()
             .all(|p| !p.analizando() && p.pendiente.is_none())
