@@ -378,7 +378,13 @@ pub(super) fn resumida(ui: &mut Ui, m: &Modelo, v: &Pantallas, r: &Resumen, lueg
                 ui.add(chica(t.nota.as_str()));
             }
             let partes = partes(r);
-            ui.add(Hilera::nueva(&partes).lado(10.0).maximo(20));
+            let cuadraditos = Hilera::nueva(&partes).lado(10.0);
+            // Con poco lugar, menos cuadraditos: importa más que se lea de qué carpeta es.
+            ui.add(if ui.available_width() < 330.0 {
+                cuadraditos.ancho(64.0).maximo(10)
+            } else {
+                cuadraditos.maximo(20)
+            });
         },
     );
     linea(ui);
