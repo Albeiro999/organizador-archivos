@@ -48,6 +48,21 @@ Una versión nueva se publica sola cuando llega a `main` con otro número en
 `Cargo.toml` y sus notas en `empaquetado/notas_version.md`, si pasan todas las
 pruebas.
 
+## La página
+
+`web/` es la página del programa, y lleva adentro el programa de verdad compilado para el
+navegador. Para verla:
+
+```bash
+rustup target add wasm32-wasip1
+web/construir.sh _site
+node web/servir.mjs _site
+```
+
+GitHub la publica cuando cambia algo de `web/` y cuando sale una versión, si antes pasa
+`web/probar.mjs`. Si cambia la ventana del programa, `web/imagenes.mjs` vuelve a hacer las
+capturas que se ven mientras se abre.
+
 ## Reglas del proyecto
 
 - **La seguridad va primero.** Este programa mueve archivos de otras personas:

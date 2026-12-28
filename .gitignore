@@ -1,6 +1,8 @@
 target/
 build/
 dist/
+_site/
+node_modules/
 .env
 .idea/
 .vscode/

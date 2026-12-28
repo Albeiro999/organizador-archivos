@@ -164,6 +164,35 @@ mod interno {
     }
 }
 
+/// La prueba que hay en la página del programa: los archivos están en la memoria del navegador.
+#[cfg(target_family = "wasm")]
+mod interno {
+    use super::{fs, io, Duration, Identidad, Path, PathBuf};
+
+    pub fn mover_sin_pisar(origen: &Path, destino: &Path) -> io::Result<()> {
+        // Nadie más usa esa memoria: entre mirar y mover no puede cambiar nada.
+        if fs::symlink_metadata(destino).is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::rename(origen, destino)
+    }
+
+    pub fn ruta_extendida(ruta: &Path) -> PathBuf {
+        ruta.to_path_buf()
+    }
+
+    pub fn identidad(_archivo: &fs::File) -> io::Result<Identidad> {
+        Ok(Identidad {
+            disco: 0,
+            numero: 0,
+        })
+    }
+
+    pub fn ultimo_cambio(_ruta: &Path) -> io::Result<(i64, Duration)> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
 #[cfg(windows)]
 mod interno {
     use super::{fs, io, Duration, Identidad, Path, PathBuf};

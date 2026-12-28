@@ -140,3 +140,13 @@ jobs:
           diff <(cd publicacion && stat -c '%s %n' -- * | sort) <(echo "$subidos")
           gh release edit "$ETIQUETA" --draft=false --latest
           test "$(gh api "repos/$GH_REPO/commits/$ETIQUETA" --jq .sha)" = "$GITHUB_SHA"
+
+  pagina:
+    name: Página
+    # Dice qué versión es la última y cuánto pesa, y lleva adentro el programa de esa versión.
+    needs: publicar
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/web.yml

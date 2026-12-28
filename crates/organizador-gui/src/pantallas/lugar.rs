@@ -213,7 +213,14 @@ pub fn pie(ui: &mut Ui, zona: Rect, frase: &str, botones: impl FnOnce(&mut Ui)) 
         let texto = zona.with_max_x(hasta);
         en(ui, texto, Layout::left_to_right(Align::Center), |ui| {
             ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
-            ui.add(Texto::nuevo(frase).suave());
+            let mut texto = Texto::nuevo(frase).suave();
+            // Puede ocupar algo del aire que tiene alrededor. Si ni así entra, queda lo primero
+            // que dice.
+            if texto.alto(ui) > zona.height() + ABAJO / 2.0 {
+                let primera = frase.split_inclusive(". ").next().unwrap_or(frase);
+                texto = Texto::nuevo(primera.trim_end()).suave();
+            }
+            ui.add(texto);
         });
     }
 }
@@ -276,6 +283,25 @@ pub fn desplazable(ui: &mut Ui, hoja: Rect, id: &str, f: impl FnOnce(&mut Ui)) {
 
 /// Algo que se puede cambiar: qué es, una aclaración y el control a la derecha.
 pub fn ajuste(ui: &mut Ui, que: &str, detalle: &str, control: impl FnOnce(&mut Ui)) {
+    // Con la letra más grande en una ventana chica no entran al lado: el control va abajo.
+    if ui.available_width() < 440.0 {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            ui.add(fuerte(que));
+            if !detalle.is_empty() {
+                ui.add_space(2.0);
+                ui.add(chica(detalle));
+            }
+            ui.add_space(10.0);
+            control(ui);
+        });
+        return;
+    }
+    a_la_derecha(ui, que, detalle, control);
+}
+
+/// Un [`ajuste`] con un control que siempre entra al lado.
+pub fn a_la_derecha(ui: &mut Ui, que: &str, detalle: &str, control: impl FnOnce(&mut Ui)) {
     extremos(
         ui,
         40.0,
@@ -298,7 +324,7 @@ pub fn ajuste(ui: &mut Ui, que: &str, detalle: &str, control: impl FnOnce(&mut U
 /// Un [`ajuste`] que se prende y se apaga. Devuelve si cambió.
 pub fn si_o_no(ui: &mut Ui, valor: &mut bool, que: &str, detalle: &str) -> bool {
     let mut cambio = false;
-    ajuste(ui, que, detalle, |ui| {
+    a_la_derecha(ui, que, detalle, |ui| {
         cambio = ui.add(Interruptor::nuevo(valor, que)).changed();
     });
     cambio

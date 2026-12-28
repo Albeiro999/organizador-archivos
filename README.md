@@ -263,6 +263,7 @@ cargo run --release -p organizador-gui
 | `crates/organizador-gui` | La ventana, con [egui](https://github.com/emilk/egui) |
 | `crates/ordenar` | El comando de la terminal |
 | `empaquetado` | El instalador, el ícono y sus imágenes |
+| `web` | La página, con el programa andando adentro |
 
 En [`docs/DECISIONES.md`](docs/DECISIONES.md) está por qué se hizo así, y en
 [CONTRIBUTING.md](CONTRIBUTING.md) cómo colaborar.

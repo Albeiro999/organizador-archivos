@@ -5,6 +5,8 @@ members = [
     "crates/organizador-core",
     "crates/ordenar",
     "crates/organizador-gui",
+    "web/programa",
+    "web/programa/egui",
 ]
 
 [workspace.package]

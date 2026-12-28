@@ -1,5 +1,10 @@
 # Cambios
 
+## Sin publicar
+
+- Con la letra «Más grande» en una ventana chica, los botones del Historial y las opciones
+  de Ajustes van debajo del texto en vez de apretarlo.
+
 ## 2.0.0
 
 La primera versión oficial. Cambió casi todo: el motor, la ventana y la forma de

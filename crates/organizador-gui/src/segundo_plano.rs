@@ -27,6 +27,7 @@ use crate::modelo::hecho::Vuelta;
 use crate::pedidos::Pedido;
 use crate::sistema::{Escritorio, Sistema, IDENTIDAD};
 use crate::textos;
+use crate::trabajos;
 use crate::vista::nombre_de;
 
 /// Mientras otro hilo trabaja, cada cuánto se mira si terminó.
@@ -238,7 +239,7 @@ impl Cuidador {
             }),
             "abrir" => {
                 let (s, r) = (self.sistema.clone(), ruta());
-                std::thread::spawn(move || s.abrir(&r));
+                let _ = trabajos::aparte("abrir", move || drop(s.abrir(&r)));
             }
             "permitir" => self.pedido(Pedido::Permitir { carpeta: ruta() }),
             "historial" => self.ventana(Pedido::Historial),
@@ -281,12 +282,10 @@ impl Cuidador {
     fn en_otro_hilo(&mut self, f: impl FnOnce() -> Terminado + Send + 'static) {
         self.trabajando = true;
         let (tx, otro) = (self.tx.clone(), self.tx.clone());
-        let hilo = std::thread::Builder::new()
-            .name("cuidar".into())
-            .spawn(move || {
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-                let _ = tx.send(r.unwrap_or_else(|_| Terminado::Revision(None, Vec::new())));
-            });
+        let hilo = trabajos::aparte("cuidar", move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+            let _ = tx.send(r.unwrap_or_else(|_| Terminado::Revision(None, Vec::new())));
+        });
         if hilo.is_err() {
             let _ = otro.send(Terminado::Revision(None, Vec::new()));
         }

@@ -11,6 +11,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+#[cfg(not(target_family = "wasm"))]
 use std::thread;
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions, Ui};
@@ -22,6 +23,7 @@ use organizador_sistema::archivos::atributos;
 use crate::ui::Miniatura;
 use crate::vista::nombre_de;
 
+#[cfg(not(target_family = "wasm"))]
 const HILOS: usize = 2;
 /// No vale la pena leer más que esto para un dibujo tan chico.
 const PESO_MAXIMO: u64 = 80 << 20;
@@ -94,6 +96,8 @@ impl Miniaturas {
     /// Se llama una vez por cuadro, antes de dibujar.
     pub fn al_dia(&mut self, ctx: &Context) {
         self.cuadro += 1;
+        #[cfg(target_family = "wasm")]
+        self.adelantar(ctx);
         while let Ok(c) = self.listas.try_recv() {
             let Some(e) = self.entradas.get_mut(&c.ruta) else {
                 continue;
@@ -156,6 +160,7 @@ impl Miniaturas {
             },
         );
         // Los hilos arrancan recién con la primera imagen.
+        #[cfg(not(target_family = "wasm"))]
         if let Some(enviar) = self.enviar.take() {
             for i in 0..HILOS {
                 let (cola, enviar, ctx) = (self.cola.clone(), enviar.clone(), ctx.clone());
@@ -182,6 +187,24 @@ impl Miniaturas {
         }
         drop(c);
         self.cola.hay.notify_one();
+        #[cfg(target_family = "wasm")]
+        ctx.request_repaint();
+    }
+
+    /// En la página del programa no hay otros hilos: se carga una por cuadro.
+    #[cfg(target_family = "wasm")]
+    fn adelantar(&mut self, ctx: &Context) {
+        let p = self
+            .cola
+            .pedidos
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .pop_back();
+        if let (Some(p), Some(enviar)) = (p, &self.enviar) {
+            let _ = enviar.send(atender(p));
+            ctx.request_repaint();
+        }
     }
 }
 
@@ -207,6 +230,7 @@ fn se_puede(ruta: &Path, huella: &Huella) -> bool {
             .any(|e| e.eq_ignore_ascii_case(extension))
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn trabajar(cola: &Cola, enviar: &Sender<Cargada>, ctx: &Context) {
     loop {
         let mut c = cola.pedidos.lock().unwrap_or_else(PoisonError::into_inner);
@@ -221,18 +245,21 @@ fn trabajar(cola: &Cola, enviar: &Sender<Cargada>, ctx: &Context) {
             c = cola.hay.wait(c).unwrap_or_else(PoisonError::into_inner);
         };
         drop(c);
-        // Un archivo dañado puede romper a quien lo lee: que no se lleve nada puesto.
-        let imagen = catch_unwind(AssertUnwindSafe(|| cargar(&p.ruta, p.lado))).unwrap_or(None);
-        let lista = Cargada {
-            ruta: p.ruta,
-            huella: p.huella,
-            lado: p.lado,
-            imagen,
-        };
-        if enviar.send(lista).is_err() {
+        if enviar.send(atender(p)).is_err() {
             return;
         }
         ctx.request_repaint();
+    }
+}
+
+fn atender(p: Pedido) -> Cargada {
+    // Un archivo dañado puede romper a quien lo lee: que no se lleve nada puesto.
+    let imagen = catch_unwind(AssertUnwindSafe(|| cargar(&p.ruta, p.lado))).unwrap_or(None);
+    Cargada {
+        ruta: p.ruta,
+        huella: p.huella,
+        lado: p.lado,
+        imagen,
     }
 }
 

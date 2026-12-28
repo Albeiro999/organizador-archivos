@@ -188,7 +188,7 @@ mod interno {
     }
 }
 
-#[cfg(unix)]
+#[cfg(not(windows))]
 mod interno {
     use super::{io, Path};
     use std::ffi::OsStr;

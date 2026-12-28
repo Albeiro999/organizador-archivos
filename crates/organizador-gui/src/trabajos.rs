@@ -1,5 +1,6 @@
 //! Trabajo en otros hilos. La ventana nunca toca el disco: pide algo y sigue dibujando.
 
+use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -30,8 +31,20 @@ impl<M: Send + 'static> Trabajos<M> {
         (Trabajos { tx, despertar }, rx)
     }
 
+    /// En la página del programa no hay otros hilos: se hace acá mismo.
+    #[cfg(target_family = "wasm")]
+    pub fn lanzar(
+        &self,
+        _nombre: &str,
+        _si_falla: impl FnOnce() -> M + Send + 'static,
+        f: impl FnOnce(&Trabajos<M>) -> M + Send + 'static,
+    ) {
+        self.enviar(f(self));
+    }
+
     /// Corre `f` en otro hilo y entrega lo que devuelva. Si se rompe, entrega `si_falla`: la
     /// ventana no puede quedarse esperando para siempre.
+    #[cfg(not(target_family = "wasm"))]
     pub fn lanzar(
         &self,
         nombre: &str,
@@ -70,6 +83,19 @@ impl<M: Send + 'static> Trabajos<M> {
     }
 }
 
+/// Hace `f` en otro hilo.
+#[cfg(not(target_family = "wasm"))]
+pub fn aparte(nombre: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    Builder::new().name(nombre.into()).spawn(f).map(drop)
+}
+
+/// En la página del programa no hay otros hilos: se hace acá mismo.
+#[cfg(target_family = "wasm")]
+pub fn aparte(_nombre: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    f();
+    Ok(())
+}
+
 /// Suelta algo que puede ser enorme. Con cien mil archivos, liberar la memoria tarda lo
 /// suficiente como para que la ventana dé un salto.
 pub fn soltar<T: Send + 'static>(x: T) {
@@ -104,6 +130,10 @@ impl Default for Fila {
 impl Fila {
     /// Deja una tarea para cuando terminen las anteriores.
     pub fn agregar(&self, f: impl FnOnce() + Send + 'static) {
+        if self.hilo.is_none() {
+            // Sin otro hilo (en la página no hay), se hace ahora.
+            return f();
+        }
         if let Some(tx) = &self.tx {
             let _ = tx.send(Box::new(f));
         }

@@ -133,47 +133,50 @@ pub(super) fn un_archivo(
     luego: &Luego,
 ) {
     let a = &x.archivo;
-    extremos(
-        ui,
-        38.0,
-        |ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            cuadro(ui, a.categoria, 34.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                ui.add(Nombre::nuevo(&a.nombre).letra(Letra::Fuerte));
-                let carpeta = m.ruta_legible(a.ruta.parent().unwrap_or(&a.ruta));
-                let donde = textos::donde_quedo(x, &carpeta, ahora);
-                // Buscándolo, dónde está es la respuesta: se lee entera aunque ocupe más renglones.
-                let donde = chica(donde);
-                ui.add(if ahora.is_some() {
-                    donde
-                } else {
-                    donde.una_linea()
-                });
+    let que = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        cuadro(ui, a.categoria, 34.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            ui.add(Nombre::nuevo(&a.nombre).letra(Letra::Fuerte));
+            let carpeta = m.ruta_legible(a.ruta.parent().unwrap_or(&a.ruta));
+            let donde = textos::donde_quedo(x, &carpeta, ahora);
+            // Buscándolo, dónde está es la respuesta: se lee entera aunque ocupe más renglones.
+            let donde = chica(donde);
+            ui.add(if ahora.is_some() {
+                donde
+            } else {
+                donde.una_linea()
             });
-        },
-        |ui| {
-            if !x.esta {
-                return;
-            }
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let mostrar = Boton::nuevo("Mostrar").nombre(format!("Mostrar {}", a.nombre));
-            if ui.add(mostrar.chico()).clicked() {
-                let ruta = a.ruta.clone();
-                luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
-            }
-            let de = m.ruta_legible(a.origen.parent().unwrap_or(&a.origen));
-            let devolver = Boton::nuevo("Devolver").nombre(format!("Devolver {}", a.nombre));
-            let devolver = ui
-                .add_enabled(m.operacion().is_none(), devolver.chico())
-                .on_hover_text(format!("Vuelve a {de}, donde estaba."));
-            if devolver.clicked() {
-                let a = a.clone();
-                luego.hacer(move |m| m.devolver(a, false));
-            }
-        },
-    );
+        });
+    };
+    let botones = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let mostrar = Boton::nuevo("Mostrar").nombre(format!("Mostrar {}", a.nombre));
+        if ui.add(mostrar.chico()).clicked() {
+            let ruta = a.ruta.clone();
+            luego.hacer(move |m| m.mostrar_en_carpeta(&ruta));
+        }
+        let de = m.ruta_legible(a.origen.parent().unwrap_or(&a.origen));
+        let devolver = Boton::nuevo("Devolver").nombre(format!("Devolver {}", a.nombre));
+        let devolver = ui
+            .add_enabled(m.operacion().is_none(), devolver.chico())
+            .on_hover_text(format!("Vuelve a {de}, donde estaba."));
+        if devolver.clicked() {
+            let a = a.clone();
+            luego.hacer(move |m| m.devolver(a, false));
+        }
+    };
+    if !x.esta {
+        extremos(ui, 38.0, que, |_| {});
+    } else if ui.available_width() < 400.0 {
+        // Con la letra más grande en una ventana chica no entran al lado: van abajo.
+        extremos(ui, 38.0, que, |_| {});
+        ui.add_space(6.0);
+        extremos(ui, 32.0, |_| {}, botones);
+    } else {
+        extremos(ui, 38.0, que, botones);
+    }
 }
 
 // ---------------------------------------------------------------- operaciones

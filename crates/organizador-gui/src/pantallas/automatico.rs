@@ -8,7 +8,7 @@ use organizador_core::automatico::{Cada, Cuidado, Espera, Vigilada};
 use organizador_core::nucleo::norm;
 
 use super::historial::resumida;
-use super::lugar::{ajuste, chica, desplazable, dos_columnas, en, linea, marco};
+use super::lugar::{a_la_derecha, chica, desplazable, dos_columnas, en, linea, marco};
 use super::{Luego, Pantallas, Para};
 use crate::formato::momento_que_viene;
 use crate::modelo::automatico::Marcha;
@@ -381,7 +381,7 @@ pub(super) fn al_iniciar(ui: &mut Ui, m: &Modelo, luego: &Luego) {
     let mut si = m.ajustes().arrancar_solo && !deshabilitado;
     let se_sabe = a.sin_leer.is_none() || !cuales.is_empty();
     let detalle = textos::al_iniciar(si, deshabilitado, se_sabe.then_some(&cuales));
-    ajuste(ui, que, &detalle, |ui| {
+    a_la_derecha(ui, que, &detalle, |ui| {
         let r = ui.add_enabled(!deshabilitado, Interruptor::nuevo(&mut si, que));
         if r.changed() {
             luego.hacer(move |m| m.poner_arrancar_solo(si));

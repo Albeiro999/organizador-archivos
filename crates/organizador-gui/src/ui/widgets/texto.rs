@@ -96,6 +96,11 @@ impl Texto {
         self
     }
 
+    /// Lo que va a ocupar de alto.
+    pub fn alto(&self, ui: &Ui) -> f32 {
+        self.armar(ui).size().y
+    }
+
     fn armar(&self, ui: &Ui) -> Arc<Galley> {
         let mut formato = self.letra.formato(Color32::PLACEHOLDER);
         if let Some(factor) = self.renglon {
