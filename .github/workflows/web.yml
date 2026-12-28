@@ -1,0 +1,94 @@
+name: Página
+
+# https://albeiro999.github.io/organizador-archivos/ tiene el programa adentro, compilado para el
+# navegador. Se rehace cuando cambia algo de la página y cuando sale una versión (ahí la llama
+# `release.yml`). Con GitHub Pages apagado la arma y la prueba igual, pero no la publica.
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/web.yml"]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# De a una, y cada una se termina: la última en publicarse es la que queda.
+concurrency:
+  group: pagina
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: "1.97"
+
+jobs:
+  armar:
+    name: Armar y probar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      publicar: ${{ steps.mirar.outputs.publicar }}
+    steps:
+      # Lo último que haya: mientras sale una versión, la página pudo haber cambiado.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Ver si se puede publicar y cuál es la última versión
+        id: mirar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Apagado es solo un 404. Con cualquier otro error no se sigue: quedaría la página vieja
+          # y todo en verde.
+          respuesta=$RUNNER_TEMP/pages.json
+          codigo=$(curl -sS --retry 3 -o "$respuesta" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages")
+          case "$codigo $(jq -r '.build_type // ""' "$respuesta")" in
+            "200 workflow") echo "publicar=si" >> "$GITHUB_OUTPUT" ;;
+            "200 "* | "404 "*)
+              echo "::notice::La página no se publica: falta elegir «GitHub Actions» en Settings, Pages, Source, y después volver a correr este trabajo." ;;
+            *)
+              echo "::error::No se pudo saber si GitHub Pages está prendido ($codigo)."
+              exit 1 ;;
+          esac
+          # La que se baja con el botón. La de Cargo.toml puede no haber salido todavía.
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/ultima.json"
+          jq -r '"PUBLICADA=\(.tag_name | ltrimstr("v"))",
+            (.assets[] | select(.name == "Organizador-Setup.exe") | "INSTALADOR=\(.size)")' \
+            "$RUNNER_TEMP/ultima.json" >> "$GITHUB_ENV"
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: web/construir.sh _site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.mirar.outputs.publicar
+        with:
+          path: _site
+      # Después de guardarla: lo que se baja para probar no puede cambiar lo que se publica.
+      - name: Usarla en un navegador
+        env:
+          NAVEGADOR: chrome
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright-core@1.63.0
+          node web/probar.mjs _site
+
+  publicar:
+    name: Publicar
+    needs: armar
+    if: needs.armar.outputs.publicar && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # El único trabajo que puede publicar. No compila ni corre nada del proyecto.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pagina.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: pagina

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organizador de archivos: Descargas ordenada con un clic</title>
+<meta name="description" content="Un programa gratis para Windows que ordena los archivos sueltos de tus carpetas. Te muestra cómo va a quedar antes de mover nada, y siempre lo podés deshacer. Probalo en esta página, sin instalar.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#e6ebf0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101924" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://albeiro999.github.io/organizador-archivos/">
+<link rel="icon" href="imagenes/icono.png" type="image/png">
+<link rel="apple-touch-icon" href="imagenes/icono-180.png">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_AR">
+<meta property="og:title" content="Tu carpeta de Descargas, ordenada con un clic">
+<meta property="og:description" content="Te muestra cómo va a quedar antes de mover nada, y siempre lo podés deshacer. Gratis, para Windows. Probalo sin instalar.">
+<meta property="og:url" content="https://albeiro999.github.io/organizador-archivos/">
+<meta property="og:image" content="https://albeiro999.github.io/organizador-archivos/imagenes/compartir.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Un montón de archivos sueltos, uno encima del otro">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fuentes/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fuentes/atkinson.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="js/pagina.js"></script>
+<noscript><style>.monton, .pie-de-hoja, .lugar, .compu > .barra, .portal :is(button, p), .verlo, .intro :is(.si-entra, .si-no-entra, .si-no-cargo) { display: none !important; } .compu .portal { display: grid; } .intro .si-no-anda { display: revert; }</style></noscript>
+</head>
+<body>
+<svg width="0" height="0" class="dibujos" aria-hidden="true"><symbol id="i-logo" viewBox="0 0 44 38"><path fill="#ffc531" stroke="none" d="M2 8a5 5 0 0 1 5-5h9.5a4 4 0 0 1 2.9 1.2L22 7h15a5 5 0 0 1 5 5v18a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z"/><g fill="#16202e" stroke="none"><rect x="10" y="22" width="7" height="7" rx="1.8"/><rect x="18.5" y="22" width="7" height="7" rx="1.8"/><rect x="27" y="22" width="7" height="7" rx="1.8"/><rect x="10" y="13.5" width="7" height="7" rx="1.8"/><rect x="20" y="11.2" width="7" height="7" rx="1.8" transform="rotate(18 23.5 14.7)"/></g></symbol><symbol id="i-imagenes" viewBox="0 0 20 20"><path d="M3 5h14v10H3zM3 13l4-4 3 3 3-3 4 4"/></symbol><symbol id="i-pdf" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5zM12 2v4h4M8 11h5M8 14h5"/></symbol><symbol id="i-documentos" viewBox="0 0 20 20"><path d="M5 2h7l4 4v12H5zM8 9h5M8 12h5M8 15h3"/></symbol><symbol id="i-videos" viewBox="0 0 20 20"><path d="M3 5h14v10H3zM8.5 8v4l3.5-2z"/></symbol><symbol id="i-musica" viewBox="0 0 20 20"><path d="M7 15V5l9-2v10M3 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M12 13a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/></symbol><symbol id="i-comprimidos" viewBox="0 0 20 20"><path d="M4 4h12v12H4zM10 4v3M10 9v3"/></symbol><symbol id="i-planillas" viewBox="0 0 20 20"><path d="M4 3h12v14H4zM4 8h12M4 12h12M9 8v9"/></symbol><symbol id="i-programas" viewBox="0 0 20 20"><path d="M3 4h14v12H3zM3 8h14"/></symbol><symbol id="i-presentaciones" viewBox="0 0 20 20"><path d="M3 4h14v9H3zM10 13v3.5M6.5 16.5h7"/></symbol><symbol id="i-libros" viewBox="0 0 20 20"><path d="M10 5.4C8.4 4.4 6 4 3 4v11c3 0 5.4.4 7 1.6 1.6-1.2 4-1.6 7-1.6V4c-3 0-5.4.4-7 1.4zM10 5.4v11"/></symbol><symbol id="i-datos" viewBox="0 0 20 20"><path d="M4 5.3C4 3.9 6.7 3 10 3s6 .9 6 2.3-2.7 2.3-6 2.3-6-.9-6-2.3z"/><path d="M4 5.3v9.4C4 16.1 6.7 17 10 17s6-.9 6-2.3V5.3M4 10c0 1.4 2.7 2.3 6 2.3s6-.9 6-2.3"/></symbol><symbol id="i-otros" viewBox="0 0 20 20"><path d="M5 10h.1M10 10h.1M15 10h.1"/></symbol><symbol id="i-codigo" viewBox="0 0 20 20"><path d="M6.6 6L2.6 10l4 4M13.4 6l4 4-4 4M11.4 4.6L8.6 15.4"/></symbol><symbol id="i-diseno" viewBox="0 0 20 20"><path d="M9.4 11L16.5 3.5M9.4 11a3 3 0 0 0-4.6 2.5c0 1.5-.7 2.5-2.3 3 3 1 8 .6 8-3a3 3 0 0 0-1.1-2.5z"/></symbol><symbol id="i-carpeta" viewBox="0 0 20 20"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l2 2h6.5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-12a1.5 1.5 0 0 1-1.5-1.5z"/></symbol><symbol id="i-descargar" viewBox="0 0 20 20"><path d="M10 3.5v9M6 8.8l4 4 4-4M4 16.5h12"/></symbol><symbol id="i-abrir" viewBox="0 0 20 20"><path d="M8.5 4H4v12h12v-4.5M11.5 3.5h5v5M16.2 3.8L9.5 10.5"/></symbol><symbol id="i-deshacer" viewBox="0 0 20 20"><path d="M7 4L3.5 7.5 7 11M3.5 7.5H12a4 4 0 0 1 0 8H8"/></symbol><symbol id="i-buscar" viewBox="0 0 20 20"><path d="M3.5 9a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M13 13l4 4"/></symbol><symbol id="i-tilde" viewBox="0 0 20 20"><path d="M4 10l4 4 8-8"/></symbol><symbol id="i-cerrar" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></symbol><symbol id="i-menos" viewBox="0 0 20 20"><path d="M4 10h12"/></symbol><symbol id="i-mas" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol><symbol id="i-reloj" viewBox="0 0 20 20"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M10 6v4l3 2"/></symbol><symbol id="i-automatico" viewBox="0 0 20 20"><path d="M4 10a6 6 0 0 1 10.5-4M16 10a6 6 0 0 1-10.5 4M14.5 2.5V6H11M5.5 17.5V14H9"/></symbol><symbol id="i-ordenar" viewBox="0 0 20 20"><path d="M3 4h6v5H3zM11 4h6v5h-6zM3 11h6v5H3zM11 11h6v5h-6z"/></symbol><symbol id="i-copias" viewBox="0 0 20 20"><path d="M3 7h9v10H3zM7 7V3h10v10h-5"/></symbol><symbol id="i-ajustes" viewBox="0 0 20 20"><path d="M7.4 10a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0 -5.2 0M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></symbol><symbol id="i-papelera" viewBox="0 0 20 20"><path d="M3.5 5.5h13M8 5.5v-2h4v2M5.2 5.5l.7 11h8.2l.7-11M8.5 9v4M11.5 9v4"/></symbol><symbol id="i-derecha" viewBox="0 0 20 20"><path d="M8 5l5 5-5 5"/></symbol><symbol id="i-abajo" viewBox="0 0 20 20"><path d="M5 8l5 5 5-5"/></symbol><symbol id="i-info" viewBox="0 0 20 20"><path d="M2.8 10a7.2 7.2 0 1 0 14.4 0a7.2 7.2 0 1 0 -14.4 0M10 9.6v4"/><path d="M10 6.6h.01" stroke-width="2"/></symbol><symbol id="i-alerta" viewBox="0 0 20 20"><path d="M10 3.4l7 12.1a.9.9 0 0 1-.8 1.4H3.8a.9.9 0 0 1-.8-1.4zM10 8v3.4"/><path d="M10 14h.01" stroke-width="2"/></symbol><symbol id="i-bien" viewBox="0 0 20 20"><path d="M2.8 10a7.2 7.2 0 1 0 14.4 0a7.2 7.2 0 1 0 -14.4 0M6.8 10.2l2.3 2.3 4.2-4.6"/></symbol><symbol id="i-escudo" viewBox="0 0 20 20"><path d="M10 2.8l6 2.1v4.7c0 3.7-2.4 6.3-6 7.6-3.6-1.3-6-3.9-6-7.6V4.9zM7.4 9.9l1.9 1.9 3.4-3.7"/></symbol><symbol id="i-reglas" viewBox="0 0 20 20"><path d="M3.5 6.2h7M15.6 6.2h.9M3.5 13.8h.9M9.5 13.8h7M10.8 6.2a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0M4.8 13.8a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0"/></symbol><symbol id="i-opciones" viewBox="0 0 20 20"><path d="M4.5 10h.01M10 10h.01M15.5 10h.01" stroke-width="2.5"/></symbol><symbol id="i-candado" viewBox="0 0 20 20"><path d="M4.5 9h11v8h-11zM7 9V6.4a3 3 0 0 1 6 0V9"/></symbol><symbol id="i-campana" viewBox="0 0 20 20"><path d="M5 13.5V9a5 5 0 0 1 10 0v4.5l1.3 1.3H3.7zM8.6 17.4h2.8"/></symbol><symbol id="i-adelantar" viewBox="0 0 20 20"><path d="M3.5 5.2l6 4.8-6 4.8zM10.5 5.2l6 4.8-6 4.8z"/></symbol><symbol id="i-seguir" viewBox="0 0 20 20"><path d="M6.5 4.5l9 5.5-9 5.5z"/></symbol><symbol id="i-ojo" viewBox="0 0 20 20"><path d="M2.5 10c1.8-3.3 4.4-5 7.5-5s5.7 1.7 7.5 5c-1.8 3.3-4.4 5-7.5 5s-5.7-1.7-7.5-5zM7.7 10a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0"/></symbol><symbol id="i-mostrar-en-carpeta" viewBox="0 0 20 20"><path d="M2.5 14.6V5.5A1.5 1.5 0 0 1 4 4h3.3l2 2h5.7a1.5 1.5 0 0 1 1.5 1.5V9M2.5 14.6L4.7 9H18l-2.3 6.1a1.4 1.4 0 0 1-1.3.9H3.6a1.1 1.1 0 0 1-1.1-1.4z"/></symbol><symbol id="i-izquierda" viewBox="0 0 20 20"><path d="M12 5l-5 5 5 5"/></symbol></svg>
+
+<a class="saltar" href="#inicio">Ir al contenido</a>
+
+<header class="pestanas">
+  <nav aria-label="Partes de la página">
+    <a href="#inicio" class="pestana marca" data-hoja="inicio" aria-current="true" aria-label="Organizador de archivos"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Organizador <span class="resto">de archivos</span></span></a>
+    <a href="#probalo" class="pestana" data-hoja="probalo">Probalo</a>
+    <a href="#que-hace" class="pestana" data-hoja="que-hace">Qué hace</a>
+    <a href="#instalarlo" class="pestana" data-hoja="instalarlo">Instalarlo</a>
+    <a href="#preguntas" class="pestana" data-hoja="preguntas">Preguntas</a>
+  </nav>
+  <a class="boton amarillo chico" data-bajar href="https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-Setup.exe"><svg aria-hidden="true"><use href="#i-descargar"/></svg>Descargar</a>
+</header>
+
+<main>
+<span class="ancla" id="inicio"></span>
+<section class="portada" data-hoja="inicio" aria-labelledby="titulo">
+  <div class="hoja">
+    <div class="presentacion"><div class="texto">
+      <h1 id="titulo">Tu carpeta de Descargas, ordenada con un clic</h1>
+      <p class="bajada">Ves cómo va a quedar y recién ahí se mueve cada archivo a su lugar. Si no te gusta, lo deshacés.</p>
+      <div class="acciones">
+        <a class="boton amarillo grande" data-bajar href="https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-Setup.exe"><svg aria-hidden="true"><use href="#i-descargar"/></svg>Descargar para Windows</a>
+        <button class="boton amarillo grande" type="button" data-compartir hidden><svg aria-hidden="true"><use href="#i-abrir"/></svg><span>Mandarlo a mi computadora</span></button>
+        <a class="enlace" href="#probalo">Probarlo acá, sin instalar</a>
+      </div>
+      <p class="chico">Gratis, sin cuenta y sin publicidad. Para Windows 10 y 11 de 64 bits.</p>
+    </div></div>
+    <div class="monton" id="monton" aria-hidden="true"></div>
+  </div>
+  <div class="pie-de-hoja">
+    <p id="monton-dice" aria-live="polite">No se borra nada. Podés deshacerlo cuando quieras.</p>
+    <button class="boton tinta" type="button" id="monton-boton" disabled><span>Ordenar</span></button>
+  </div>
+</section>
+
+<section class="probalo" data-hoja="probalo" aria-label="Probalo">
+  <div class="hoja compu" id="compu">
+    <div class="intro">
+      <span class="ancla" id="probalo"></span>
+      <h2 id="titulo-probalo" tabindex="-1"><span class="si-entra">Esto no es una captura</span><span class="si-no-entra">Probalo acá mismo</span><span class="si-no-anda">Así se ve</span></h2>
+      <p class="si-entra">Es el programa de verdad, andando adentro de esta página con una carpeta de Descargas inventada. Tocá lo que quieras: acá no se rompe nada.</p>
+      <p class="si-no-entra">Se abre el programa de verdad, andando adentro de esta página con una carpeta de Descargas inventada. Tocá lo que quieras: acá no se rompe nada.</p>
+      <p class="si-no-anda">Tu navegador no puede abrirlo adentro de la página. Con una versión nueva de Chrome, Edge, Firefox o Safari lo podés usar acá mismo, sin instalar nada.</p>
+      <p class="si-no-cargo">No se terminó de cargar la página. Volvé a cargarla para poder usarlo.</p>
+    </div>
+
+    <div class="portal">
+      <picture><source media="(min-width: 768px) and (min-height: 540px) and (prefers-color-scheme: dark)" srcset="imagenes/programa-oscuro.webp" width="1872" height="1302"><source media="(min-width: 768px) and (min-height: 540px)" srcset="imagenes/programa-claro.webp" width="1872" height="1302"><source media="(prefers-color-scheme: dark)" srcset="imagenes/programa-chico-oscuro.webp"><img src="imagenes/programa-chico-claro.webp" alt="El programa muestra 414 archivos sueltos y en qué carpetas quedarían" width="960" height="1082" loading="lazy" decoding="async"></picture>
+      <button type="button" class="boton amarillo grande abrir-programa">Abrir el programa</button>
+      <p>Se abre a pantalla completa. Baja <span data-peso-programa>2,3 MB</span>.</p>
+    </div>
+
+    <div class="lugar">
+    <div class="paisaje" aria-hidden="true"><div class="capa"><i></i></div><div class="capa"><i></i></div><div class="capa"><i></i></div><div class="capa"><i></i></div><div class="capa"><i></i></div></div>
+    <div class="escritorio">
+      <div class="ventana programa" role="group" aria-label="El programa, andando">
+        <div class="titulo"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>Organizador de archivos</span><div class="mandos"><button type="button" class="minimizar" aria-label="Minimizar el programa"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button><button type="button" class="agrandar" aria-label="Agrandar el programa"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M.5.5h9v9h-9z"/></svg></button><button type="button" class="cerrar-ventana" aria-label="Cerrar el programa"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div></div>
+        <div class="cuerpo">
+          <picture class="foto"><source media="(min-width: 768px) and (min-height: 540px) and (prefers-color-scheme: dark)" srcset="imagenes/programa-oscuro.webp"><source media="(min-width: 768px) and (min-height: 540px)" srcset="imagenes/programa-claro.webp"><source media="(prefers-color-scheme: dark)" srcset="imagenes/programa-chico-oscuro.webp"><img src="imagenes/programa-chico-claro.webp" alt="" loading="lazy" decoding="async"></picture>
+          <textarea class="escriba" aria-label="El programa. Se usa con el teclado como cualquier ventana; para salir, apretá Escape y después Tab." aria-describedby="programa-lector" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="0"></textarea>
+          <p class="vh" id="programa-lector">En esta página, un lector de pantalla no puede leer lo que se dibuja en esta ventana. Lo que hace está contado en «Qué hace», y cómo quedan los archivos se puede leer en el Explorador, acá al lado.</p>
+          <p class="salida">Para salir con el teclado: <kbd>Esc</kbd> y después <kbd>Tab</kbd></p>
+          <div class="cargando"><p>Abriendo el programa</p><progress max="1" value="0" aria-label="Abriendo el programa"></progress></div>
+          <div class="fallo" role="alert"></div>
+          <p class="leyendo" role="status" hidden>Leyendo la carpeta</p>
+        </div>
+      </div>
+
+      <div class="ventana explorador" role="group" aria-label="La carpeta, vista desde afuera del programa">
+        <div class="titulo"><i class="carpetita"></i><span>Explorador</span><div class="mandos"><button type="button" class="minimizar" aria-label="Minimizar la carpeta"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button><button type="button" class="cerrar-ventana" aria-label="Cerrar la carpeta"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div></div>
+        <div class="camino"><button type="button" class="atras" aria-label="Volver a la carpeta de arriba"><svg aria-hidden="true"><use href="#i-izquierda"/></svg></button><p class="migas"><span>Descargas</span></p></div>
+        <ul class="archivos" role="listbox" tabindex="0" aria-label="Lo que hay en la carpeta"></ul>
+        <div class="pie"><p class="resumen"></p><button type="button" class="bajar"><svg aria-hidden="true"><use href="#i-descargar"/></svg>Bajar un archivo</button></div>
+      </div>
+
+      <div class="nota">
+        <header><h3>Para probar</h3><button type="button" class="empezar" data-hacer="empezar">Empezar de nuevo</button></header>
+        <ul>
+          <li data-paso="ordenar">
+            <button type="button" class="paso" aria-expanded="false"><i><svg aria-hidden="true"><use href="#i-tilde"/></svg></i>Ordenar Descargas<span class="vh"></span></button>
+            <div class="detalle"><p>Apretá el botón amarillo del programa y fijate cómo queda la carpeta.</p></div>
+          </li>
+          <li data-paso="deshacer">
+            <button type="button" class="paso" aria-expanded="false"><i><svg aria-hidden="true"><use href="#i-tilde"/></svg></i>Deshacerlo<span class="vh"></span></button>
+            <div class="detalle"><p>Al terminar aparece «Deshacer». Después queda en el Historial, para cuando haga falta.</p><button type="button" data-ir="historial">Abrir el Historial</button></div>
+          </li>
+          <li data-paso="copias">
+            <button type="button" class="paso" aria-expanded="false"><i><svg aria-hidden="true"><use href="#i-tilde"/></svg></i>Buscar copias repetidas<span class="vh"></span></button>
+            <div class="detalle"><p>Hay fotos y archivos repetidos con otro nombre, en varias carpetas.</p><button type="button" data-ir="copias">Abrir Copias</button></div>
+          </li>
+          <li data-paso="automatico">
+            <button type="button" class="paso" aria-expanded="false"><i><svg aria-hidden="true"><use href="#i-tilde"/></svg></i>Dejar que se ordene sola<span class="vh"></span></button>
+            <div class="detalle"><p>Prendé Descargas en Automático, bajá un archivo y adelantá un día el reloj. Si hay muchos sueltos, primero te pregunta.</p><button type="button" data-ir="automatico">Abrir Automático</button><button type="button" data-hacer="bajar">Bajar un archivo</button><button type="button" data-hacer="adelantar">Adelantar un día</button></div>
+          </li>
+          <li data-paso="traer">
+            <button type="button" class="paso" aria-expanded="false"><i><svg aria-hidden="true"><use href="#i-tilde"/></svg></i>Probar con una carpeta tuya<span class="vh"></span></button>
+            <div class="detalle"><p>Elegila, o soltala encima de la ventana. Si el navegador te pregunta si la querés «subir», decile que sí: se lee acá, no sale de tu computadora y no se mueve nada.</p><button type="button" data-hacer="traer">Elegir una carpeta</button></div>
+          </li>
+        </ul>
+        <p class="ya">Ya sabés usarlo. <a href="#instalarlo">Instalarlo en tu computadora</a></p>
+      </div>
+
+      <div class="avisos" role="status"></div>
+      <p class="vh novedad" role="status"></p>
+    </div>
+    </div>
+
+    <div class="barra">
+      <button type="button" class="salir" aria-label="Salir del programa"><svg aria-hidden="true"><use href="#i-cerrar"/></svg>Salir</button>
+      <div class="tareas">
+        <button type="button" class="tarea" data-ventana="programa" aria-pressed="true" aria-label="Organizador de archivos" title="Organizador de archivos"><svg aria-hidden="true"><use href="#i-logo"/></svg></button>
+        <button type="button" class="tarea" data-ventana="carpeta" aria-pressed="true" aria-label="Explorador" title="Explorador"><i class="carpetita"></i></button>
+        <button type="button" class="tarea" data-ventana="nota" aria-pressed="false" aria-label="Para probar"><i class="papelito"><svg aria-hidden="true"><use href="#i-tilde"/></svg></i></button>
+      </div>
+      <div class="rincon">
+        <div class="menu-bandeja" hidden></div>
+        <button type="button" class="bandeja" aria-haspopup="true" hidden><svg aria-hidden="true"><use href="#i-logo"/></svg></button>
+        <p class="reloj" aria-label="La hora en esta computadora"></p>
+        <button type="button" class="adelantar"><svg aria-hidden="true"><use href="#i-adelantar"/></svg>Adelantar un día</button>
+      </div>
+    </div>
+
+    <dialog class="elegir" aria-labelledby="titulo-elegir">
+      <form method="dialog">
+        <h3 id="titulo-elegir">Elegí una carpeta</h3>
+        <div class="opciones">
+          <button value="/Usuarios/Juli/Descargas"><i class="carpetita"></i>Descargas</button>
+          <button value="/Usuarios/Juli/Escritorio"><i class="carpetita"></i>Escritorio</button>
+          <button value="/Usuarios/Juli/Documentos"><i class="carpetita"></i>Documentos</button>
+          <button value="/Usuarios/Juli/Imágenes"><i class="carpetita"></i>Imágenes</button>
+          <button value="mia" class="mia"><svg aria-hidden="true"><use href="#i-abrir"/></svg><span>Una de mi computadora<small>Se lee acá, aunque el navegador diga «subir». No sale de tu computadora.</small></span></button>
+        </div>
+        <button value="" class="boton borde chico">Cancelar</button>
+      </form>
+    </dialog>
+    <dialog class="visor" aria-label="Foto">
+      <form method="dialog" class="titulo"><span></span><button aria-label="Cerrar la foto"><svg aria-hidden="true"><use href="#i-cerrar"/></svg></button></form>
+      <img alt="">
+    </dialog>
+    <input type="file" class="traer-carpeta" webkitdirectory multiple hidden aria-label="Elegir una carpeta de tu computadora">
+  </div>
+</section>
+
+<span class="ancla" id="que-hace"></span>
+<section class="que-hace" data-hoja="que-hace" aria-labelledby="titulo-que-hace">
+  <div class="hoja">
+    <h2 id="titulo-que-hace">Ordena lo que está suelto y lo mantiene así</h2>
+    <article class="rasgo r-previa">
+      <div class="dicho">
+        <h3>Primero te muestra, después mueve</h3>
+        <p>Ves adónde iría cada archivo antes de que se mueva nada. Elegí si van por tipo, por fecha o por tipo y año, sacá los que no quieras tocar o mandalos a otra carpeta.</p>
+        <a class="verlo" href="#probalo" data-ver="ordenar">Verlo en el programa</a>
+      </div>
+      <div class="muestra">
+        <div class="cabeza">
+          <p class="cuenta" aria-live="polite">Se moverían 5 archivos</p>
+          <label class="modo"><span class="vh">Cómo ordenar los del ejemplo</span><select autocomplete="off"><option value="tipo">Por tipo</option><option value="fecha">Por fecha</option><option value="anio">Por tipo y año</option></select><svg aria-hidden="true"><use href="#i-abajo"/></svg></label>
+        </div>
+        <ul class="previa">
+          <li><label><input type="checkbox" checked autocomplete="off"><i class="c-pdf"><svg aria-hidden="true"><use href="#i-pdf"/></svg></i><span class="nombre">factura_8841.pdf</span><span class="va" data-fecha="2026/03-Marzo" data-anio="PDF/2026"><i class="carpetita"></i><b>PDF</b></span><span class="queda">Se queda</span></label></li>
+          <li><label><input type="checkbox" checked autocomplete="off"><i class="c-imagenes"><svg aria-hidden="true"><use href="#i-imagenes"/></svg></i><span class="nombre">IMG-20260114-WA0007.jpg</span><span class="va" data-fecha="2026/01-Enero" data-anio="Imágenes/2026"><i class="carpetita"></i><b>Imágenes</b></span><span class="queda">Se queda</span></label></li>
+          <li><label><input type="checkbox" checked autocomplete="off"><i class="c-documentos"><svg aria-hidden="true"><use href="#i-documentos"/></svg></i><span class="nombre">final FINAL ahora sí.docx</span><span class="va" data-fecha="2025/11-Noviembre" data-anio="Documentos/2025"><i class="carpetita"></i><b>Documentos</b></span><span class="queda">Se queda</span></label></li>
+          <li><label><input type="checkbox" checked autocomplete="off"><i class="c-comprimidos"><svg aria-hidden="true"><use href="#i-comprimidos"/></svg></i><span class="nombre">fotos del viaje.zip</span><span class="va" data-fecha="2025/08-Agosto" data-anio="Comprimidos/2025"><i class="carpetita"></i><b>Comprimidos</b></span><span class="queda">Se queda</span></label></li>
+          <li><label><input type="checkbox" checked autocomplete="off"><i class="c-videos"><svg aria-hidden="true"><use href="#i-videos"/></svg></i><span class="nombre">cumple abuela.mp4</span><span class="va" data-fecha="2026/01-Enero" data-anio="Videos/2026"><i class="carpetita"></i><b>Videos</b></span><span class="queda">Se queda</span></label></li>
+        </ul>
+      </div>
+    </article>
+    <article class="rasgo r-adentro">
+      <div class="dicho">
+        <h3>No se guía solo por el nombre</h3>
+        <p>Reconoce por dentro un archivo sin extensión, usa la fecha en que se sacó cada foto y mantiene juntas las cosas que van juntas.</p>
+      </div>
+      <ul class="muestra casos">
+        <li><span class="suelto"><i class="c-otros"><svg aria-hidden="true"><use href="#i-otros"/></svg></i>informe</span><p>No tiene extensión, pero adentro es un PDF</p><span class="va"><i class="carpetita"></i>PDF</span></li>
+        <li><span class="suelto"><i class="c-imagenes"><svg aria-hidden="true"><use href="#i-imagenes"/></svg></i>IMG_2041.jpg</span><p>Por fecha, va al mes en que se sacó: marzo de 2024</p><span class="va"><i class="carpetita"></i>2024/03-Marzo</span></li>
+        <li><span class="suelto"><i class="c-videos"><svg aria-hidden="true"><use href="#i-videos"/></svg></i>película.mkv</span><span class="suelto"><i class="c-videos"><svg aria-hidden="true"><use href="#i-videos"/></svg></i>película.srt</span><p>Los subtítulos van con su película</p><span class="va"><i class="carpetita"></i>Videos</span></li>
+      </ul>
+    </article>
+    <article class="rasgo r-sola">
+      <div class="dicho">
+        <h3>Mantiene la carpeta ordenada</h3>
+        <p>Elegí Descargas y se ocupa aunque la ventana esté cerrada: al momento, después de unos días, o solo te avisa cuando se juntaron varios. Si son muchos, pregunta antes. Y si devolvés algo que ordenó, no lo vuelve a tocar.</p>
+        <a class="verlo" href="#probalo" data-ver="automatico">Verlo en el programa</a>
+      </div>
+      <div class="muestra">
+        <div class="aviso quieto"><svg aria-hidden="true"><use href="#i-logo"/></svg><div class="dice"><strong>Se ordenó 1 archivo de Descargas</strong><p>comprobante de pago 318.pdf está en PDF.</p></div><div class="botones"><span>Deshacer</span><span>Abrir carpeta</span></div></div>
+      </div>
+    </article>
+    <article class="rasgo r-copias">
+      <div class="dicho">
+        <h3>Encuentra lo que está repetido</h3>
+        <p>Encuentra los que son idénticos por dentro, aunque tengan otro nombre. Las copias de más van a una carpeta aparte para que las mires, y nunca aparta la última.</p>
+        <a class="verlo" href="#probalo" data-ver="copias">Verlo en el programa</a>
+      </div>
+      <div class="muestra fotos">
+        <figure><img src="imagenes/foto.webp" alt="Una torta de cumpleaños con tres velas y globos" width="960" height="720" loading="lazy"><figcaption><strong>DSC_0412.jpg</strong>Es la que se queda</figcaption></figure>
+        <figure><img src="imagenes/foto.webp" alt="La misma torta de cumpleaños" width="960" height="720" loading="lazy"><figcaption><strong>cumple juli.jpg</strong>La misma, con otro nombre</figcaption></figure>
+      </div>
+    </article>
+    <article class="rasgo r-historial">
+      <div class="dicho">
+        <h3>Se acuerda de todo</h3>
+        <p>¿Dónde quedó aquella factura? Escribí el nombre y te dice adónde fue. Todo lo que se ordenó se puede deshacer, aunque hayan pasado meses.</p>
+        <a class="verlo" href="#probalo" data-ver="historial">Verlo en el programa</a>
+      </div>
+      <div class="muestra buscador">
+        <label><svg aria-hidden="true"><use href="#i-buscar"/></svg><span class="vh">Buscar un archivo de ejemplo</span><input type="search" value="factura" autocomplete="off" spellcheck="false"></label>
+        <ul>
+          <li><i class="c-pdf"><svg aria-hidden="true"><use href="#i-pdf"/></svg></i><span><strong>factura_8841.pdf</strong>Está en PDF desde el 3 de marzo</span></li>
+          <li><i class="c-pdf"><svg aria-hidden="true"><use href="#i-pdf"/></svg></i><span><strong>factura luz.pdf</strong>Está en PDF desde el 9 de mayo</span></li>
+          <li><i class="c-imagenes"><svg aria-hidden="true"><use href="#i-imagenes"/></svg></i><span><strong>foto de la factura.jpg</strong>Está en Imágenes desde el 9 de mayo</span></li>
+          <li><i class="c-documentos"><svg aria-hidden="true"><use href="#i-documentos"/></svg></i><span><strong>receta torta.docx</strong>Está en Documentos desde el 21 de junio</span></li>
+          <li><i class="c-programas"><svg aria-hidden="true"><use href="#i-programas"/></svg></i><span><strong>zoom.msi</strong>Está en Programas e instaladores desde el 21 de junio</span></li>
+          <li><i class="c-musica"><svg aria-hidden="true"><use href="#i-musica"/></svg></i><span><strong>podcast 12.mp3</strong>Está en Música desde el 2 de julio</span></li>
+        </ul>
+        <p class="nada" role="status"></p>
+      </div>
+    </article>
+    <article class="rasgo r-reglas">
+      <div class="dicho">
+        <h3>Hace lo que vos digas</h3>
+        <p>Que las facturas vayan a su propia carpeta, o que un archivo no se toque nunca: lo decís una vez y vale siempre.</p>
+        <a class="verlo" href="#probalo" data-ver="ajustes">Verlo en el programa</a>
+      </div>
+      <div class="muestra regla">
+        <p class="frase"><label>Si el nombre dice <input type="text" value="factura" autocomplete="off" spellcheck="false" aria-label="Lo que dice el nombre"></label> <span>va a <i class="carpetita"></i><strong>Casa/Facturas</strong></span></p>
+        <ul class="alcanza"><li><span class="suelto"><i class="c-pdf"><svg aria-hidden="true"><use href="#i-pdf"/></svg></i>factura_8841.pdf</span></li><li><span class="suelto"><i class="c-pdf"><svg aria-hidden="true"><use href="#i-pdf"/></svg></i>Factura gas.pdf</span></li><li><span class="suelto"><i class="c-imagenes"><svg aria-hidden="true"><use href="#i-imagenes"/></svg></i>perro.jpeg</span></li><li><span class="suelto"><i class="c-datos"><svg aria-hidden="true"><use href="#i-datos"/></svg></i>factura-0091.xml</span></li><li><span class="suelto"><i class="c-musica"><svg aria-hidden="true"><use href="#i-musica"/></svg></i>Track 07.mp3</span></li><li><span class="suelto"><i class="c-pdf"><svg aria-hidden="true"><use href="#i-pdf"/></svg></i>CV actualizado (3).pdf</span></li></ul>
+        <p class="cuenta" aria-live="polite">Alcanza a 3 de estos 6</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="que-no" data-hoja="que-hace" aria-labelledby="titulo-que-no">
+  <div class="hoja noche">
+    <h2 id="titulo-que-no" class="vh">Lo que no hace</h2>
+    <p class="no" aria-hidden="true">No</p>
+    <ul>
+      <li><h3><span class="vh">No </span>borra archivos</h3><p>Los cambia de carpeta y nada más. A la Papelera van solamente las copias repetidas que vos le digas.</p></li>
+      <li><h3><span class="vh">No </span>pisa nada</h3><p>Si en el destino ya hay uno con ese nombre, guarda el otro como «nombre (1)».</p></li>
+      <li><h3><span class="vh">No </span>desarma programas ni proyectos</h3><p>Si una carpeta parece uno, te avisa antes. Las de Windows y las de tus programas no se pueden elegir.</p></li>
+      <li><h3><span class="vh">No </span>mueve lo que conviene dejar</h3><p>Accesos directos, descargas sin terminar, archivos ocultos y temporales se quedan donde están.</p></li>
+      <li><h3><span class="vh">No </span>manda tus archivos a ningún lado</h3><p>Ni los archivos ni sus nombres. Lo único que consulta por internet es si hay una versión nueva, una vez por semana, y se puede apagar.</p></li>
+    </ul>
+    <p class="luz">Y si se corta la luz a la mitad, al volver a abrirlo sabe qué alcanzó a mover y lo podés deshacer igual.</p>
+  </div>
+</section>
+
+<span class="ancla" id="instalarlo"></span>
+<section class="instalarlo" data-hoja="instalarlo" aria-labelledby="titulo-instalarlo">
+  <div class="hoja oro">
+    <h2 id="titulo-instalarlo">Instalarlo son tres pasos</h2>
+    <p class="bajando" role="status" hidden>Se está bajando <strong>Organizador-Setup.exe</strong>. Cuando termine, abrilo y seguí con el paso 2.</p>
+    <ol>
+      <li>
+        <h3>Bajá el instalador</h3>
+        <p>Es un solo archivo, Organizador-Setup.exe, y pesa <span data-peso>8,3 MB</span>.</p>
+        <a class="boton tinta grande" data-bajar href="https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-Setup.exe"><svg aria-hidden="true"><use href="#i-descargar"/></svg>Descargar para Windows</a>
+        <button class="boton tinta grande" type="button" data-compartir hidden><svg aria-hidden="true"><use href="#i-abrir"/></svg><span>Mandarlo a mi computadora</span></button>
+        <p class="portable">¿Preferís no instalar nada? Bajá <a href="https://github.com/Albeiro999/organizador-archivos/releases/latest/download/Organizador-portable.zip">la versión portable</a>, descomprimila en una carpeta que no vayas a borrar y abrí organizador.exe.</p>
+      </li>
+      <li>
+        <h3>Abrilo y decile a Windows que sí</h3>
+        <p>Va a aparecer un aviso azul. Windows lo muestra con los programas que todavía no conoce y que no pagan una firma digital, como este. Practicalo acá: tocá «Más información».</p>
+        <div class="azul" role="group" aria-label="Dibujo del aviso de Windows, para practicar">
+          <strong>Windows protegió su PC</strong>
+          <p>SmartScreen de Microsoft Defender impidió el inicio de una aplicación desconocida.</p>
+          <button type="button" class="mas-info" aria-expanded="false">Más información</button>
+          <p class="datos" hidden>Aplicación: Organizador-Setup.exe<br>Editor: Editor desconocido</p>
+          <div><button type="button" class="ejecutar" hidden>Ejecutar de todas formas</button><span class="no-ejecutar">No ejecutar</span></div>
+          <p class="eso" role="status"></p>
+        </div>
+      </li>
+      <li>
+        <h3>Apretá Instalar</h3>
+        <p>No hace falta ser administrador. Queda en el menú Inicio: apretá la tecla de Windows y escribí «Organizador».</p>
+        <img src="imagenes/instalador.webp" alt="El instalador: dice que ordena tus carpetas en unos segundos y tiene los botones Instalar y Cancelar" width="596" height="462" loading="lazy">
+      </li>
+    </ol>
+  </div>
+</section>
+
+<span class="ancla" id="preguntas"></span>
+<section class="preguntas" data-hoja="preguntas" aria-labelledby="titulo-preguntas">
+  <div class="hoja">
+    <div>
+      <h2 id="titulo-preguntas">Preguntas</h2>
+      <p>¿Otra duda, o algo que no anduvo? <a href="https://github.com/Albeiro999/organizador-archivos/issues" target="_blank" rel="noopener">Contalo en GitHub</a>.</p>
+    </div>
+    <div class="lista">
+      <details><summary>Windows 11 lo bloquea y no aparece «Ejecutar de todas formas»<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>Algunas computadoras tienen prendido el <strong>Control inteligente de aplicaciones</strong>, que no deja abrir programas sin firma digital ni hacer una excepción con uno solo. Está en Seguridad de Windows, en «Control de aplicaciones y navegador». Si lo apagás, deja de cuidarte también con los demás programas, así que pensalo bien. Microsoft cuenta <a href="https://support.microsoft.com/es-es/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions" target="_blank" rel="noopener">cómo funciona</a>.</p></div></details>
+      <details><summary>¿Adónde van los archivos?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>Quedan adentro de la misma carpeta que ordenaste, en subcarpetas: si ordenás Descargas, las fotos van a Descargas\Imágenes. Las carpetas tuyas que ya estaban no se tocan, salvo que lo pidas.</p><p>Hay carpetas para imágenes, videos, música, PDF, documentos, hojas de cálculo, presentaciones, libros, comprimidos, programas, diseño, juegos y varias más. Si preferís menos, en Ajustes podés elegir «Simples».</p></div></details>
+      <details><summary>¿Dónde elijo «Por tipo y año», o que entre en las subcarpetas?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>En el botón que dice «Por tipo», arriba a la derecha de la carpeta. Ahí elegís cómo ordenar, y en «Más opciones para esta carpeta» le pedís que ordene también lo que hay en las subcarpetas. El botón aparece cuando hay algo suelto para ordenar.</p></div></details>
+      <details><summary>Se movió algo que no quería, ¿cómo lo devuelvo?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>Apenas termina de ordenar aparece «Deshacer». Más tarde, en Historial, está todo lo que se ordenó: podés deshacer una operación entera o buscar un archivo puntual y devolver solo ese.</p></div></details>
+      <details><summary>¿Por qué hay archivos que no movió?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>La ventana te dice cuáles son y por qué. Lo más común es que sean accesos directos, descargas sin terminar o archivos que otro programa tiene abiertos.</p></div></details>
+      <details><summary>¿Cómo hago para que no arranque con la computadora?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>Solo arranca si le pediste que cuide alguna carpeta. Se apaga en Ajustes o en Automático, donde dice «Arrancar al iniciar Windows». Mientras espera ocupa unos 25 MB de memoria y casi no usa el procesador.</p></div></details>
+      <details><summary>¿Qué guarda en mi computadora?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>El historial y tus ajustes, en una carpeta de tu usuario que se llama «.organizador». El historial tiene los nombres y las carpetas de lo que se movió, porque sin eso no se podría deshacer, y lo podés vaciar desde la ventana.</p><p>Si le pedís que cuide una carpeta, anota también cómo se llama lo que hay suelto ahí y lo que ya guardó. Eso no se va al vaciar el historial: se borra al desinstalar, si le decís que sí. Todo queda en tu computadora.</p></div></details>
+      <details><summary>¿Cómo lo desinstalo?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>Como cualquier programa: Configuración de Windows, Aplicaciones, Organizador de archivos, Desinstalar. Tus archivos quedan donde están. Te pregunta si querés borrar también el historial; si lo borrás, ya no vas a poder deshacer lo que ordenaste.</p></div></details>
+      <details><summary>¿Anda en Mac o en Linux?<svg aria-hidden="true"><use href="#i-abajo"/></svg></summary><div><p>Se prueba en los tres sistemas, pero solo hay instalador para Windows. En los otros hay que <a href="https://github.com/Albeiro999/organizador-archivos#para-programar" target="_blank" rel="noopener">compilarlo</a>, y falta lo que es propio de Windows: el modo automático, el clic derecho y mandar las copias a la Papelera.</p></div></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="firma"><svg aria-hidden="true"><use href="#i-logo"/></svg><p><strong>Organizador de archivos</strong> <span data-version>2.0.0</span><br>Gratis y de código abierto, con licencia MIT.</p></div>
+  <ul>
+    <li><a href="https://github.com/Albeiro999/organizador-archivos">El código, en GitHub</a></li>
+    <li><a href="https://github.com/Albeiro999/organizador-archivos/releases">Todas las versiones</a></li>
+    <li><a href="https://github.com/Albeiro999/organizador-archivos/issues">Contar un problema</a></li>
+  </ul>
+  <p class="raiz">De la misma mano: <a href="https://albeiro999.github.io/Raiz/">Raíz</a>, para desinstalar un programa con todo lo que dejó por ahí.</p>
+</footer>
+</body>
+</html>

@@ -110,3 +110,9 @@ Status: accepted (2026-12-26)
 Context: `referencia-python/` había quedado para comparar durante el port (ADR-001). Desde la 2.0.0 ya no es la vara (ADR-007) y ninguna prueba la usa.
 Decision: Se borra la carpeta. El código sigue en la etiqueta `v0.3.0`, la última versión publicada en Python.
 Consequences: En el repositorio queda un solo programa. Las pruebas que abren historiales guardados por la versión en Python siguen, porque leen archivos de `crates/organizador-core/tests/fixtures/`.
+
+## ADR-019: La página lleva el programa de verdad
+Status: accepted (2026-12-28)
+Context: La página tenía que mostrar el programa. Un video o una imitación envejecen y no se pueden probar, y nadie quiere instalar algo sin firma para ver si le sirve.
+Decision: Se compilan los mismos crates para WASI y la página le hace de computadora: un disco en memoria, la pantalla, el teclado y el reloj (`web/programa`). `eframe` queda afuera: lo que dibuja la ventana lo pinta la página con WebGL. El Explorador y la Papelera se resuelven en `web/programa/src/sistema.rs`, y los avisos en `cuidado.rs`; los hilos y mover archivos, en pocas líneas con `cfg(target_family = "wasm")` adentro de los crates.
+Consequences: En la página se prueba el mismo motor y las mismas pantallas que se instalan. Se arma con lo que hay en `main`: entre una versión y otra puede ir un poco adelante del instalador. La carpeta que alguien suelta se lee en su navegador y no sale de ahí. Un cambio en la ventana tiene que seguir entrando en 480 píxeles de ancho, que es como se ve en un teléfono.

@@ -63,7 +63,7 @@ van juntas, como una película y sus subtítulos.
 Elegí Descargas, o la que quieras, y se ocupa aunque la ventana esté cerrada. Vos
 decidís si ordena cada archivo al momento, después de unos días, o si solo te avisa
 cuando se juntaron varios. Siempre dice cuándo le toca a lo que está suelto, y si son
-muchos pregunta antes. Lo que devolvés a su lugar no lo vuelve a tocar.
+muchos pregunta antes. Si devolvés algo que ordenó, no lo vuelve a tocar.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/automatico-oscuro.png">
@@ -207,8 +207,10 @@ también el historial; si lo borrás, ya no vas a poder deshacer lo que ordenast
 <br>
 
 El historial y tus ajustes, en `C:\Users\tu usuario\.organizador`. El historial tiene
-los nombres y las carpetas de lo que se movió, porque sin eso no se podría deshacer.
-Queda en tu computadora y lo podés vaciar desde la ventana.
+los nombres y las carpetas de lo que se movió, porque sin eso no se podría deshacer, y
+lo podés vaciar desde la ventana. Si cuida una carpeta, anota también cómo se llama lo
+que hay suelto ahí y lo que ya guardó. Eso no se va al vaciar el historial: se borra al
+desinstalar, si le decís que sí. Todo queda en tu computadora.
 
 </details>
 
@@ -263,6 +265,7 @@ cargo run --release -p organizador-gui
 | `crates/organizador-gui` | La ventana, con [egui](https://github.com/emilk/egui) |
 | `crates/ordenar` | El comando de la terminal |
 | `empaquetado` | El instalador, el ícono y sus imágenes |
+| `web` | La página, con el programa andando adentro |
 
 En [`docs/DECISIONES.md`](docs/DECISIONES.md) está por qué se hizo así, y en
 [CONTRIBUTING.md](CONTRIBUTING.md) cómo colaborar.
