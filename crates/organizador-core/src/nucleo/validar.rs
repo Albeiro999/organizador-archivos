@@ -77,7 +77,8 @@ impl Lugares {
         let texto = |p: PathBuf| resolver(&p).to_string_lossy().into_owned();
         Lugares {
             personal: std::env::home_dir().map(texto),
-            temporales: Some(texto(std::env::temp_dir())),
+            // En el navegador no hay, y preguntarlo rompe el programa.
+            temporales: (!cfg!(target_family = "wasm")).then(|| texto(std::env::temp_dir())),
             datos: historial::directorio_base().ok().map(texto),
             disco_sistema: std::env::var("SystemDrive").ok(),
         }

@@ -5,14 +5,18 @@ targets = [
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
     "aarch64-apple-darwin",
+    # La página del programa.
+    "wasm32-wasip1",
 ]
 
-# Una falla de seguridad conocida siempre frena. Que una biblioteca haya quedado sin mantenimiento,
-# solo si la usa directamente este programa: las demás no dependen de nosotros.
+# Una falla de seguridad conocida frena, salvo que esté acá con el motivo. Que una biblioteca haya
+# quedado sin mantenimiento, solo si la usa directamente este programa: las demás no dependen de
+# nosotros.
 [advisories]
 unmaintained = "workspace"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono sigue andando bien; acá solo da la fecha y la hora locales" },
+    { id = "RUSTSEC-2026-0724", reason = "zbus está solo en la ventana de Linux, que no se publica: otro programa de la misma sesión podría cortarle el lector de pantalla. Se arregla en la 6.9, que accesskit todavía no acepta" },
 ]
 
 [licenses]

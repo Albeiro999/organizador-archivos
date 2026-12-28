@@ -207,7 +207,7 @@ mod interno {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_family = "wasm"))]
 mod interno {
     use super::{io, Arranque, Path};
 

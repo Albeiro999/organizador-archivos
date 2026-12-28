@@ -1,0 +1,22 @@
+[package]
+name = "organizador-web"
+description = "El programa de verdad, adentro de su página."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# Fuera del navegador no hay nada que compilar.
+[target.'cfg(target_family = "wasm")'.dependencies]
+bytemuck = "1"
+organizador-core = { path = "../../crates/organizador-core" }
+organizador-gui = { path = "../../crates/organizador-gui" }
+organizador-sistema = { path = "../../crates/organizador-sistema" }
+organizador-web-egui = { path = "egui" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

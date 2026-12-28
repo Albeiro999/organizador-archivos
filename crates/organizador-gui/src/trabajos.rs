@@ -1,5 +1,8 @@
 //! Trabajo en otros hilos. La ventana nunca toca el disco: pide algo y sigue dibujando.
 
+#[cfg(target_family = "wasm")]
+use std::cell::RefCell;
+use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -7,6 +10,18 @@ use std::thread::{Builder, JoinHandle};
 
 /// Le avisa a la ventana que hay novedades.
 pub type Despertar = Arc<dyn Fn() + Send + Sync>;
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static PENDIENTES: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// En la página del programa no hay otros hilos: lo que se lanzó desde la última vez lo hace
+/// quien dibuja, después de mostrar que empezó.
+#[cfg(target_family = "wasm")]
+pub fn pendientes() -> Vec<Box<dyn FnOnce()>> {
+    PENDIENTES.take()
+}
 
 /// Lanza trabajos y entrega sus mensajes.
 pub struct Trabajos<M> {
@@ -30,8 +45,22 @@ impl<M: Send + 'static> Trabajos<M> {
         (Trabajos { tx, despertar }, rx)
     }
 
+    /// Lo deja para después (ver [`pendientes`]).
+    #[cfg(target_family = "wasm")]
+    pub fn lanzar(
+        &self,
+        _nombre: &str,
+        _si_falla: impl FnOnce() -> M + Send + 'static,
+        f: impl FnOnce(&Trabajos<M>) -> M + Send + 'static,
+    ) {
+        let yo = self.clone();
+        PENDIENTES.with_borrow_mut(|p| p.push(Box::new(move || yo.enviar(f(&yo)))));
+        (self.despertar)();
+    }
+
     /// Corre `f` en otro hilo y entrega lo que devuelva. Si se rompe, entrega `si_falla`: la
     /// ventana no puede quedarse esperando para siempre.
+    #[cfg(not(target_family = "wasm"))]
     pub fn lanzar(
         &self,
         nombre: &str,
@@ -70,6 +99,19 @@ impl<M: Send + 'static> Trabajos<M> {
     }
 }
 
+/// Hace `f` en otro hilo.
+#[cfg(not(target_family = "wasm"))]
+pub fn aparte(nombre: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    Builder::new().name(nombre.into()).spawn(f).map(drop)
+}
+
+/// En la página del programa no hay otros hilos: se hace acá mismo.
+#[cfg(target_family = "wasm")]
+pub fn aparte(_nombre: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    f();
+    Ok(())
+}
+
 /// Suelta algo que puede ser enorme. Con cien mil archivos, liberar la memoria tarda lo
 /// suficiente como para que la ventana dé un salto.
 pub fn soltar<T: Send + 'static>(x: T) {
@@ -104,6 +146,10 @@ impl Default for Fila {
 impl Fila {
     /// Deja una tarea para cuando terminen las anteriores.
     pub fn agregar(&self, f: impl FnOnce() + Send + 'static) {
+        if self.hilo.is_none() {
+            // Sin otro hilo (en la página no hay), se hace ahora.
+            return f();
+        }
         if let Some(tx) = &self.tx {
             let _ = tx.send(Box::new(f));
         }

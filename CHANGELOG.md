@@ -1,5 +1,12 @@
 # Cambios
 
+## Sin publicar
+
+- Con la letra «Más grande» en una ventana chica, los botones del Historial y las opciones
+  de Ajustes van debajo del texto en vez de apretarlo.
+- En «Copias», si no entra todo el renglón se corta el nombre y no la fecha: «21 de junio»
+  podía leerse «1 de junio».
+
 ## 2.0.0
 
 La primera versión oficial. Cambió casi todo: el motor, la ventana y la forma de

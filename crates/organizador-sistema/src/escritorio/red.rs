@@ -235,7 +235,7 @@ mod interno {
 }
 
 /// El `curl` que ya trae el sistema.
-#[cfg(unix)]
+#[cfg(not(windows))]
 mod interno {
     use super::{io, no_confiable, raro, respuesta, sin_conexion, tarde, Duration, AGENTE};
     use std::ffi::OsStr;

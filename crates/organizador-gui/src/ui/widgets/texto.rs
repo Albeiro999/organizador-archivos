@@ -96,6 +96,11 @@ impl Texto {
         self
     }
 
+    /// Lo que va a ocupar de alto.
+    pub fn alto(&self, ui: &Ui) -> f32 {
+        self.armar(ui).size().y
+    }
+
     fn armar(&self, ui: &Ui) -> Arc<Galley> {
         let mut formato = self.letra.formato(Color32::PLACEHOLDER);
         if let Some(factor) = self.renglon {
@@ -148,6 +153,7 @@ impl Widget for Texto {
 #[must_use = "hay que agregarlo con ui.add(…)"]
 pub struct Nombre<'a> {
     nombre: &'a str,
+    sigue: &'a str,
     letra: Letra,
     color: Color,
 }
@@ -156,9 +162,17 @@ impl<'a> Nombre<'a> {
     pub fn nuevo(nombre: &'a str) -> Self {
         Nombre {
             nombre,
+            sigue: "",
             letra: Letra::Nombre,
             color: Color::Tinta,
         }
+    }
+
+    /// Algo más en el mismo renglón, como la fecha. Se lee siempre entero: si no entra todo, se
+    /// corta el nombre.
+    pub fn seguido_de(mut self, sigue: &'a str) -> Self {
+        self.sigue = sigue;
+        self
     }
 
     pub fn letra(mut self, letra: Letra) -> Self {
@@ -170,14 +184,35 @@ impl<'a> Nombre<'a> {
         self.color = Color::Suave;
         self
     }
+
+    /// Si entra sin cortarse en lo que queda del renglón.
+    pub fn entra(&self, ui: &Ui) -> bool {
+        !self.armar(ui).1
+    }
+
+    fn entero(&self) -> String {
+        [self.nombre, self.sigue].concat()
+    }
+
+    /// Lo que se dibuja, y si hubo que cortarlo.
+    fn armar(&self, ui: &Ui) -> (Arc<Galley>, bool) {
+        let ancho = ui.available_width();
+        let (galley, cortado) = cortar_en_el_medio(ui, &self.entero(), self.letra, ancho);
+        if !cortado || self.sigue.is_empty() {
+            return (galley, cortado);
+        }
+        let queda = ancho - renglon(ui, self.sigue, self.letra).size().x;
+        let (nombre, _) = cortar_en_el_medio(ui, self.nombre, self.letra, queda);
+        let juntos = [nombre.text(), self.sigue].concat();
+        (renglon(ui, &juntos, self.letra), true)
+    }
 }
 
 impl Widget for Nombre<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let (galley, cortado) =
-            cortar_en_el_medio(ui, self.nombre, self.letra, ui.available_width());
+        let (galley, cortado) = self.armar(ui);
         let (rect, r) = ui.allocate_exact_size(galley.size(), Sense::hover());
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), self.nombre));
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), self.entero()));
         if ui.is_rect_visible(rect) {
             let color = self.color.en(Tema::de(ui));
             pintar_renglon(
@@ -190,7 +225,7 @@ impl Widget for Nombre<'_> {
             );
         }
         if cortado {
-            r.on_hover_text(self.nombre)
+            r.on_hover_text(self.entero())
         } else {
             r
         }
@@ -339,5 +374,25 @@ mod tests {
         ] {
             assert_eq!(de_izquierda_a_derecha(nombre), dibujo);
         }
+    }
+
+    /// Con poco lugar, «21 de junio» no puede terminar leyéndose «1 de junio».
+    #[test]
+    fn la_fecha_que_sigue_a_un_nombre_se_lee_entera() {
+        let ctx = egui::Context::default();
+        crate::ui::instalar(&ctx, false);
+        let nombre = Nombre::nuevo("VID-20260614-WA0007.mp4").seguido_de(", 21 de junio");
+        let mut salida = ctx.run_ui(Default::default(), |ui| {
+            for (ancho, cortado) in [(600.0, false), (240.0, true), (170.0, true)] {
+                ui.set_max_width(ancho);
+                let (galley, corta) = nombre.armar(ui);
+                let dice = galley.text();
+                assert_eq!(corta, cortado, "{ancho}: {dice}");
+                assert!(galley.size().x <= ancho + 1.0, "{ancho}: {dice}");
+                assert!(dice.starts_with("VID-"), "{dice}");
+                assert!(dice.ends_with(", 21 de junio"), "{dice}");
+            }
+        });
+        salida.textures_delta.clear();
     }
 }

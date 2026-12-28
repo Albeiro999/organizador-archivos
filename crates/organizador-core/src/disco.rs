@@ -18,6 +18,8 @@ pub(crate) fn sufijo_aleatorio() -> String {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos()),
     );
+    // En el navegador no hay otros procesos, y preguntar por este rompe el programa.
+    #[cfg(not(target_family = "wasm"))]
     h.write_u32(std::process::id());
     format!("{:06x}", h.finish() & 0xff_ffff)
 }

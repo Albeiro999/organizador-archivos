@@ -448,19 +448,37 @@ fn una_copia(
         };
         renglon(ui, CARPETA, Nombre::nuevo(&carpeta).letra(letra));
         for a in reparto.aclaraciones(r, i, k) {
+            let mut sigue = String::new();
             let dice = match a {
                 Aclaracion::Datos { otro_nombre } => {
-                    let nombre = if otro_nombre { nombre_de(&c.ruta) } else { "" };
                     let fecha = if reparto.ancho { "" } else { &fecha };
-                    let partes = [nombre, fecha].into_iter().filter(|p| !p.is_empty());
-                    partes.collect::<Vec<_>>().join(", ")
+                    if otro_nombre && !fecha.is_empty() {
+                        sigue = format!(", {fecha}");
+                    }
+                    let que = if otro_nombre {
+                        nombre_de(&c.ruta)
+                    } else {
+                        fecha
+                    };
+                    que.to_owned()
                 }
-                Aclaracion::PorQue => textos::se_queda(r, i, reparto.ancho),
+                Aclaracion::PorQue => {
+                    let dice = textos::se_queda(r, i, reparto.ancho);
+                    // Con poco lugar alcanza con el motivo: cuál se queda ya lo muestra el redondel.
+                    if Nombre::nuevo(&dice).letra(Letra::Chica).entra(ui) {
+                        dice
+                    } else {
+                        textos::se_queda(r, i, true)
+                    }
+                }
             };
             renglon(
                 ui,
                 RENGLON,
-                Nombre::nuevo(&dice).letra(Letra::Chica).suave(),
+                Nombre::nuevo(&dice)
+                    .seguido_de(&sigue)
+                    .letra(Letra::Chica)
+                    .suave(),
             );
         }
     });
